@@ -108,12 +108,13 @@ async function openMineDetail(s: Submission) {
   }
   mineView.value = 'detail'
   loadAiPrice()
-  // 找 bug 结果常驻（2026-10-30 反馈）：按提交缓存；没拉过就向后端取历史分析
+  // 找 bug 结果常驻（2026-10-30 反馈）：按提交缓存；没拉过就向后端取历史分析。
+  // 缓存值与生成同口径存 content_html——MdView 只认 html，存 md 原文回看就是源码
   if (s.id && aiDebugMap.value[s.id] === undefined) {
     aiTutorApi
       .result(s.id)
       .then((r) => {
-        if (r.content) aiDebugMap.value[s.id] = r.content
+        if (r.content_html) aiDebugMap.value[s.id] = r.content_html
       })
       .catch(() => {})
   }

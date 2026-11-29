@@ -64,7 +64,7 @@ const canCancelScore = computed(
 const canRestoreScore = computed(() => canScoreCancel.value && !!sub.value?.score_cancelled)
 
 // AI 找 bug（v0.33-④）：非 AC 提交可分析（本人提交；服务端赛时封锁/计费/审计全把关）。
-// 结果 MdView 渲染在弹窗尾部；失败自动退费（服务端），拦截器 toast。
+// 结果 MdView 渲染在弹窗尾部（存 content_html：MdView 只认 html）；失败自动退费（服务端），拦截器 toast。
 const canAiDebug = computed(
   () => !!sub.value && sub.value.status !== 'Accepted' && !isQueueStatus(sub.value.status) && !!userStore.token,
 )
@@ -87,7 +87,7 @@ async function onAiDebug() {
   aiDebugContent.value = ''
   try {
     const r = await aiTutorApi.debug(sub.value.id)
-    aiDebugContent.value = r.content
+    aiDebugContent.value = r.content_html
     userStore.setJade(r.balance, userStore.jadeCurrency || '玉')
     ElMessage.success('分析完成')
   } catch {
