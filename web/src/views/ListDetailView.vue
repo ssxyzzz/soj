@@ -962,9 +962,14 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   gap: var(--soj-sp-4);
 }
 
-/* 组级小节列表收起/展开的旋转箭头 */
+/* 折叠箭头（目录卡切换行 + 组级小节列表）。字形用 flex 摆在 24×24 盒子正中：
+   行盒只有 16px（line-height: 1），不居中就贴顶放，三角比同行文字高 4px；
+   旋转绕盒子中心转，横向不居中还会转成纵向偏差 */
 .toc-chevron {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   height: 24px;
   border: none;
