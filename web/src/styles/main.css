@@ -805,6 +805,17 @@ body.ambient-on::after {
   border-right: 1px solid var(--el-border-color-light);
 }
 
+/* 表体单元格不做底色过渡（v0.102.1，切主题残留修复）：EP 默认给 td 一个 background-color .25s
+   过渡（.el-table--enable-row-transition）。过渡中的单元格底色走单独一层半透明叠画，盖不住
+   下面缓存的「表体单元格底」——切换主题后鼠标停着的那一行会一直画着上一套主题的悬停底：
+   DOM 计算样式已经切回来了，只有像素是旧的，滚动 / 移开再移回都不重画，整页刷新才恢复。
+   v5 ↔ 藏蓝两套悬停底几乎同色所以一直没看出来，深色上线后才暴露。
+   去掉过渡后悬停高亮即时生效（少 250ms 淡入，肉眼几乎无感）。根类叠写提级：EP 的同名规则
+   随 chunk 后加载，同阶会被压回去（见文件头「覆盖 EP 的规则」） */
+.el-table.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none;
+}
+
 /* 描述列表（评测详情等）Ant 化：带边框款的标签列去 EP 默认 700 加粗、底色指 #fafafa */
 .el-descriptions__label.el-descriptions__cell.is-bordered-label {
   font-weight: var(--soj-fw-regular);
