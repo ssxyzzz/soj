@@ -3,7 +3,7 @@
 // 主列 = 题单标题/简介 + 章节大纲（全部章/节平铺：拖拽排序含跨章、标题描述就地编辑、
 // hover 出操作、0 题警示）；右栏 = 题单管理卡（保存/预览/删除/隐藏 + 脏标记）+
 // 章节目录卡（迷你导航，点击滚动定位）。节点题目管理走大弹窗（SectionProblemsDialog：
-// 双栏选题 + 上一节/下一节 + 跨节防重），标题/描述只在大纲就地编辑（只留一处）。
+// 双栏选题 + 上一节/下一节 + 已挂他节的题加入即搬移），标题/描述只在大纲就地编辑（只留一处）。
 // 数据模型不动：两层章/节、单章不混挂、整体 PATCH；新增脏标记 + ⌘S + 离开拦截。
 import { computed, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'

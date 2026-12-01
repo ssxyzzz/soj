@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // 题单编辑器「节点题目管理」大弹窗（2026-11-01 重构批）：
 // 双栏 = 候选（搜索 + 知识点标签 + 难度徽章）/ 已选（拖拽排序 + 删除撤销）；
-// ◀上一节/下一节▶ 按大纲顺序切节点（到头禁用，用户拍板），搜索词与筛选跨节点保留；
-// 跨节防重（用户拍板）：已挂在本题单其他节点的题在候选区呈「已选择」置灰禁点，
-// tooltip 标注挂载位置——同题多节从交互上不再产生（服务端仍容忍存量重复，仅 UI 防呆）。
+// ◀上一节/下一节▶ 按大纲顺序切节点（到头禁用，用户拍板），搜索词与筛选跨节点保留。
+// 已挂本题单其他节点的题不再锁死（2026-12-02 用户直拍「候选题目应当可以解除之前挂载的章节，
+// 方便调整到新章节」）：候选行给「移到本节」链接，双击 / 勾选后批量加入同样生效——加入即搬移，
+// 从原节点摘下落到当前节点末尾，同题多节仍不从交互上产生（历史多处挂载一并收到这里）；
+// 搬移 toast 5 秒可撤销（原节点原次序放回）。
 // 标题/描述编辑只留大纲就地编辑（用户拍板「只留一处」），本弹窗专注题目管理。
 // 草稿直接改父页面传入的 chs 引用，变更即 emit('dirty')；保存仍由大纲页整体 PATCH。
 import { computed, h, onMounted, ref, watch } from 'vue'
@@ -12,7 +14,7 @@ import { ElButton, ElMessage } from 'element-plus'
 import { problemApi } from '@/api'
 import TagFilter from '@/components/problem/TagFilter.vue'
 import TierBadge from '@/components/TierBadge.vue'
-import type { ListEntryDraft, ProblemListItem } from '@/types'
+import type { ListEntryDraft, PickedProblem, ProblemListItem } from '@/types'
 
 const props = defineProps<{
   chs: ListEntryDraft[] // 草稿引用（直接改）
@@ -67,13 +69,14 @@ function step(dir: -1 | 1) {
   emit('update:nodeKey', flat.value[j].key)
 }
 
-// ---- 全题单挂载索引：pid → 挂载位置标签（跨节防重的依据） ----
-const mountIndex = computed(() => {
-  const m = new Map<number, string[]>()
+// ---- 全题单挂载索引：pid → 除当前节点外的挂载节点（大纲序）——跨节标记与搬移的依据 ----
+const elsewhereIndex = computed(() => {
+  const m = new Map<number, ManageableNode[]>()
   for (const n of flat.value) {
+    if (n.node === node.value) continue
     for (const p of n.node.problems) {
       const arr = m.get(p.id) ?? []
-      arr.push(n.label)
+      if (!arr.includes(n)) arr.push(n) // 同一节点内的历史重复挂载只记一次，摘除时按题号全清
       m.set(p.id, arr)
     }
   }
@@ -84,10 +87,8 @@ function inCurrent(pid: number): boolean {
   return !!node.value?.problems.some((p) => p.id === pid)
 }
 
-function mountedElsewhere(pid: number): string {
-  const cur = flat.value[idx.value]
-  if (!cur) return ''
-  return (mountIndex.value.get(pid) ?? []).find((lb) => lb !== cur.label) ?? ''
+function mountedElsewhere(pid: number): ManageableNode[] {
+  return elsewhereIndex.value.get(pid) ?? []
 }
 
 // ---- 候选搜索（同 ProblemPicker 口径：q 走题库检索、排除隐藏/重复题；搜索词跨节点保留） ----
@@ -117,36 +118,113 @@ watch([q, tags], () => {
 onMounted(search)
 
 // ---- 候选多选 + 加入（双击行 = 单题直接加入，最高频动作一步完成） ----
+// 只有一道闸：已在当前节点的题不可再加。已挂他节的题可加，但加入 = 搬移。
+// 候选行的跨节状态一次算齐（模板不再逐行重复扫草稿）
+const rows = computed(() =>
+  candidates.value.map((p) => ({ p, here: inCurrent(p.id), els: mountedElsewhere(p.id) })),
+)
+
 const selIds = ref(new Set<number>())
 
-function locked(pid: number): boolean {
-  return inCurrent(pid) || !!mountedElsewhere(pid)
-}
-
 function toggleSel(id: number) {
-  if (locked(id)) return
+  if (inCurrent(id)) return
   const next = new Set(selIds.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   selIds.value = next
 }
 
-function addPicked(id: number, title: string) {
-  if (locked(id) || !node.value) return
-  node.value.problems.push({ id, title })
+function clearSel(id: number) {
+  if (!selIds.value.has(id)) return
+  const next = new Set(selIds.value)
+  next.delete(id)
+  selIds.value = next
+}
+
+// 可加入的勾选数：勾选跨搜索词、跨节点保留，已不在候选列表或已进当前节点的勾不算数
+const selCount = computed(() => rows.value.filter((r) => !r.here && selIds.value.has(r.p.id)).length)
+
+// 一次搬移的还原信息：落到当前节点的条目（按引用找回）+ 各原挂载位（节点 / 位置标签 / 下标 / 条目）
+interface Move {
+  pid: number
+  title: string
+  entry: PickedProblem
+  back: { node: ListEntryDraft; label: string; index: number; entry: PickedProblem }[]
+}
+
+// 加入的唯一出口（「移到本节」链接 / 双击 / 批量加入三条来路）：已在当前节点的题跳过；
+// 未挂本题单的题直接追加；已挂他节的题先把原节点的挂载全部摘下（倒序逐个 splice、记下原下标），
+// 第一条原样搬来（保留挂载时的字段）。纯加入不打扰，有搬移才弹可撤销 toast。
+function commit(pids: number[]) {
+  const cur = node.value
+  if (!cur) return
+  let changed = false
+  const moves: Move[] = []
+  for (const pid of pids) {
+    if (inCurrent(pid)) continue
+    const srcs = mountedElsewhere(pid)
+    if (!srcs.length) {
+      const c = candidates.value.find((p) => p.id === pid)
+      if (!c) continue
+      cur.problems.push({ id: c.id, title: c.title })
+      changed = true
+      continue
+    }
+    const back: Move['back'] = []
+    for (const n of srcs) {
+      // 倒序逐个 splice 不串位，节点内按原下标升序记；各节点按大纲序依次追加
+      const here: Move['back'] = []
+      for (let i = n.node.problems.length - 1; i >= 0; i--) {
+        if (n.node.problems[i].id !== pid) continue
+        here.unshift({ node: n.node, label: n.label, index: i, entry: n.node.problems.splice(i, 1)[0] })
+      }
+      back.push(...here)
+    }
+    const first = back[0]
+    if (!first) continue
+    cur.problems.push(first.entry)
+    changed = true
+    moves.push({ pid, title: first.entry.title, entry: first.entry, back })
+  }
+  if (!changed) return
   emit('dirty')
+  if (!moves.length) return
+  const one = moves.length === 1 ? moves[0] : null
+  // 原位置标签去重后全部点名（历史多处挂载一次摘干净，toast 不只报第一处）
+  const from = [...new Set(moves.flatMap((m) => m.back.map((b) => b.label)))].join('」「')
+  undoable(
+    one ? `已把 #${one.pid} ${one.title} 从「${from}」移到本节` : `已把 ${moves.length} 题从「${from}」移到本节`,
+    () => {
+      // 逆序还原：先从当前节点摘掉搬来的条目（用户若已手动删了就不动），再各回各位
+      for (const m of [...moves].reverse()) {
+        const i = cur.problems.indexOf(m.entry)
+        if (i >= 0) cur.problems.splice(i, 1)
+        for (const b of m.back) b.node.problems.splice(Math.min(b.index, b.node.problems.length), 0, b.entry)
+      }
+      emit('dirty')
+    },
+  )
+}
+
+// 单题加入 / 搬移：双击的两次 click 已把勾选切了一轮，落定后清掉这题的勾，免得带进批量
+function addPicked(p: ProblemListItem) {
+  if (inCurrent(p.id)) return
+  clearSel(p.id)
+  commit([p.id])
 }
 
 function addSelected() {
-  if (!node.value || !selIds.value.size) return
-  for (const p of candidates.value) {
-    if (selIds.value.has(p.id)) node.value.problems.push({ id: p.id, title: p.title })
-  }
+  const pids = rows.value.filter((r) => !r.here && selIds.value.has(r.p.id)).map((r) => r.p.id)
   selIds.value = new Set()
-  emit('dirty')
+  commit(pids)
 }
 
-const selCount = computed(() => selIds.value.size)
+function mountTip(r: (typeof rows.value)[number]): string {
+  const where = r.els.map((n) => n.label).join('」「')
+  return r.here
+    ? `本题单内还挂在「${where}」（历史重复挂载），本节已有、不能再加`
+    : `已挂载于「${where}」，移到本节后原位置即移除（可撤销）`
+}
 
 // ---- 已选：拖拽排序 + 删除撤销（toast 5s 内可撤销，保存前有效） ----
 const dragIndex = ref<number | null>(null)
@@ -169,14 +247,12 @@ function onDrop(i: number) {
   emit('dirty')
 }
 
-function removeAt(i: number) {
-  if (!node.value) return
-  const removed = node.value.problems[i]
-  node.value.problems.splice(i, 1)
-  emit('dirty')
+// 5 秒可撤销提示（删题 / 搬移共用）。撤销回调在闭包里记牢节点：toast 存活期间切到别的
+// 节点再点「撤销」，也要落回原来的节点——此前删题撤销读的是「当前节点」，切节后点会插进别的节
+function undoable(text: string, undo: () => void) {
   const msg = ElMessage({
     message: h('span', null, [
-      `已移除 #${removed.id} ${removed.title} `,
+      `${text} `,
       h(
         ElButton,
         {
@@ -184,8 +260,7 @@ function removeAt(i: number) {
           type: 'primary',
           size: 'small',
           onClick: () => {
-            node.value?.problems.splice(Math.min(i, node.value.problems.length), 0, removed)
-            emit('dirty')
+            undo()
             msg.close()
           },
         },
@@ -193,6 +268,18 @@ function removeAt(i: number) {
       ),
     ]),
     duration: 5000,
+  })
+}
+
+function removeAt(i: number) {
+  const cur = node.value
+  if (!cur) return
+  const removed = cur.problems[i]
+  cur.problems.splice(i, 1)
+  emit('dirty')
+  undoable(`已移除 #${removed.id} ${removed.title}`, () => {
+    cur.problems.splice(Math.min(i, cur.problems.length), 0, removed)
+    emit('dirty')
   })
 }
 </script>
@@ -207,7 +294,7 @@ function removeAt(i: number) {
     <template #header>
       <TipLabel
         :label="crumb || '管理题目'"
-        tip="已挂其他章节/小节的题不可重复挂载；误删可撤销"
+        tip="已挂其他章节/小节的题点「移到本节」即可挪过来（原位置移除）；误删可撤销"
       />
     </template>
     <div class="spd-nav">
@@ -231,28 +318,31 @@ function removeAt(i: number) {
         </div>
         <div v-loading="loading" class="spd-list">
           <div
-            v-for="p in candidates"
-            :key="p.id"
+            v-for="r in rows"
+            :key="r.p.id"
             class="spd-row"
-            :class="{ picked: inCurrent(p.id), mounted: !!mountedElsewhere(p.id), sel: selIds.has(p.id) }"
-            @click="toggleSel(p.id)"
-            @dblclick="addPicked(p.id, p.title)"
+            :class="{ picked: r.here, sel: selIds.has(r.p.id) }"
+            @click="toggleSel(r.p.id)"
+            @dblclick="addPicked(r.p)"
           >
             <el-checkbox
-              :model-value="locked(p.id) || selIds.has(p.id)"
-              :disabled="locked(p.id)"
+              :model-value="r.here || selIds.has(r.p.id)"
+              :disabled="r.here"
               @click.stop
-              @change="toggleSel(p.id)"
+              @change="toggleSel(r.p.id)"
             />
-            <span class="spd-title">#{{ p.id }} {{ p.title }}</span>
-            <el-tooltip
-              v-if="mountedElsewhere(p.id)"
-              :content="`已挂载于 ${mountedElsewhere(p.id)}，同一题单内不可重复挂载`"
-              placement="top"
-            >
+            <span class="spd-title">#{{ r.p.id }} {{ r.p.title }}</span>
+            <!-- 已挂他节：直给搬移入口，tooltip 交代原位置与后果 -->
+            <el-tooltip v-if="r.els.length && !r.here" :content="mountTip(r)" placement="top">
+              <el-button class="move" size="small" type="primary" link @click.stop="addPicked(r.p)">
+                移到本节
+              </el-button>
+            </el-tooltip>
+            <!-- 当前节点与别处同时挂着（历史重复挂载）：本节已有不能再加，只标注 -->
+            <el-tooltip v-else-if="r.els.length" :content="mountTip(r)" placement="top">
               <span class="mounted-tag">已挂</span>
             </el-tooltip>
-            <TierBadge v-if="p.difficulty" :tier="p.difficulty" kind="difficulty" />
+            <TierBadge v-if="r.p.difficulty" :tier="r.p.difficulty" kind="difficulty" />
           </div>
           <el-empty v-if="!loading && !candidates.length" description="没有匹配的题目" :image-size="40" />
         </div>
@@ -353,17 +443,16 @@ function removeAt(i: number) {
   background: var(--el-color-primary-light-9);
 }
 
-.spd-row.mounted {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
 .spd-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.move {
+  flex: none;
 }
 
 .mounted-tag {
