@@ -448,6 +448,28 @@ html {
   --soj-lv-line-mix: 26%;
   --soj-diff-bg-mix: 11%; /* 难度徽章浅底 / 描边 */
   --soj-diff-line-mix: 25%;
+  /* 传奇 / 极境两档特殊款的定值（v0.102.2 抽成 token，深色块另给值）：
+     传奇底 = 浅金向卡底混（与 D1–D8 同形制）、边 = 古铜金；
+     极境六彩与金边的混合基 = 卡底（浅色即白）、混合比同胶囊；
+     六彩渐变本体只有这一份（胶囊底与深色选中态共用，六色不写第二遍）；
+     选中态底（题库筛选 / 出题选择器点选后的 .diff-chip.sel）= 与通用选中公式同值（轴色 20% 向卡底混） */
+  --soj-diff9-bg: color-mix(in srgb, var(--soj-d9) var(--soj-diff-bg-mix), var(--soj-card));
+  --soj-diff9-line: color-mix(in srgb, #8a6a2a 45%, var(--soj-card));
+  --soj-diff10-base: var(--soj-card);
+  --soj-diff10-mix: var(--soj-diff-bg-mix);
+  --soj-diff10-grad: linear-gradient(
+    120deg,
+    color-mix(in srgb, #e63946 var(--soj-diff10-mix), var(--soj-diff10-base)),
+    color-mix(in srgb, #ee7e1f var(--soj-diff10-mix), var(--soj-diff10-base)),
+    color-mix(in srgb, #e9c963 var(--soj-diff10-mix), var(--soj-diff10-base)),
+    color-mix(in srgb, #3cb371 var(--soj-diff10-mix), var(--soj-diff10-base)),
+    color-mix(in srgb, #4a8dda var(--soj-diff10-mix), var(--soj-diff10-base)),
+    color-mix(in srgb, #7e3e9e var(--soj-diff10-mix), var(--soj-diff10-base))
+  );
+  --soj-diff9-sel-bg: color-mix(in srgb, var(--soj-d9) 20%, var(--soj-card));
+  --soj-diff10-sel-bg: color-mix(in srgb, var(--soj-d10) 20%, var(--soj-card));
+  --soj-diff10-sel-ring: 1px; /* 极境选中内环宽（与通用选中态同值；深色加粗，见深色块） */
+  --soj-diff10-sel-line: var(--soj-d10); /* 极境选中框色（与通用选中态同值 = 轴色金；深色换淡蓝，见深色块） */
   --soj-role-root-bg: rgba(224, 45, 60, 0.09); /* 角色胶囊：超管 / 管理员 */
   --soj-role-admin-bg: rgba(217, 130, 7, 0.11);
   --soj-probmeta-bg: rgba(255, 255, 255, 0.7); /* 题面元信息分格条 */
@@ -575,7 +597,12 @@ html[data-theme='dark'] {
   --soj-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.3);
   --soj-shadow-card-hover: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.44);
 
-  /* 难度色轴：偏暗六档同色相提亮；「字色深一档」在深底上不需要，字色 = 轴值（传奇取亮金） */
+  /* 难度色轴：偏暗六档同色相提亮；「字色深一档」在深底上不需要，字色 = 轴值（传奇取亮金）。
+     v0.102.2（用户拍板「传奇改成黑曜石黑金，极境按方案三，其他保持现状」）：只动传奇 / 极境两档特殊款，
+     D1–D8 维持上面的深底亮字——
+     传奇 = 等级 Lv.9 同款深邃黑金：黑曜石三段底 + 古铜金边 + 亮金字（轴值金供进度条等实色块用，不动）；
+     极境 = 六彩与金边改向恒白材质混、比例提到 28%（向深卡底混会把彩虹混没；预览三档里取彩虹明显
+     且字色 ≥ 5.9:1 的一档），字色回到浅色那份深紫——轴值与字色都不再覆写，取基块值 */
   --soj-d1: #cb905a;  --soj-d1t: #cb905a;
   --soj-d2: #94a0ac;  --soj-d2t: #94a0ac;
   --soj-d3: #d99141;  --soj-d3t: #d99141;
@@ -585,9 +612,23 @@ html[data-theme='dark'] {
   --soj-d7: #ee7e1f;  --soj-d7t: #ee7e1f;
   --soj-d8: #f35868;  --soj-d8t: #f35868;
   --soj-d9: #d4af37;  --soj-d9t: #ebc669;
-  --soj-d10: #d4af37; --soj-d10t: #ebc669;
   --soj-diff-bg-mix: 14%;
   --soj-diff-line-mix: 30%;
+  --soj-diff9-bg: linear-gradient(135deg, #2b2721, #16130d 55%, #0b0a07);
+  --soj-diff9-line: #a9852b;
+  --soj-diff10-base: var(--soj-white);
+  --soj-diff10-mix: 28%;
+  /* 选中态：传奇仍黑曜石、极境仍彩虹，选中靠金边 + 内环表示（.diff-chip.sel 的边 / 环不变）——
+     通用选中公式（轴色 20% 向卡底混）会把两档的特殊底压成深色，极境的深紫字在深底上看不清 */
+  --soj-diff9-sel-bg: var(--soj-diff9-bg);
+  --soj-diff10-sel-bg: var(--soj-diff10-grad) padding-box;
+  /* 极境选中的内环加粗到 2px（边 1px + 内环 2px = 3px 粗框，与传奇黑底金框同样醒目）：
+     未选中时它本就带一圈金边，浅彩虹底上的 1px 内环几乎看不出差别 */
+  --soj-diff10-sel-ring: 2px;
+  /* 极境选中框色（用户拍板「参考当前淡边框 #D9BE68 设计」，淡蓝方案否决）：取深金 #C9A227——
+     未选中金边 = 它向白混 30% 得到的 #D9BE68，选中即「把这圈金边调到本色」，同色相、深一档
+     （对面板 6.2:1、对浅彩虹内侧 2.1；轴值金 #D4AF37 与未选中边框只差 1.15，只加粗看不出选中） */
+  --soj-diff10-sel-line: #c9a227;
 
   /* 层级五色后四档：同色相提亮（对卡底 ≥ 4.9:1） */
   --soj-lv2: #3dadcf;
@@ -2573,13 +2614,16 @@ samp {
 .diff-6 { --dc: var(--soj-d6); --dct: var(--soj-d6t); }
 .diff-7 { --dc: var(--soj-d7); --dct: var(--soj-d7t); }
 .diff-8 { --dc: var(--soj-d8); --dct: var(--soj-d8t); } /* 王者 · 绯玫红（v9 随色轴换色） */
-.diff-9 { --dc: var(--soj-d9); --dct: var(--soj-d9t); } /* 传奇 · 黑金款（v9）：深墨金字，古铜金边见下方覆盖 */
-.diff-10 { --dc: var(--soj-d10); --dct: var(--soj-d10t); } /* 极境 · 轴值取其金 */
+.diff-9 { --dc: var(--soj-d9); --dct: var(--soj-d9t); --dc-sel: var(--soj-diff9-sel-bg); } /* 传奇 · 黑金款（v9）：深墨金字，古铜金边见下方覆盖；--dc-sel = 选中态底 */
+.diff-10 { --dc: var(--soj-d10); --dct: var(--soj-d10t); --dc-sel: var(--soj-diff10-sel-bg); --dc-sel-ring: var(--soj-diff10-sel-ring); --dc-sel-line: var(--soj-diff10-sel-line); } /* 极境 · 轴值取其金；--dc-sel = 选中态底，--dc-sel-ring = 选中内环宽，--dc-sel-line = 选中框色 */
 
 /* D9 传奇黑金款（v9）：底色沿用浅金（轴值即其金，底 11% 与 D1–D9 同形制），
-   字与小方块（currentColor）改深墨金、边框加深为古铜金——黑字压金底，即「黑金」浅色形制 */
+   字与小方块（currentColor）改深墨金、边框加深为古铜金——黑字压金底，即「黑金」浅色形制。
+   底 / 边走 --soj-diff9-*（v0.102.2）：深色块换成黑曜石底 + 古铜金边、字取亮金，
+   即等级 Lv.9 的深邃黑金款（静态，不带等级徽章的金脉 / 心跳动效） */
 .diff-9.diff-tag {
-  border-color: color-mix(in srgb, #8a6a2a 45%, var(--soj-card));
+  background: var(--soj-diff9-bg);
+  border-color: var(--soj-diff9-line);
 }
 
 /* 难度徽章：浅色胶囊——底 / 边 = 轴值向卡底混（浅色向白、深色向卡底，同一公式两用），
@@ -2610,19 +2654,12 @@ samp {
    v9 修掉的陈年缺陷：旧版 border-color: transparent + 25% 彩虹渐变描边，实机几乎不可见
    （「极境没有框」）；现改真边框 = 深金 #C9A227 70%（等级金框 #D9B54A 的加深档，
    浅金混白后融进彩底不可辨），背景只留 padding-box 单层，border-box 渐变描边废弃。
-   字色走 --dct（scoped 规则消费）。纯静态、无动画，不涉减动效退场。 */
+   字色走 --dct（scoped 规则消费）。纯静态、无动画，不涉减动效退场。
+   v0.102.2：六彩与金边的混合基 / 比例抽成 --soj-diff10-*——深色下改向恒白材质混、比例 28%
+   （此前向卡底混，彩虹被混没、只剩金框）；渐变本体在 --soj-diff10-grad，深色选中态共用同一份 */
 .diff-10.diff-tag {
-  border-color: color-mix(in srgb, #c9a227 70%, var(--soj-card));
-  background:
-    linear-gradient(
-      120deg,
-      color-mix(in srgb, #e63946 var(--soj-diff-bg-mix), var(--soj-card)),
-      color-mix(in srgb, #ee7e1f var(--soj-diff-bg-mix), var(--soj-card)),
-      color-mix(in srgb, #e9c963 var(--soj-diff-bg-mix), var(--soj-card)),
-      color-mix(in srgb, #3cb371 var(--soj-diff-bg-mix), var(--soj-card)),
-      color-mix(in srgb, #4a8dda var(--soj-diff-bg-mix), var(--soj-card)),
-      color-mix(in srgb, #7e3e9e var(--soj-diff-bg-mix), var(--soj-card))
-    ) padding-box;
+  border-color: color-mix(in srgb, #c9a227 70%, var(--soj-diff10-base));
+  background: var(--soj-diff10-grad) padding-box;
 }
 
 /* 第 10 档极境：方块同步六彩渐变（覆盖同字色 currentColor） */

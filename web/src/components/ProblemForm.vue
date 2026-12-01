@@ -956,9 +956,9 @@ function onSubmitClick() {
 }
 
 .diff-chip.sel.diff-tag {
-  background: color-mix(in srgb, var(--dc) 20%, var(--soj-card));
-  border-color: var(--dc);
-  box-shadow: inset 0 0 0 1px var(--dc);
+  background: var(--dc-sel, color-mix(in srgb, var(--dc) 20%, var(--soj-card))); /* 选中底同题库筛选：传奇 / 极境走 main.css 的 --dc-sel（v0.102.2） */
+  border-color: var(--dc-sel-line, var(--dc));
+  box-shadow: inset 0 0 0 var(--dc-sel-ring, 1px) var(--dc-sel-line, var(--dc));
 }
 
 .hint {

@@ -586,7 +586,10 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 }
 
 /* 难度胶囊一字排开（TierBadge 同款胶囊，色随档位）：选中 = 底色加深 + 档位色实线描边，
-   未选中即默认浅胶囊；窄屏自然折行 */
+   未选中即默认浅胶囊；窄屏自然折行。
+   选中底走 --dc-sel（v0.102.2）：通用档未定义、回落到轴色 20% 向卡底混；传奇 / 极境由 main.css 给值——
+   深色下这两档的特殊底（黑曜石 / 彩虹）选中后保留，否则会被通用公式压成深色、极境深紫字看不清。
+   选中内环宽走 --dc-sel-ring（通用 1px；极境深色下 2px，浅彩虹底上 1px 看不出与未选中金边的差别） */
 .diff-chips {
   display: flex;
   flex-wrap: wrap;
@@ -608,9 +611,9 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 }
 
 .diff-chip.sel.diff-tag {
-  background: color-mix(in srgb, var(--dc) 20%, var(--soj-card));
-  border-color: var(--dc);
-  box-shadow: inset 0 0 0 1px var(--dc);
+  background: var(--dc-sel, color-mix(in srgb, var(--dc) 20%, var(--soj-card)));
+  border-color: var(--dc-sel-line, var(--dc));
+  box-shadow: inset 0 0 0 var(--dc-sel-ring, 1px) var(--dc-sel-line, var(--dc));
 }
 
 /* 状态面板（v0.47）：重复题/隐藏题胶囊单选，同难度面板的点击手感 */
