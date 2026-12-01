@@ -10,6 +10,7 @@ import type { Component } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { useImmersiveMode } from '@/composables/useImmersiveMode'
+import { useIslandTheme, watchTheme } from '@/utils/theme'
 import {
   Circle,
   Eraser,
@@ -80,10 +81,12 @@ const canvasKey = (n: number) => `soj.board.v3.c${n}`
 const canvasIndex = ref(1)
 const canvasCount = ref(1)
 
-// ---------- 调色板：挂载时从 CSS 变量读入，主题切换（v5/navy）自动跟随 ----------
+// ---------- 调色板：从舞台节点的 CSS 变量读入，主题切换自动跟随 ----------
+// 舞台是恒白岛（v0.102）：根节点自带 data-theme、重声明整套浅色 token，纸张恒白、笔色恒为浅色档；
+// 所以从这里读而不是 <html>——深色站点下画板纸张不跟着变暗
 
-function readPalette(): Palette {
-  const cs = getComputedStyle(document.documentElement)
+function readPalette(src: Element = document.documentElement): Palette {
+  const cs = getComputedStyle(src)
   const v = (n: string) => cs.getPropertyValue(n).trim()
   return {
     ink: v('--soj-ink'),
@@ -95,6 +98,7 @@ function readPalette(): Palette {
   }
 }
 
+const islandTheme = useIslandTheme()
 const palette = ref<Palette>(readPalette())
 
 // ---------- 状态 ----------
@@ -1540,13 +1544,15 @@ useListener(window, 'keyup', onKeyup)
 
 // ---------- 主题跟随与生命周期 ----------
 
-let themeObs: MutationObserver | null = null
+let stopThemeWatch: (() => void) | null = null
 let ro: ResizeObserver | null = null
 
 onMounted(() => {
   const svg = svgEl.value
   const stEl = stageEl.value
   if (!svg || !stEl) return
+  // 挂载后舞台已在，调色板改从舞台节点读（setup 顶层那次读的是 <html>）
+  palette.value = readPalette(stEl)
   renderer = new BoardRenderer(svg, palette.value)
   stage.w = stEl.clientWidth
   stage.h = stEl.clientHeight
@@ -1555,13 +1561,12 @@ onMounted(() => {
     stage.h = stEl.clientHeight
   })
   ro.observe(stEl)
-  themeObs = new MutationObserver(() => {
-    palette.value = readPalette()
+  stopThemeWatch = watchTheme(() => {
+    palette.value = readPalette(stEl)
     renderer?.setPalette(palette.value)
     renderer?.renderAll(model)
     refreshOverlay()
   })
-  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
   // 多画布索引恢复；无 v3 索引则做 v2 → v3 迁移（旧单画布档整体成为画布 1）
   const idxRaw = localStorage.getItem(SAVE_INDEX_KEY)
@@ -1595,7 +1600,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   ro?.disconnect()
-  themeObs?.disconnect()
+  stopThemeWatch?.()
   if (rafId) cancelAnimationFrame(rafId)
   if (wheelRaf) cancelAnimationFrame(wheelRaf)
   clearTimeout(saveTimer)
@@ -1685,7 +1690,8 @@ watch(tool, () => {
         <span class="ctx-hint">点击画布放置文字；点文字选中，再点一下就地编辑（双击同效）；输入实时上画布，Enter 换行，Esc / 点击空白完成；选中后 Delete 删除</span>
       </div>
 
-      <div ref="stageEl" class="board-stage">
+      <!-- 舞台 = 恒白岛（v0.102）：纸张不参与深色，根节点重声明浅色 token；工具栏等其余部分随站点主题 -->
+      <div ref="stageEl" class="board-stage" :data-theme="islandTheme">
         <svg
           ref="svgEl"
           class="board-svg"

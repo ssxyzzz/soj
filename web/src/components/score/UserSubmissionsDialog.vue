@@ -93,7 +93,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
 /* 「代码」小节标题（AllCodesDialog 详情同款） */
 .detail-sub {
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   margin-bottom: var(--soj-sp-8);
 }
 

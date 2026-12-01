@@ -172,7 +172,7 @@ async function runAll() {
 .stest {
   padding: var(--soj-sp-10) var(--soj-sp-12);
   border-radius: 12px;
-  background: var(--soj-white);
+  background: var(--soj-card);
   border: 1px solid var(--soj-line);
 }
 .stest-group + .stest-group {

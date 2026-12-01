@@ -608,7 +608,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 }
 
 .diff-chip.sel.diff-tag {
-  background: color-mix(in srgb, var(--dc) 20%, var(--soj-white));
+  background: color-mix(in srgb, var(--dc) 20%, var(--soj-card));
   border-color: var(--dc);
   box-shadow: inset 0 0 0 1px var(--dc);
 }
@@ -700,12 +700,12 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
     box-shadow 0.18s;
 }
 
-/* 吸附态：浮起的白胶囊（同 MdMarkBar 悬浮工具条：白底 + hairline + 柔影），
+/* 吸附态：浮起的弹层胶囊（同 MdMarkBar 悬浮工具条：弹层底 + hairline + 柔影），
    盖在表格行上也读得清 */
 .table-pager.is-stuck .table-pager-pill {
-  background: var(--soj-white);
+  background: var(--el-bg-color-overlay);
   border-color: var(--soj-line-2);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-navy) 14%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-shadow-ink) 14%, transparent);
 }
 
 /* 手机宽：页钮收一档（24px 方钮、外边距收窄），十个页钮一行装进胶囊；胶囊两头各借
@@ -769,7 +769,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 .about-t {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   margin-top: var(--soj-sp-16);
 }
 

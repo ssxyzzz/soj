@@ -837,7 +837,7 @@ function onSubmitClick() {
 .card-title {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .card-head .right {
@@ -895,7 +895,7 @@ function onSubmitClick() {
 }
 
 .cat-tab.on .n {
-  background: color-mix(in srgb, var(--soj-white) 85%, transparent);
+  background: color-mix(in srgb, var(--soj-card) 85%, transparent);
   color: var(--el-color-primary);
 }
 
@@ -956,7 +956,7 @@ function onSubmitClick() {
 }
 
 .diff-chip.sel.diff-tag {
-  background: color-mix(in srgb, var(--dc) 20%, var(--soj-white));
+  background: color-mix(in srgb, var(--dc) 20%, var(--soj-card));
   border-color: var(--dc);
   box-shadow: inset 0 0 0 1px var(--dc);
 }

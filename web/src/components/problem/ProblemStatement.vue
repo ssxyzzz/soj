@@ -199,7 +199,7 @@ const bigNo = computed(() => String(props.problem.id))
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.6px;
   line-height: 1.3;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -273,6 +273,6 @@ const bigNo = computed(() => String(props.problem.id))
 .src-chip {
   color: var(--soj-ink-2);
   background: var(--soj-surface-2);
-  border-color: rgba(11, 31, 69, 0.13);
+  border-color: var(--soj-line-2);
 }
 </style>

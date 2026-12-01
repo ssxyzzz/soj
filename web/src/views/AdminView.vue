@@ -324,7 +324,7 @@ onMounted(loadTodo)
 
 .nav-title {
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-size: var(--soj-fs-14);
   white-space: nowrap;
 }

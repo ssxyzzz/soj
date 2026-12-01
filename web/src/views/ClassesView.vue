@@ -407,7 +407,7 @@ onMounted(load)
 .name {
   margin: 0;
   cursor: pointer;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-size: var(--soj-fs-20); /* v0.73.1 拍板：卡片名 16→20 调大醒目 */
   font-weight: var(--soj-fw-heavy);
 }

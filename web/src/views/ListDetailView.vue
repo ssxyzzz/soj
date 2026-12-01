@@ -481,7 +481,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   font-size: var(--soj-fs-entity-detail);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.5px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .meta-line {
@@ -525,7 +525,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
 
 .progress-txt b {
   font-size: var(--soj-fs-22);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .progress-txt span {
@@ -579,7 +579,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
 .chapter {
   border: 1px solid var(--soj-line);
   border-radius: 12px;
-  background: var(--soj-white);
+  background: var(--soj-card);
   overflow: hidden;
 }
 
@@ -642,7 +642,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   min-width: 0;
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -738,7 +738,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   padding: var(--soj-sp-12) var(--soj-sp-16);
   padding-left: var(--soj-sp-48);
   min-height: 48px;
-  background: var(--soj-white);
+  background: var(--soj-card);
   border: none;
   border-left: 3px solid transparent;
   cursor: pointer;
@@ -775,7 +775,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   min-width: 0;
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -833,7 +833,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   gap: var(--soj-sp-10);
   margin-bottom: var(--soj-sp-12);
   font-size: var(--soj-fs-14);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .rank-me b {
@@ -901,7 +901,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   cursor: pointer;
   text-align: left;
   font-size: var(--soj-fs-14);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .toc-toggle:hover {
@@ -923,7 +923,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   cursor: pointer;
   text-align: left;
   font-size: var(--soj-fs-14);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .toc-row:hover {

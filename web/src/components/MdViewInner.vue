@@ -98,9 +98,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- soj-md = 站内 Markdown 排版（main.css），md-light = light 主题下的站内配色，
-       vditor-reset = lute 输出 DOM 的内容根类（站内 CSS 历史契约） -->
-  <div class="md-view soj-md md-light">
+  <!-- soj-md = 站内 Markdown 排版（main.css），md-skin = 站内配色皮肤（值全走 token，
+       随 <html data-theme> 换色，三主题同一套规则），vditor-reset = lute 输出 DOM 的内容根类
+       （站内 CSS 历史契约） -->
+  <div class="md-view soj-md md-skin">
     <div ref="el" class="md-view-body vditor-reset"></div>
   </div>
   <Teleport to="body">

@@ -76,6 +76,12 @@
    EP 后到者胜——「main.css 最后加载恒胜」只对入口包里的组件成立。与 EP 同选择器
    的覆盖一律提级：根组件类名叠写（.el-card.el-card），子元素前置组件根类
    （.el-card .el-card__body）。与 EP 同阶却没提级的规则会在页面上被静默压回默认
+
+   ── 主题怎么改（v0.102，2026-12-01）────────────────────────
+   三主题 = 浅色（默认）/ 藏蓝 / 深色，互斥，落 <html data-theme>。本文件只认三块：
+   ① 浅色基块（:root 与恒白岛根节点，见该块注释）② [data-theme='navy'] 覆写
+   ③ html[data-theme='dark'] 覆写。两块覆写里只有 token 值，没有带主题前缀的规则——
+   规则里不许再写死会随明暗变化的颜色，一律立 token、在主题块里给值。
    ============================================================ */
 html,
 body,
@@ -96,7 +102,17 @@ html {
 
 /* 全站字阶：长文阅读正文 16（.rich）/ 界面与表格 14 / 代码 14 /
    区块小标题 16·600 / 页头大标题 22·600 / hero 与统计大数字 30·32·600（Ant 对齐） */
-:root {
+/* 浅色基块（v0.102）：选择器同时命中 <html> 与恒白岛根节点。恒白岛 = 打印页 / 挑战全屏页 /
+   画板纸张这类不参与深色的页面，根节点自带 data-theme='light' | 'navy'（取站点色相、恒为明色，
+   utils/theme.ts useIslandTheme）——「根节点重声明全部 token」即得到完整浅色变量，含 EP 派生位，
+   所以凡深色块改过的 --el-* 这里必须有浅色声明。 */
+:root,
+[data-theme='light'],
+[data-theme='navy'] {
+  color-scheme: light;
+  /* 岛根节点重设文字色：color 是「在祖先上算好的值」被继承进来的，只重声明变量不够——
+     深色站点下不设这一条，岛内没显式写 color 的文字会把 <body> 算好的浅色墨水带进来 */
+  color: var(--soj-ink);
   /* 代码/等宽字体栈：编辑器、.mono 与富文本代码块共用，避免落到浏览器默认
      generic monospace（Windows 常解析为 Courier New） */
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
@@ -174,7 +190,7 @@ html {
 
   /* ---- v0.19 青格蓝调（权威 = web-design-v3.md）：画布 / 色彩 / 圆角 token ----
      主蓝 #007BFF（2026-10-26 用户拍板换色），藏蓝文字层级，冷白画布 + 青网格（见 body）。 */
-  --soj-navy: #0b1f45;
+  --soj-heading: #0b1f45; /* 标题·藏蓝：标题 / 表头 / 卡头字色（角色名，深色下为近白） */
   --soj-ink: #10233b;
   --soj-ink-2: #48607f; /* v3-full 墨色第二层：副文/表单标签 */
   --soj-ink-3: #8da2bc; /* v3-full 墨色第三层：占位/微文字 */
@@ -187,7 +203,7 @@ html {
   --soj-blue-hi-rgb: 51 149 255;
   --soj-teal: #14b8a6;
   --soj-teal-rgb: 20 184 166;
-  --soj-teal-soft-rgb: 20 184 166; /* 画布青光晕/氛围（navy 主题回青 #7a8cb4 系） */
+  --soj-teal-soft-rgb: 20 184 166; /* 画布青光晕/氛围（藏蓝主题回青 #7a8cb4 系） */
   --soj-blue-soft: rgb(var(--soj-blue-rgb) / 0.08);
   --soj-blue-line: rgb(var(--soj-blue-rgb) / 0.28); /* v3-full 主蓝 hairline（hover 描边等） */
   --soj-line: rgba(11, 31, 69, 0.08);
@@ -198,8 +214,8 @@ html {
   --soj-surface-3: #f0f5fc;
 
   /* v3-full 状态定值浅底（.sub-status 用；替 color-mix 派生）。
-     2026-10-26 v5 新案（默认）：AC #3cb371 / WA #ff6b6b / TLE #ff8c00，teal 挪绿；
-     语义主色收进 --soj-success/-warning/-danger，navy 主题由 data-theme 块整组覆写 */
+     2026-10-26 浅色（默认）：AC #3cb371 / WA #ff6b6b / TLE #ff8c00，teal 挪绿；
+     语义主色收进 --soj-success/-warning/-danger，藏蓝主题由 data-theme 块整组覆写 */
   --soj-success: #3cb371;
   --soj-warning: #ff8c00;
   --soj-danger: #ff6b6b;
@@ -260,10 +276,19 @@ html {
   --soj-nav-h: 64px;
   --soj-sticky-top: 84px;
 
-  /* 纯白（白卡底/彩底上的白字）：固定值不随主题，禁在组件里写裸 #fff */
+  /* ---- 卡底与派生基色（v0.102 深色随行新立）----
+     --soj-white = 彩底白字 / 恒白材质（打印纸 / 画布 / 挑战页），固定值不随主题，
+     不再当卡底用，禁在组件里写裸 #fff。
+     --soj-card = 卡底 / 输入底 / 弹层内衬的表面色，随主题。
+     --soj-shade = EP dark-2 派生的压暗目标（EP light-N 的提浅目标直接用 --soj-card）：
+     深色下两者对调，派生式只在下方写一次。
+     --soj-shadow-ink = 规则里柔影的基色（按透明度 color-mix 出来），深色下换纯黑 */
   --soj-white: #ffffff;
+  --soj-card: #ffffff;
+  --soj-shade: #000000;
+  --soj-shadow-ink: #0b1f45;
 
-  /* 色彩缺口收编（v0.57）：深文字档——浅底小字用，基色（--soj-warning 等）供大字/底色。
+  /* 深文字档（v0.57）：浅底小字用，基色（--soj-warning 等）供大字/底色。
      取代全站野生 amber/red/green/teal 散值（#b45309/#dc2626/#059669/#0f766e 等）；
      半透明场景用 color-mix(in srgb, var(--soj-*) N%, transparent) 派生，随主题换血 */
   --soj-warning-deep: #b45309;
@@ -272,8 +297,8 @@ html {
   --soj-teal-deep: #0f766e;
 
   /* 品牌渐变三停（MainLayout 装饰条 + LoginView 标题渐变共用，v0.57 收口）：
-     默认 v5 案 = teal→deep→primary 三 token 派生（2026-11-02 用户拍板随主题换色）；
-     navy 主题由 data-theme 块覆写为原版复古三停定值 */
+     默认浅色 = teal→deep→primary 三 token 派生（2026-11-02 用户拍板随主题换色）；
+     藏蓝主题由 data-theme 块覆写为初版复古三停定值 */
   --soj-brand-a: var(--soj-teal);
   --soj-brand-b: var(--soj-blue-deep);
   --soj-brand-c: var(--soj-blue);
@@ -303,10 +328,10 @@ html {
   --soj-d10t: color-mix(in srgb, #7e3e9e 62%, #1f2d3d);
 
   /* ---- 层级五色 token（标签五级 + 等级共用，2026-11-02 拍板）----
-     lv1 两案同为「主蓝」= var(--soj-blue) 随主题；
-     v5 案后四档 = 参照主蓝 #007bff 明快度重定的亮彩（青 #0891b2 / 绿 #16a34a / 橙 #d97706 /
+     lv1 各主题同为「主蓝」= var(--soj-blue) 随主题；
+     浅色后四档 = 参照主蓝 #007bff 明快度重定的亮彩（青 #0891b2 / 绿 #16a34a / 橙 #d97706 /
      紫 #9333ea，lv5 与难度轴 d6 #7c3aed 错开一档防撞色）；
-     navy 案保留原版五彩色定值（data-theme 块覆写）。
+     藏蓝保留初版五彩色定值（data-theme 块覆写）。
      浅底/描边不再逐类写死 rgba：由 .lv-N 统一 color-mix 9%/26% 派生（与原定值等价） */
   --soj-lv1: var(--soj-blue);
   --soj-lv2: #0891b2;
@@ -316,49 +341,49 @@ html {
 
   /* EP 五语义位换血 + color-mix 派生浅阶（EP 约定：light-N ≈ N×10% 向白，
      dark-2 ≈ 20% 向黑）；浅底场景（plain 按钮 / 浅 tag / 选中底）自动跟随。
-     2026-10-26 起基色改引 --soj-blue/--soj-* token：双主题（v5/navy）整组自动换血 */
+     2026-10-26 起基色改引 --soj-blue/--soj-* token：三主题整组自动换血 */
   --el-color-primary: var(--soj-blue);
-  --el-color-primary-light-3: color-mix(in srgb, var(--soj-blue) 70%, #ffffff);
-  --el-color-primary-light-5: color-mix(in srgb, var(--soj-blue) 50%, #ffffff);
-  --el-color-primary-light-7: color-mix(in srgb, var(--soj-blue) 30%, #ffffff);
-  --el-color-primary-light-8: color-mix(in srgb, var(--soj-blue) 20%, #ffffff);
-  --el-color-primary-light-9: color-mix(in srgb, var(--soj-blue) 10%, #ffffff);
-  --el-color-primary-dark-2: color-mix(in srgb, var(--soj-blue) 80%, #000000);
+  --el-color-primary-light-3: color-mix(in srgb, var(--soj-blue) 70%, var(--soj-card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--soj-blue) 50%, var(--soj-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--soj-blue) 30%, var(--soj-card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--soj-blue) 20%, var(--soj-card));
+  --el-color-primary-light-9: color-mix(in srgb, var(--soj-blue) 10%, var(--soj-card));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--soj-blue) 80%, var(--soj-shade));
   --el-color-success: var(--soj-success);
-  --el-color-success-light-3: color-mix(in srgb, var(--soj-success) 70%, #ffffff);
-  --el-color-success-light-5: color-mix(in srgb, var(--soj-success) 50%, #ffffff);
-  --el-color-success-light-7: color-mix(in srgb, var(--soj-success) 30%, #ffffff);
-  --el-color-success-light-8: color-mix(in srgb, var(--soj-success) 20%, #ffffff);
-  --el-color-success-light-9: color-mix(in srgb, var(--soj-success) 10%, #ffffff);
-  --el-color-success-dark-2: color-mix(in srgb, var(--soj-success) 80%, #000000);
+  --el-color-success-light-3: color-mix(in srgb, var(--soj-success) 70%, var(--soj-card));
+  --el-color-success-light-5: color-mix(in srgb, var(--soj-success) 50%, var(--soj-card));
+  --el-color-success-light-7: color-mix(in srgb, var(--soj-success) 30%, var(--soj-card));
+  --el-color-success-light-8: color-mix(in srgb, var(--soj-success) 20%, var(--soj-card));
+  --el-color-success-light-9: color-mix(in srgb, var(--soj-success) 10%, var(--soj-card));
+  --el-color-success-dark-2: color-mix(in srgb, var(--soj-success) 80%, var(--soj-shade));
   --el-color-warning: var(--soj-warning);
-  --el-color-warning-light-3: color-mix(in srgb, var(--soj-warning) 70%, #ffffff);
-  --el-color-warning-light-5: color-mix(in srgb, var(--soj-warning) 50%, #ffffff);
-  --el-color-warning-light-7: color-mix(in srgb, var(--soj-warning) 30%, #ffffff);
-  --el-color-warning-light-8: color-mix(in srgb, var(--soj-warning) 20%, #ffffff);
-  --el-color-warning-light-9: color-mix(in srgb, var(--soj-warning) 10%, #ffffff);
-  --el-color-warning-dark-2: color-mix(in srgb, var(--soj-warning) 80%, #000000);
+  --el-color-warning-light-3: color-mix(in srgb, var(--soj-warning) 70%, var(--soj-card));
+  --el-color-warning-light-5: color-mix(in srgb, var(--soj-warning) 50%, var(--soj-card));
+  --el-color-warning-light-7: color-mix(in srgb, var(--soj-warning) 30%, var(--soj-card));
+  --el-color-warning-light-8: color-mix(in srgb, var(--soj-warning) 20%, var(--soj-card));
+  --el-color-warning-light-9: color-mix(in srgb, var(--soj-warning) 10%, var(--soj-card));
+  --el-color-warning-dark-2: color-mix(in srgb, var(--soj-warning) 80%, var(--soj-shade));
   --el-color-danger: var(--soj-danger);
-  --el-color-danger-light-3: color-mix(in srgb, var(--soj-danger) 70%, #ffffff);
-  --el-color-danger-light-5: color-mix(in srgb, var(--soj-danger) 50%, #ffffff);
-  --el-color-danger-light-7: color-mix(in srgb, var(--soj-danger) 30%, #ffffff);
-  --el-color-danger-light-8: color-mix(in srgb, var(--soj-danger) 20%, #ffffff);
-  --el-color-danger-light-9: color-mix(in srgb, var(--soj-danger) 10%, #ffffff);
-  --el-color-danger-dark-2: color-mix(in srgb, var(--soj-danger) 80%, #000000);
+  --el-color-danger-light-3: color-mix(in srgb, var(--soj-danger) 70%, var(--soj-card));
+  --el-color-danger-light-5: color-mix(in srgb, var(--soj-danger) 50%, var(--soj-card));
+  --el-color-danger-light-7: color-mix(in srgb, var(--soj-danger) 30%, var(--soj-card));
+  --el-color-danger-light-8: color-mix(in srgb, var(--soj-danger) 20%, var(--soj-card));
+  --el-color-danger-light-9: color-mix(in srgb, var(--soj-danger) 10%, var(--soj-card));
+  --el-color-danger-dark-2: color-mix(in srgb, var(--soj-danger) 80%, var(--soj-shade));
   --el-color-error: var(--soj-danger);
-  --el-color-error-light-3: color-mix(in srgb, var(--soj-danger) 70%, #ffffff);
-  --el-color-error-light-5: color-mix(in srgb, var(--soj-danger) 50%, #ffffff);
-  --el-color-error-light-7: color-mix(in srgb, var(--soj-danger) 30%, #ffffff);
-  --el-color-error-light-8: color-mix(in srgb, var(--soj-danger) 20%, #ffffff);
-  --el-color-error-light-9: color-mix(in srgb, var(--soj-danger) 10%, #ffffff);
-  --el-color-error-dark-2: color-mix(in srgb, var(--soj-danger) 80%, #000000);
+  --el-color-error-light-3: color-mix(in srgb, var(--soj-danger) 70%, var(--soj-card));
+  --el-color-error-light-5: color-mix(in srgb, var(--soj-danger) 50%, var(--soj-card));
+  --el-color-error-light-7: color-mix(in srgb, var(--soj-danger) 30%, var(--soj-card));
+  --el-color-error-light-8: color-mix(in srgb, var(--soj-danger) 20%, var(--soj-card));
+  --el-color-error-light-9: color-mix(in srgb, var(--soj-danger) 10%, var(--soj-card));
+  --el-color-error-dark-2: color-mix(in srgb, var(--soj-danger) 80%, var(--soj-shade));
   --el-color-info: var(--soj-mut);
-  --el-color-info-light-3: color-mix(in srgb, var(--soj-mut) 70%, #ffffff);
-  --el-color-info-light-5: color-mix(in srgb, var(--soj-mut) 50%, #ffffff);
-  --el-color-info-light-7: color-mix(in srgb, var(--soj-mut) 30%, #ffffff);
-  --el-color-info-light-8: color-mix(in srgb, var(--soj-mut) 20%, #ffffff);
-  --el-color-info-light-9: color-mix(in srgb, var(--soj-mut) 10%, #ffffff);
-  --el-color-info-dark-2: color-mix(in srgb, var(--soj-mut) 80%, #000000);
+  --el-color-info-light-3: color-mix(in srgb, var(--soj-mut) 70%, var(--soj-card));
+  --el-color-info-light-5: color-mix(in srgb, var(--soj-mut) 50%, var(--soj-card));
+  --el-color-info-light-7: color-mix(in srgb, var(--soj-mut) 30%, var(--soj-card));
+  --el-color-info-light-8: color-mix(in srgb, var(--soj-mut) 20%, var(--soj-card));
+  --el-color-info-light-9: color-mix(in srgb, var(--soj-mut) 10%, var(--soj-card));
+  --el-color-info-dark-2: color-mix(in srgb, var(--soj-mut) 80%, var(--soj-shade));
 
   /* 画布基准色（真实三层画布见 body；此值供遮罩/回退等实底场景） */
   --el-bg-color-page: #f4f8fc;
@@ -381,7 +406,21 @@ html {
   --el-fill-color-extra-light: #fafcfe;
   --el-fill-color-dark: #dfe9f6;
   --el-fill-color-darker: #d5e3f4;
-  --el-fill-color-blank: #ffffff;
+  --el-fill-color-blank: var(--soj-card);
+  /* EP 根级位里引用其他变量的几项：EP 只在 :root 声明，恒白岛会原样继承 <html> 的计算值
+     （深色站点下就是深色值），必须在这里重声明一遍才能在岛内按浅色重新求值 */
+  --el-bg-color: var(--soj-card);
+  --el-bg-color-overlay: #ffffff;
+  --el-disabled-bg-color: var(--el-fill-color-light);
+  --el-disabled-text-color: var(--el-text-color-placeholder);
+  --el-disabled-border-color: var(--el-border-color-light);
+  --el-border-color-hover: var(--el-text-color-disabled);
+  --el-border: var(--el-border-width) var(--el-border-style) var(--el-border-color);
+  --el-svg-monochrome-grey: var(--el-border-color);
+  --el-mask-color: #ffffff;
+  --el-mask-color-extra-light: rgba(255, 255, 255, 0.3);
+  --el-border-color-dark: #d4d7de;
+  --el-border-color-darker: #cdd0d6;
 
   /* 文字藏蓝墨水（v3-full 定值版：primary=ink / regular=ink / secondary=ink-2 / placeholder=ink-3） */
   --el-text-color-primary: var(--soj-ink);
@@ -396,12 +435,59 @@ html {
   --el-box-shadow-lighter: 0 1px 6px rgba(11, 31, 69, 0.06);
   --el-box-shadow-dark: 0 16px 48px 8px rgba(11, 31, 69, 0.14);
 
+  /* ---- 语义定值 token（v0.102 深色随行收编）----
+     原本是规则里写死的浅色定值；主题只换这些值，规则不带主题选择器。
+     站内件 */
+  --soj-shadow-dialog: 0 24px 80px rgba(11, 31, 69, 0.22); /* 弹窗投影 */
+  --soj-danger-line: rgba(224, 45, 60, 0.28); /* 危险幽灵按钮描边 / 悬停按下档 */
+  --soj-danger-line-hi: rgba(224, 45, 60, 0.45);
+  --soj-row-hover: rgb(var(--soj-blue-rgb) / 0.07); /* 表格行悬停 /「我的」行 / 其悬停 */
+  --soj-row-me: rgb(var(--soj-blue-rgb) / 0.045);
+  --soj-row-me-hover: rgb(var(--soj-blue-rgb) / 0.1);
+  --soj-lv-bg-mix: 9%; /* 层级五色浅底 / 描边（color-mix 百分比） */
+  --soj-lv-line-mix: 26%;
+  --soj-diff-bg-mix: 11%; /* 难度徽章浅底 / 描边 */
+  --soj-diff-line-mix: 25%;
+  --soj-role-root-bg: rgba(224, 45, 60, 0.09); /* 角色胶囊：超管 / 管理员 */
+  --soj-role-admin-bg: rgba(217, 130, 7, 0.11);
+  --soj-probmeta-bg: rgba(255, 255, 255, 0.7); /* 题面元信息分格条 */
+  --soj-bless-hi: color-mix(in srgb, var(--soj-warning) 70%, var(--soj-white)); /* 升级祝福徽章渐变高光停 */
+  /* Markdown（.md-skin 站内配色） */
+  --soj-md-code-bg: #f2f3f4; /* 行内代码底（拍板定值，较 EP fill-color 微暖一阶） */
+  --soj-md-pre-bg: #f5faff; /* 代码块底 / 边 */
+  --soj-md-pre-line: #ebf5ff;
+  --soj-md-ln-line: #d9e6f3; /* 行号列分隔线 / 数字 */
+  --soj-md-ln: #8ba3c2;
+  --soj-md-iohead-bg: rgba(255, 255, 255, 0.6); /* 样例卡格头 */
+  /* 组件皮肤里的浅色定值（.vue 受 stylelint 禁裸 hex，定值收在这里） */
+  --soj-ach-bronze-bg: #fdf8f1; /* 成就墙铜档 / 金档描边 / 彩档 */
+  --soj-ach-bronze-line: #dcb58a;
+  --soj-ach-gold-line: #e7c268;
+  --soj-ach-color-bg: #f7f4ff;
+  --soj-ach-color-line: #c4b5fd;
+  --soj-login-back-bg: rgba(255, 255, 255, 0.8); /* 登录页「返回首页」钮 */
+  /* hljs 代码高亮 token 色（v0.102 变量化）：浅色 = github 主题原值逐项对齐，
+     规则见「Markdown 内容排版」hljs 段；深色值见深色块 */
+  --hl-fg: #24292e;
+  --hl-keyword: #d73a49; /* keyword / doctag / template-* / type / variable.language_ */
+  --hl-title: #6f42c1; /* title / title.class_ / title.function_ */
+  --hl-const: #005cc5; /* attr / literal / meta / number / operator / variable / selector-* */
+  --hl-string: #032f62; /* string / regexp */
+  --hl-builtin: #e36209; /* built_in / symbol */
+  --hl-comment: #6a737d; /* comment / code / formula */
+  --hl-tag: #22863a; /* name / quote / selector-tag / selector-pseudo */
+  --hl-bullet: #735c0f;
+  --hl-add: #22863a;
+  --hl-add-bg: #f0fff4;
+  --hl-del: #b31d28;
+  --hl-del-bg: #ffeef0;
+
 }
 
-/* ===== 双主题（2026-10-26）：:root 即默认「v5 新案」，data-theme="navy" 切「原版 · 深海军蓝」。
-   只覆写差异 token（蓝系/teal/三状态语义色），其余（墨色/画布/徽章色轴/代码面）两案共用。
-   切换入口在站点页脚，localStorage soj_theme 持久化，main.ts 挂载前应用避免闪烁。 */
-html[data-theme='navy'] {
+/* ===== 藏蓝覆写：[data-theme='navy'] 同时命中 <html> 与恒白岛根节点（岛取站点色相）。
+   只覆写差异 token（蓝系/teal/三状态语义色/品牌渐变/层级后四档），其余与浅色共用。
+   切换入口在站点页脚，localStorage soj_theme 持久化，index.html 内联脚本 + main.ts 挂载前应用避免闪烁。 */
+[data-theme='navy'] {
   --soj-blue: #1f49ba;
   --soj-blue-deep: #1845ad;
   --soj-blue-deeper: #13398f;
@@ -420,15 +506,162 @@ html[data-theme='navy'] {
   --soj-tle-bg: #fcf3e3;
   --soj-run-bg: #eaf0fe;
   --soj-run: var(--soj-blue-lo);
-  /* 品牌渐变三停：navy 案保留原版复古定值（v5 案在 :root 走 token 派生） */
+  /* 品牌渐变三停：藏蓝保留初版复古定值（浅色在 :root 走 token 派生） */
   --soj-brand-a: #16a7d2;
   --soj-brand-b: #1557b8;
   --soj-brand-c: #2c5de0;
-  /* 层级五色后四档：navy 案保留原版五彩色定值（v5 案在 :root 走亮彩重定；lv1 同为主蓝不覆写） */
+  /* 层级五色后四档：藏蓝保留初版五彩色定值（浅色在 :root 走亮彩重定；lv1 同为主蓝不覆写） */
   --soj-lv2: #0e7a9c;
   --soj-lv3: #0b7a55;
   --soj-lv4: #9a5b06;
   --soj-lv5: #6d28d9;
+}
+
+/* ===== 深色（v0.102）：html[data-theme='dark']，只改 token 值、不带规则选择器——规则里原写死的
+   浅色值已全部收成「语义定值 token」，两套主题各给各的值。
+   色板「藏蓝夜」：表面取深色代码面的藏蓝色相（OKLCH 色相 262）、饱和度压到板岩级；
+   文字近白 → 浅墨 → 灰蓝；主蓝提亮一档（深底字色 4.3:1），hover 改提亮、按下压暗（与浅色方向相反）；
+   语义三色基色不动，*-deep 由「浅底小字加深档」对调为「深底小字提亮档」；状态胶囊浅底改基色 15% 色染。
+   这里出现的每个 token 在浅色基块都有浅色声明（恒白岛靠根节点重声明拿到完整浅色变量）。 */
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* 表面与派生基色：深底上 EP light-N 改向卡底混、dark-2 改向白混 */
+  --soj-card: #161f2e;
+  --soj-bg-top: #09101d;
+  --soj-bg-bottom: #050b18;
+  --soj-surface-2: #1e2737;
+  --soj-surface-3: #252e3e;
+  --soj-shade: #ffffff;
+  --soj-shadow-ink: #000000;
+
+  /* 文字层级（对卡底 15.0 / 13.4 / 8.0 / 5.2 / 6.3） */
+  --soj-heading: #f0f4f9;
+  --soj-ink: #e3e8f0;
+  --soj-ink-2: #acb5c4;
+  --soj-ink-3: #8891a1;
+  --soj-mut: #96a0b3;
+  --soj-mut-bg: color-mix(in srgb, var(--soj-mut) 14%, transparent);
+
+  /* 线：改白基半透明 */
+  --soj-line: rgba(255, 255, 255, 0.07);
+  --soj-line-2: rgba(255, 255, 255, 0.11);
+
+  /* 主蓝家族：#007bff 作字色对深底只有 4.2:1，提亮一档；基色同时是「实心底 + 白字」（3.8:1） */
+  --soj-blue: #0a7fff;
+  --soj-blue-lo: #0a7fff;
+  --soj-blue-hi: #4e98f4;
+  --soj-blue-deep: #4493f9;
+  --soj-blue-deeper: #156fdc;
+  --soj-blue-rgb: 10 127 255;
+  --soj-blue-hi-rgb: 78 152 244;
+  --soj-blue-soft: rgb(var(--soj-blue-rgb) / 0.12);
+  --soj-blue-line: rgb(var(--soj-blue-rgb) / 0.4);
+
+  /* 深文字档 → 深底小字的提亮档 */
+  --soj-success-deep: #5ee295;
+  --soj-warning-deep: #fec84b;
+  --soj-danger-deep: #f98e8b;
+  --soj-teal-deep: #66dbc9;
+
+  /* 状态胶囊：定值浅底 → 基色 15% 色染（字色 4.8–5.6:1） */
+  --soj-ac-bg: color-mix(in srgb, var(--soj-ac) 15%, transparent);
+  --soj-wa-bg: color-mix(in srgb, var(--soj-wa) 15%, transparent);
+  --soj-tle-bg: color-mix(in srgb, var(--soj-tle) 15%, transparent);
+  --soj-run: #5ca0f6;
+  --soj-run-bg: color-mix(in srgb, var(--soj-run) 15%, transparent);
+
+  /* 影：深底上靠「更黑」拉开层次 */
+  --soj-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.3);
+  --soj-shadow-card-hover: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.44);
+
+  /* 难度色轴：偏暗六档同色相提亮；「字色深一档」在深底上不需要，字色 = 轴值（传奇取亮金） */
+  --soj-d1: #cb905a;  --soj-d1t: #cb905a;
+  --soj-d2: #94a0ac;  --soj-d2t: #94a0ac;
+  --soj-d3: #d99141;  --soj-d3t: #d99141;
+  --soj-d4: #6b92eb;  --soj-d4t: #6b92eb;
+  --soj-d5: #48ac96;  --soj-d5t: #48ac96;
+  --soj-d6: #a183fa;  --soj-d6t: #a183fa;
+  --soj-d7: #ee7e1f;  --soj-d7t: #ee7e1f;
+  --soj-d8: #f35868;  --soj-d8t: #f35868;
+  --soj-d9: #d4af37;  --soj-d9t: #ebc669;
+  --soj-d10: #d4af37; --soj-d10t: #ebc669;
+  --soj-diff-bg-mix: 14%;
+  --soj-diff-line-mix: 30%;
+
+  /* 层级五色后四档：同色相提亮（对卡底 ≥ 4.9:1） */
+  --soj-lv2: #3dadcf;
+  --soj-lv3: #46b964;
+  --soj-lv4: #e99b2a;
+  --soj-lv5: #a96ff1;
+  --soj-lv-bg-mix: 14%;
+  --soj-lv-line-mix: 34%;
+
+  /* 题型徽章族：浅底青字 → 深底亮青字 */
+  --soj-probtype-bg: rgb(var(--soj-teal-rgb) / 0.14);
+  --soj-probtype-border: rgb(var(--soj-teal-rgb) / 0.32);
+  --soj-probtype-text: #78c2e6;
+
+  /* 语义定值 token */
+  --soj-shadow-dialog: 0 24px 80px rgba(0, 0, 0, 0.55);
+  --soj-danger-line: rgba(255, 107, 107, 0.38);
+  --soj-danger-line-hi: rgba(255, 107, 107, 0.6);
+  --soj-row-hover: rgb(var(--soj-blue-rgb) / 0.1);
+  --soj-row-me: rgb(var(--soj-blue-rgb) / 0.08);
+  --soj-row-me-hover: rgb(var(--soj-blue-rgb) / 0.15);
+  --soj-role-root-bg: rgba(255, 107, 107, 0.14);
+  --soj-role-admin-bg: rgba(255, 140, 0, 0.16);
+  --soj-probmeta-bg: rgba(255, 255, 255, 0.03);
+  --soj-bless-hi: color-mix(in srgb, var(--soj-warning) 40%, var(--soj-card));
+  --soj-md-code-bg: rgba(255, 255, 255, 0.08);
+  --soj-md-pre-bg: var(--soj-code-bg); /* 代码块落到站内深色代码面 */
+  --soj-md-pre-line: rgba(255, 255, 255, 0.06);
+  --soj-md-ln-line: rgba(255, 255, 255, 0.08);
+  --soj-md-ln: var(--soj-code-ln);
+  --soj-md-iohead-bg: rgba(255, 255, 255, 0.03);
+  --soj-ach-bronze-bg: color-mix(in srgb, #dcb58a 13%, transparent); /* 成就瓦片纸面底 → 轴值色染 */
+  --soj-ach-bronze-line: color-mix(in srgb, #dcb58a 60%, transparent);
+  --soj-ach-color-bg: color-mix(in srgb, #c4b5fd 13%, transparent);
+  --soj-ach-color-line: color-mix(in srgb, #c4b5fd 60%, transparent);
+  --soj-login-back-bg: color-mix(in srgb, var(--soj-card) 82%, transparent);
+
+  /* hljs：沿用深色代码面 token 的色相约定——关键字蓝（--soj-code-kw）/ 注释蓝灰 */
+  --hl-fg: var(--soj-code-fg);
+  --hl-keyword: var(--soj-code-kw);
+  --hl-title: #c9a7ff;
+  --hl-const: #f0b36a;
+  --hl-string: #a8d98a;
+  --hl-builtin: #7fd1c8;
+  --hl-comment: #7a90c4;
+  --hl-tag: #c9a7ff;
+  --hl-bullet: #f0c674;
+  --hl-add: #a8d98a;
+  --hl-add-bg: rgba(63, 185, 80, 0.14);
+  --hl-del: #f98e8b;
+  --hl-del-bg: rgba(248, 81, 73, 0.14);
+
+  /* EP 根级位：底 / 填充 / 边 / 禁用 / 遮罩 / 影全部换深底档 */
+  --el-bg-color: var(--soj-card);
+  --el-bg-color-page: var(--soj-bg-bottom);
+  --el-bg-color-overlay: #222b3c;
+  --el-fill-color: #273042;
+  --el-fill-color-light: #202939;
+  --el-fill-color-lighter: #1b2333;
+  --el-fill-color-extra-light: #182130;
+  --el-fill-color-dark: #2f394c;
+  --el-fill-color-darker: #364156;
+  --el-border-color: #505b70;
+  --el-border-color-dark: #59657b;
+  --el-border-color-darker: #5c687f;
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-border-color-extra-light: rgba(255, 255, 255, 0.05);
+  --el-text-color-disabled: rgba(227, 232, 240, 0.32);
+  --el-mask-color: rgba(0, 0, 0, 0.7);
+  --el-mask-color-extra-light: rgba(0, 0, 0, 0.3);
+  --el-box-shadow: 0 12px 32px 4px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.32);
+  --el-box-shadow-light: 0 2px 12px rgba(0, 0, 0, 0.32);
+  --el-box-shadow-lighter: 0 1px 6px rgba(0, 0, 0, 0.28);
+  --el-box-shadow-dark: 0 16px 48px 8px rgba(0, 0, 0, 0.52);
 }
 
 body {
@@ -456,7 +689,7 @@ body {
      渐变层从 body background-attachment:fixed 挪到固定定位伪元素（::before）——
      fixed 背景禁用滚动快速路径（滚动时按视口重绘背景，全站常驻），固定层同
      视觉走合成；青色网格层仍在 body::after（负 z 索引沉底） */
-  background: #f1f6fd; /* 兜底纯色（渐变层在 ::before，防加载闪白） */
+  background: var(--soj-bg-bottom); /* 兜底纯色（渐变层在 ::before，防加载闪白） */
   color: var(--el-text-color-primary);
 }
 
@@ -469,7 +702,7 @@ body::before {
   background:
     radial-gradient(520px 340px at 50% 10%, rgb(var(--soj-teal-soft-rgb) / 0.14), transparent 62%),
     radial-gradient(760px 420px at 90% 6%, rgb(var(--soj-blue-rgb) / 0.05), transparent 60%),
-    linear-gradient(#fbfdff, #f1f6fd);
+    linear-gradient(var(--soj-bg-top), var(--soj-bg-bottom));
 }
 
 /* v0.19 青网格画布层：44px 格距 1px 双向线，径向渐隐（顶部实、往下淡出至 78% 高度）
@@ -492,7 +725,7 @@ body::after {
    静态青网格与双光晕全站撤下（冷白渐变保留），画布改为「网格在鼠标处显影」——
    无光晕、无涟漪；组件卸载即移除本类；reduced-motion 不注入，静态画布保留 */
 body.ambient-on {
-  background: #f1f6fd; /* 兜底纯色（v0.65 与 body 渐变同改造） */
+  background: var(--soj-bg-bottom); /* 兜底纯色（v0.65 与 body 渐变同改造） */
 }
 
 body.ambient-on::before {
@@ -526,10 +759,10 @@ body.ambient-on::after {
   --el-table-border-color: var(--el-border-color-light);
   /* 悬停行 7% 品牌蓝（2026-10-25 验收反馈：原 surface-2 ≈2% 蓝，与行底基本不可分）；
      与「我的」行高亮同色阶（.me-row 默认 4.5% / 悬停 10%，层级见下） */
-  --el-table-row-hover-bg-color: rgb(var(--soj-blue-rgb) / 0.07);
+  --el-table-row-hover-bg-color: var(--soj-row-hover);
   font-size: var(--soj-fs-14);
   /* EP 自声明在 .el-table 上（:root 覆盖无效）：表头藏蓝 / 表体墨水色 */
-  --el-table-header-text-color: var(--soj-navy);
+  --el-table-header-text-color: var(--soj-heading);
   --el-table-text-color: var(--el-text-color-primary);
 }
 
@@ -547,7 +780,7 @@ body.ambient-on::after {
 
 .el-dialog {
   --el-dialog-border-radius: var(--soj-radius-dialog);
-  box-shadow: 0 24px 80px rgba(11, 31, 69, 0.22);
+  box-shadow: var(--soj-shadow-dialog);
   /* 全站弹窗窄窗自适应（v0.76.3）：写死 width 的弹窗（960/1020/…共 20+ 处）在窄窗
      溢出视口（提交代码弹窗用户实测），一处 max-width 统一钳制，宽窗不受影响 */
   max-width: calc(100vw - 24px);
@@ -637,7 +870,7 @@ body.ambient-on::after {
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.5px;
   line-height: 1.25;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .page-title small {
@@ -657,7 +890,7 @@ body.ambient-on::after {
   padding: 16px 20px 0;
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   border-bottom: 0;
 }
 
@@ -865,7 +1098,7 @@ strong {
 /* ---- 标签五级层级色（v0.20 立制；2026-11-02 拍板收口为 token）----
    标签树最多 5 级（前后端同限），每级一色，与用户等级共用：
    一级 主蓝 / 二级 青 / 三级 绿 / 四级 橙 / 五级 紫——字色走 :root 的 --soj-lv1…lv5
-   （v5 案亮彩 / navy 案原版五彩，见 token 区注释）；浅底/描边由 --lv 统一派生
+   （浅色亮彩 / 藏蓝初版五彩，见 token 区注释）；浅底/描边由 --lv 统一派生
    （底 9% / 边 26%，与原逐类 rgba 定值等价）。--lv* 由 .lv-N 注入卡片，
    表格标签列、筛选面板、后台标签树、详情信息卡共用。 */
 .lv-1 { --lv: var(--soj-lv1); }
@@ -879,8 +1112,8 @@ strong {
 .lv-3,
 .lv-4,
 .lv-5 {
-  --lv-bg: color-mix(in srgb, var(--lv) 9%, transparent);
-  --lv-border: color-mix(in srgb, var(--lv) 26%, transparent);
+  --lv-bg: color-mix(in srgb, var(--lv) var(--soj-lv-bg-mix), transparent);
+  --lv-border: color-mix(in srgb, var(--lv) var(--soj-lv-line-mix), transparent);
 }
 
 /* ---- 布局工具类（原各视图 scoped 重复定义，收敛到全局） ---- */
@@ -1043,7 +1276,7 @@ strong {
 .el-button:not(.el-button--primary):not(.el-button--danger):not(.el-button--text):not(.is-plain):not(.is-text):not(.is-link) {
   --el-button-bg-color: var(--el-fill-color-blank);
   --el-button-border-color: var(--soj-line-2);
-  --el-button-text-color: var(--soj-navy);
+  --el-button-text-color: var(--soj-heading);
   --el-button-hover-bg-color: var(--soj-blue-soft);
   --el-button-hover-border-color: var(--soj-blue-line);
   --el-button-hover-text-color: var(--soj-blue);
@@ -1055,13 +1288,13 @@ strong {
 /* v3-full 危险动作（删除比赛/考试/退出班级等）：红字红描边幽灵款（v3 无红色实心按钮） */
 .el-button--danger:not(.is-plain):not(.is-text):not(.is-link) {
   --el-button-bg-color: var(--el-fill-color-blank);
-  --el-button-border-color: rgba(224, 45, 60, 0.28);
+  --el-button-border-color: var(--soj-danger-line);
   --el-button-text-color: var(--soj-wa);
   --el-button-hover-bg-color: var(--soj-wa-bg);
-  --el-button-hover-border-color: rgba(224, 45, 60, 0.45);
+  --el-button-hover-border-color: var(--soj-danger-line-hi);
   --el-button-hover-text-color: var(--soj-wa);
   --el-button-active-bg-color: var(--soj-wa-bg);
-  --el-button-active-border-color: rgba(224, 45, 60, 0.45);
+  --el-button-active-border-color: var(--soj-danger-line-hi);
   --el-button-active-text-color: var(--soj-wa);
 }
 
@@ -1125,8 +1358,8 @@ strong {
 
 /* ---- Markdown 内容排版（.soj-md .vditor-reset）：编辑端（MdEditorInner）与查看端
    （MdViewInner）共用，恢复站内字阶——正文 16 / 行高 1.7 / 标题与强调 600。
-   字体、字号、行高、标题梯度与主题无关，始终生效；颜色类规则限定在 .md-light
-   （light 内容主题下），避免压坏 dark / wechat 等主题的自带配色。
+   字体、字号、行高、标题梯度与主题无关，始终生效；颜色类规则限定在 .md-skin
+   （站内配色皮肤：查看端 MdViewInner 挂此类，值全走 token，随 <html data-theme> 换色）。
    注意：Vditor 的 index.css 与 content-theme CSS 是运行时加载的，靠特异度压制而非顺序 ——
    .soj-md .vditor-reset 为 (0,2,0)，行内 code 规则为 (0,4,1)，压过主题的 (0,3,1) */
 .soj-md .vditor-reset {
@@ -1180,7 +1413,7 @@ strong {
   gap: 10px;
   font-size: 1.35em;
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 /* md h1 章标题前缀：竖长渐变菱形（2026-10-27 用户拍板，回归尖角款）——
@@ -1209,7 +1442,7 @@ strong {
   font-size: 19px;
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.3px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   margin: 34px 0 14px;
 }
 
@@ -1266,28 +1499,28 @@ strong {
   margin: 0.8em 0;
 }
 
-/* ---- 颜色（light 内容主题；主题切换为 dark / wechat 等时交给 Vditor 主题） ---- */
-.soj-md.md-light .vditor-reset {
+/* ---- 颜色（.md-skin 站内配色皮肤，全走 token，三主题各自换色） ---- */
+.soj-md.md-skin .vditor-reset {
   color: var(--el-text-color-primary);
 }
 
-.soj-md.md-light .vditor-reset a {
+.soj-md.md-skin .vditor-reset a {
   color: var(--el-color-primary);
   text-decoration: none;
 }
 
-.soj-md.md-light .vditor-reset a:hover {
+.soj-md.md-skin .vditor-reset a:hover {
   text-decoration: underline;
 }
 
-.soj-md.md-light .vditor-reset hr {
+.soj-md.md-skin .vditor-reset hr {
   border: 0;
   border-top: 1px solid var(--el-border-color-lighter);
   margin: 1.6em 0;
 }
 
 /* 引用块 callout 化：浅底圆角 + 左侧主色条 */
-.soj-md.md-light .vditor-reset blockquote {
+.soj-md.md-skin .vditor-reset blockquote {
   margin: 0.8em 0;
   padding: 10px 14px;
   background: var(--el-color-primary-light-9);
@@ -1296,21 +1529,21 @@ strong {
   color: var(--el-text-color-regular);
 }
 
-.soj-md.md-light .vditor-reset blockquote p {
+.soj-md.md-skin .vditor-reset blockquote p {
   margin: 0.3em 0;
 }
 
 /* 行内 code 徽章化：选择器必须与 Vditor 主题同形（两个 :not 是特异度来源）；
-   底 #F2F3F4（拍板定值，较 EP fill-color 微暖一阶）+ 字重 medium——正文中略提级。
+   底 --soj-md-code-bg（浅色拍板定值 #F2F3F4，较 EP fill-color 微暖一阶）+ 字重 medium——正文中略提级。
    :not(pre) > 结构限定必须有：本规则是后代选择器，若无它会罩进 pre 里的块级 code——
    :not(.hljs) 本承担该职责，但依赖 hljs 高亮成功打类；围栏语言未知（样例围栏
    ```input1/```output1、```text 等）时高亮失败不打 .hljs，块级 code 被误当行内代码
    （padding 1px/字号 15.2px 覆盖块级 14px/13.5px），行号列 top 按 padding 写死恒等
    的对齐链断裂 → 行号整体偏低 + 溢出滚动条（2026-10-29 用户走查实锤）。改为
    父元素结构判定，与 hljs 成败解耦 */
-.soj-md.md-light .vditor-reset :not(pre) > code:not(.hljs):not(.highlight-chroma) {
+.soj-md.md-skin .vditor-reset :not(pre) > code:not(.hljs):not(.highlight-chroma) {
   padding: 1px 6px;
-  background-color: #f2f3f4;
+  background-color: var(--soj-md-code-bg);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: var(--el-border-radius-small);
   color: var(--el-text-color-primary);
@@ -1337,16 +1570,16 @@ strong {
   padding: 0.5em 0.75em;
 }
 
-/* 多行代码块：淡蓝底 + 淡蓝边（2026-10-22 二版调淡）。代码 token 配色来自 hljs
-   github 主题（@/hljs.ts 随 chunk 引入；.hljs 在 code 上），故底色落 pre、code
-   透明；pre 原无圆角边框（圆角 5px 在 code 上），改落 pre 一处。特异度 (0,3,0)
-   压主题 (0,1,0)/(0,1,2)，不依赖加载顺序 */
-.soj-md.md-light .vditor-reset pre {
-  background: #f5faff;
-  border: 1px solid #ebf5ff;
+/* 多行代码块：淡蓝底 + 淡蓝边（2026-10-22 二版调淡），底 / 边走 --soj-md-pre-*（深色落到
+   站内深色代码面）。代码 token 配色来自 hljs github 主题（@/hljs.ts 随 chunk 引入；.hljs 在 code 上，
+   色值经下方 hljs 段变量化），故底色落 pre、code 透明；pre 原无圆角边框（圆角 5px 在 code 上），
+   改落 pre 一处。特异度 (0,3,0) 压主题 (0,1,0)/(0,1,2)，不依赖加载顺序 */
+.soj-md.md-skin .vditor-reset pre {
+  background: var(--soj-md-pre-bg);
+  border: 1px solid var(--soj-md-pre-line);
   border-radius: var(--el-border-radius-small);
 }
-.soj-md.md-light .vditor-reset pre > code {
+.soj-md.md-skin .vditor-reset pre > code {
   background: transparent;
 }
 /* 行号（MdViewInner 开 hljs.lineNumber，Vditor 内置覆盖层实现——数字由 ::before
@@ -1355,25 +1588,25 @@ strong {
    代码行同 line-height（继承上方 1.6）同 fontSize——首行即齐、行行对齐（首版按
    vditor 源码 0.5em 设 top，被运行时主题的 1em padding 打破恒偏 7.6px，显式定
    padding 后两处恒等）。
-   行号列 2.25em + 右侧淡蓝分隔线（.vditor-linenumber__rows 右缘 1px #d9e6f5）+
+   行号列 2.25em + 右侧淡蓝分隔线（.vditor-linenumber__rows 右缘 1px = --soj-md-ln-line）+
    代码左缩 3.25em → 分隔线与代码间隙 1em；数字距分隔线 0.4em（覆盖 vditor ::before
-   的 padding-right 1em）；行号色蓝灰 #8ba3c2（vditor 默认 38% 灰在蓝底上几乎不可见） */
-.soj-md.md-light .vditor-reset pre > code.vditor-linenumber {
+   的 padding-right 1em）；行号色走 --soj-md-ln（蓝灰；vditor 默认 38% 灰在蓝底上几乎不可见） */
+.soj-md.md-skin .vditor-reset pre > code.vditor-linenumber {
   padding-left: 3.25em !important;
 }
-.soj-md.md-light .vditor-reset pre .vditor-linenumber__rows {
+.soj-md.md-skin .vditor-reset pre .vditor-linenumber__rows {
   top: 0.5em;
   width: 2.25em;
-  border-right: 1px solid #d9e6f3;
+  border-right: 1px solid var(--soj-md-ln-line);
 }
-.soj-md.md-light .vditor-reset pre .vditor-linenumber__rows > span::before {
-  color: #8ba3c2;
+.soj-md.md-skin .vditor-reset pre .vditor-linenumber__rows > span::before {
+  color: var(--soj-md-ln);
   padding-right: 0.4em;
 }
 
 /* ---- 行号几何与任务列表（vditor index.css 移植，v0.53 渲染收口）----
    vditor npm 依赖全站退役后，这两组查看端仍依赖的基础规则从 vditor index.css
-   原样搬入（几何值与上游逐字一致；配色/间距的站内调整仍由上方 md-light 规则
+   原样搬入（几何值与上游逐字一致；配色/间距的站内调整仍由上方 md-skin 规则
    覆盖，特异度不变）：① .vditor-linenumber 家族 = 代码行号覆盖层的定位与
    ::before 计数器；② .vditor-task = GFM 任务列表勾选框的列表取消与缩进对齐。 */
 .vditor-linenumber {
@@ -1453,7 +1686,7 @@ strong {
   font-weight: var(--soj-fw-bold);
   color: var(--soj-ink-2);
   border-bottom: 1px solid var(--soj-line);
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--soj-md-iohead-bg);
 }
 
 /* 数据区：卡体即底色，pre 只留内距（压通用代码块淡蓝底/边/圆角与行号缩进）；
@@ -1471,24 +1704,24 @@ strong {
   border-radius: 0;
 }
 
-.soj-md.md-light .vditor-reset .md-io pre {
+.soj-md.md-skin .vditor-reset .md-io pre {
   background: transparent;
   border: 0;
   border-radius: 0;
 }
 
-.soj-md.md-light .vditor-reset .md-io pre > code {
+.soj-md.md-skin .vditor-reset .md-io pre > code {
   padding: 14px 16px;
   font-size: var(--soj-fs-code);
   line-height: 1.8;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 /* 行号（2026-10-25 用户回调恢复，设计稿虽无行号）：列/分隔线/数字色沿用通用规则
    （2.25em 列宽 + #d9e6f3 分隔 + #8ba3c2 数字，随样例字号自然缩放）；
    仅把列 top 从通用 0.5em 改为 14px——通用值按样例字号折算小于数据区内距
    14px，不改会整体偏高（top 必须等于 padding-top，见通用处注释） */
-.soj-md.md-light .vditor-reset .md-io pre .vditor-linenumber__rows {
+.soj-md.md-skin .vditor-reset .md-io pre .vditor-linenumber__rows {
   top: 14px;
 }
 
@@ -1498,19 +1731,116 @@ strong {
   }
 }
 
-.soj-md.md-light .vditor-reset table th,
-.soj-md.md-light .vditor-reset table td {
+.soj-md.md-skin .vditor-reset table th,
+.soj-md.md-skin .vditor-reset table td {
   border: 1px solid var(--el-border-color-lighter);
   padding: 6px 12px;
 }
 
-.soj-md.md-light .vditor-reset table th {
+.soj-md.md-skin .vditor-reset table th {
   background: var(--el-fill-color-light);
   font-weight: var(--soj-fw-emphasis);
 }
 
-.soj-md.md-light .vditor-reset table tbody tr:nth-child(2n) {
+.soj-md.md-skin .vditor-reset table tbody tr:nth-child(2n) {
   background: var(--el-fill-color-lighter);
+}
+
+/* ---- hljs 代码高亮配色（v0.102 变量化）----
+   token 色走 --hl-*（浅色基块 = github 主题原值逐项对齐，深色块另一套）。
+   github 主题随 @/hljs 的 chunk 后加载，同阶选择器恒败，这里一律前置
+   .soj-md .vditor-reset（特异度高出主题一到两阶），不依赖加载顺序；
+   选择器分组与 github.css 逐条对应。 */
+.soj-md .vditor-reset .hljs {
+  color: var(--hl-fg);
+  background: transparent;
+}
+
+.soj-md .vditor-reset .hljs-doctag,
+.soj-md .vditor-reset .hljs-keyword,
+.soj-md .vditor-reset .hljs-meta .hljs-keyword,
+.soj-md .vditor-reset .hljs-template-tag,
+.soj-md .vditor-reset .hljs-template-variable,
+.soj-md .vditor-reset .hljs-type,
+.soj-md .vditor-reset .hljs-variable.language_ {
+  color: var(--hl-keyword);
+}
+
+.soj-md .vditor-reset .hljs-title,
+.soj-md .vditor-reset .hljs-title.class_,
+.soj-md .vditor-reset .hljs-title.class_.inherited__,
+.soj-md .vditor-reset .hljs-title.function_ {
+  color: var(--hl-title);
+}
+
+.soj-md .vditor-reset .hljs-attr,
+.soj-md .vditor-reset .hljs-attribute,
+.soj-md .vditor-reset .hljs-literal,
+.soj-md .vditor-reset .hljs-meta,
+.soj-md .vditor-reset .hljs-number,
+.soj-md .vditor-reset .hljs-operator,
+.soj-md .vditor-reset .hljs-variable,
+.soj-md .vditor-reset .hljs-selector-attr,
+.soj-md .vditor-reset .hljs-selector-class,
+.soj-md .vditor-reset .hljs-selector-id {
+  color: var(--hl-const);
+}
+
+.soj-md .vditor-reset .hljs-regexp,
+.soj-md .vditor-reset .hljs-string,
+.soj-md .vditor-reset .hljs-meta .hljs-string {
+  color: var(--hl-string);
+}
+
+.soj-md .vditor-reset .hljs-built_in,
+.soj-md .vditor-reset .hljs-symbol {
+  color: var(--hl-builtin);
+}
+
+.soj-md .vditor-reset .hljs-comment,
+.soj-md .vditor-reset .hljs-code,
+.soj-md .vditor-reset .hljs-formula {
+  color: var(--hl-comment);
+}
+
+.soj-md .vditor-reset .hljs-name,
+.soj-md .vditor-reset .hljs-quote,
+.soj-md .vditor-reset .hljs-selector-tag,
+.soj-md .vditor-reset .hljs-selector-pseudo {
+  color: var(--hl-tag);
+}
+
+.soj-md .vditor-reset .hljs-subst {
+  color: var(--hl-fg);
+}
+
+.soj-md .vditor-reset .hljs-section {
+  color: var(--hl-const);
+  font-weight: var(--soj-fw-bold);
+}
+
+.soj-md .vditor-reset .hljs-bullet {
+  color: var(--hl-bullet);
+}
+
+.soj-md .vditor-reset .hljs-emphasis {
+  color: var(--hl-fg);
+  font-style: italic;
+}
+
+.soj-md .vditor-reset .hljs-strong {
+  color: var(--hl-fg);
+  font-weight: var(--soj-fw-bold);
+}
+
+.soj-md .vditor-reset .hljs-addition {
+  color: var(--hl-add);
+  background-color: var(--hl-add-bg);
+}
+
+.soj-md .vditor-reset .hljs-deletion {
+  color: var(--hl-del);
+  background-color: var(--hl-del-bg);
 }
 
 /* ---- 复制按钮（站内自建 md-copy-btn）----
@@ -1606,7 +1936,7 @@ strong {
    MdViewInner（annotatable）注入的 <mark class="md-hl md-hl-{slot}">——动态 DOM
    无 scope id，样式必须落全局（同 md-copy-btn 先例）。五档荧光浅底在画板五色槽
    （ink/blue/teal/warning/danger）token 上 color-mix 派生：正文色不变保持可读，
-   navy 主题自动跟随换血；代码块暗底上同为半透明叠色，不遮内容。
+   主题切换自动跟随换血；代码块暗底上同为半透明叠色，不遮内容。
    公式（KaTeX）标注落在 .katex-html 的字形文本节点上（按选中粒度拆段，局部
    标色），mark 继承公式字号字体，排版骨架（strut/vlist）不动 */
 .soj-md .md-view-body mark.md-hl {
@@ -1772,7 +2102,9 @@ samp {
    第 10 档极境 = 六彩同源两形制：.ulv-10 六彩渐变实底流动、.diff-10 浅色彩虹 + 深金真边框
    （拍板稿 = private_doc/preview/soj-tier-preview-b-heartbeat-v9.html，色轴 v4：王者承原传奇
    绯玫红 + 心跳双环，传奇换深邃黑金——轴值取其金，等级本体黑曜石底）。 */
-:root {
+:root,
+[data-theme='light'],
+[data-theme='navy'] {
   /* 色轴 v4（2026-10-25 v9 换装，英雄联盟段位材质映射）：青铜暗铜褐 → 白银银青灰 →
      黄金亮金 → 铂金青绿 → 钻石亮蓝 → 星耀亮紫 → 宗师红橙 →
      王者绯玫红（承原传奇，含心跳双环） → 传奇黑金（轴值取其金） → 极境六彩渐变 */
@@ -2236,12 +2568,14 @@ samp {
 /* D9 传奇黑金款（v9）：底色沿用浅金（轴值即其金，底 11% 与 D1–D9 同形制），
    字与小方块（currentColor）改深墨金、边框加深为古铜金——黑字压金底，即「黑金」浅色形制 */
 .diff-9.diff-tag {
-  border-color: color-mix(in srgb, #8a6a2a 45%, #ffffff);
+  border-color: color-mix(in srgb, #8a6a2a 45%, var(--soj-card));
 }
 
+/* 难度徽章：浅色胶囊——底 / 边 = 轴值向卡底混（浅色向白、深色向卡底，同一公式两用），
+   混合比走 token（深色下提一档才看得清） */
 .diff-tag {
-  background: color-mix(in srgb, var(--dc) 11%, #ffffff);
-  border: 1px solid color-mix(in srgb, var(--dc) 25%, #ffffff);
+  background: color-mix(in srgb, var(--dc) var(--soj-diff-bg-mix), var(--soj-card));
+  border: 1px solid color-mix(in srgb, var(--dc) var(--soj-diff-line-mix), var(--soj-card));
   color: var(--dct);
 }
 
@@ -2267,16 +2601,16 @@ samp {
    浅金混白后融进彩底不可辨），背景只留 padding-box 单层，border-box 渐变描边废弃。
    字色走 --dct（scoped 规则消费）。纯静态、无动画，不涉减动效退场。 */
 .diff-10.diff-tag {
-  border-color: color-mix(in srgb, #c9a227 70%, #ffffff);
+  border-color: color-mix(in srgb, #c9a227 70%, var(--soj-card));
   background:
     linear-gradient(
       120deg,
-      color-mix(in srgb, #e63946 11%, #ffffff),
-      color-mix(in srgb, #ee7e1f 11%, #ffffff),
-      color-mix(in srgb, #e9c963 11%, #ffffff),
-      color-mix(in srgb, #3cb371 11%, #ffffff),
-      color-mix(in srgb, #4a8dda 11%, #ffffff),
-      color-mix(in srgb, #7e3e9e 11%, #ffffff)
+      color-mix(in srgb, #e63946 var(--soj-diff-bg-mix), var(--soj-card)),
+      color-mix(in srgb, #ee7e1f var(--soj-diff-bg-mix), var(--soj-card)),
+      color-mix(in srgb, #e9c963 var(--soj-diff-bg-mix), var(--soj-card)),
+      color-mix(in srgb, #3cb371 var(--soj-diff-bg-mix), var(--soj-card)),
+      color-mix(in srgb, #4a8dda var(--soj-diff-bg-mix), var(--soj-card)),
+      color-mix(in srgb, #7e3e9e var(--soj-diff-bg-mix), var(--soj-card))
     ) padding-box;
 }
 
@@ -2296,8 +2630,11 @@ samp {
    覆盖机制（必读，勿降回单类）：EP 的 tag 类型变体是 .el-tag.el-tag--<type>
    双类特异度（0,2,0）——单类 .ptype-tag（0,1,0）必败，特异度先于加载顺序，
    首版因此整体退回 primary 浅蓝灰。此处 .el-tag.ptype-tag 对齐到（0,2,0），
-   与 EP 变体平特异度后靠 main.css 恒序（EP→vditor→main.css）后到者胜。 */
-:root {
+   与 EP 变体平特异度后靠 main.css 恒序（EP→vditor→main.css）后到者胜。
+   三值都是 token（v0.102）：浅色 = 青族浅底 / 深字，深色块换成深底亮青字。 */
+:root,
+[data-theme='light'],
+[data-theme='navy'] {
   --soj-probtype-bg: rgb(var(--soj-teal-rgb) / 0.09);
   --soj-probtype-border: rgb(var(--soj-teal-rgb) / 0.24);
   --soj-probtype-text: #0e7a9c;
@@ -2481,9 +2818,9 @@ samp {
   height: 24px;
   padding: 0 11px;
   border-radius: 999px;
-  background: rgb(var(--soj-teal-rgb) / 0.09);
-  border: 1px solid rgb(var(--soj-teal-rgb) / 0.24);
-  color: #0e7a9c;
+  background: var(--soj-probtype-bg);
+  border: 1px solid var(--soj-probtype-border);
+  color: var(--soj-probtype-text);
   font-size: var(--soj-fs-12);
   font-weight: var(--soj-fw-emphasis);
   cursor: pointer;
@@ -2503,7 +2840,7 @@ samp {
 
 /* ---- 表格链接 .tlink（v3：藏蓝 600，hover 主蓝） ---- */
 .tlink {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-weight: var(--soj-fw-emphasis);
   cursor: pointer;
   transition: color 0.15s;
@@ -2535,7 +2872,7 @@ samp {
   font-family: var(--font-mono);
   font-size: var(--soj-fs-22);
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   letter-spacing: 1px;
   text-align: center;
   padding: 10px;
@@ -2556,7 +2893,7 @@ samp {
   display: block;
   font-size: var(--soj-fs-22);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   letter-spacing: -0.5px;
   line-height: 1.3;
 }
@@ -2662,12 +2999,12 @@ button.soj-inv-chip.is-clickable:focus-visible {
 }
 
 .soj-role-chip.role-root {
-  background: rgba(224, 45, 60, 0.09);
+  background: var(--soj-role-root-bg);
   color: var(--soj-wa);
 }
 
 .soj-role-chip.role-admin {
-  background: rgba(217, 130, 7, 0.11);
+  background: var(--soj-role-admin-bg);
   color: var(--soj-tle);
 }
 
@@ -2692,7 +3029,7 @@ button.soj-inv-chip.is-clickable:focus-visible {
 .panel-h .pt {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .panel-h .acts {
@@ -2787,7 +3124,7 @@ button.soj-inv-chip.is-clickable:focus-visible {
   margin: 6px 0 26px;
   border: 1px solid var(--soj-line);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--soj-probmeta-bg);
   overflow: hidden;
 }
 
@@ -2805,16 +3142,16 @@ button.soj-inv-chip.is-clickable:focus-visible {
 }
 
 .soj-prob-meta b {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 /* ---- 表格「我的」行高亮（v3 tr.me：整行淡蓝渐变；el-table 用 row-class-name 挂 .me-row） ---- */
 .el-table .el-table__row.me-row > td.el-table__cell {
-  background: rgb(var(--soj-blue-rgb) / 0.045);
+  background: var(--soj-row-me);
 }
 
 .el-table .el-table__row.me-row:hover > td.el-table__cell {
-  background: rgb(var(--soj-blue-rgb) / 0.1); /* 高普通行悬停（7%）一档，2026-10-25 随悬停提阶同步上调 */
+  background: var(--soj-row-me-hover); /* 高普通行悬停一档，2026-10-25 随悬停提阶同步上调 */
 }
 
 /* ---- 窄容器（v3 wrap.narrow 960：排名/首页/导入窄版） ---- */

@@ -157,7 +157,7 @@ const totalRows = computed(() => props.board?.rows.length ?? 0)
 .rail-t-inherit {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .rank {

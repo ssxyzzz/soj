@@ -298,7 +298,7 @@ onMounted(() => {
   font-size: var(--soj-fs-20);
   font-weight: var(--soj-fw-heavy);
   margin-top: var(--soj-sp-6);
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--soj-navy) 16%, transparent);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--soj-shadow-ink) 16%, transparent);
 }
 
 .p1 .pav {
@@ -317,7 +317,7 @@ onMounted(() => {
 .pname {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .p2 .pname,
@@ -361,7 +361,7 @@ onMounted(() => {
 }
 
 .player b {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-weight: var(--soj-fw-bold);
 }
 

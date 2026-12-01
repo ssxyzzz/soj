@@ -286,10 +286,10 @@ defineExpose({ refresh: load })
   width: 100%;
   height: 46px;
   border-radius: 999px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   --el-button-bg-color: var(--el-fill-color-blank);
   --el-button-border-color: var(--soj-line);
-  --el-button-hover-text-color: var(--soj-navy);
+  --el-button-hover-text-color: var(--soj-heading);
   --el-button-hover-bg-color: var(--el-fill-color-blank);
   --el-button-hover-border-color: var(--soj-blue-line, var(--soj-line));
 }
@@ -324,7 +324,7 @@ defineExpose({ refresh: load })
 .dlg-title {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .dlg-acts {

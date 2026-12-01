@@ -45,10 +45,10 @@ const emit = defineEmits<{ (e: 'color', slot: MarkSlot): void; (e: 'erase'): voi
   align-items: center;
   gap: 7px;
   padding: 6px 10px; /* 圆点命中块 28×28 后由 6px 竖 padding 维持工具条原高度（原 7px 内高由 26px 橡皮擦主导） */
-  background: var(--soj-white);
+  background: var(--el-bg-color-overlay);
   border: 1px solid var(--soj-line-2);
   border-radius: var(--soj-radius-pill);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-navy) 14%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-shadow-ink) 14%, transparent);
   user-select: none; /* 拖选扫过工具条本身不产生选区 */
 }
 

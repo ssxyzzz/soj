@@ -563,7 +563,7 @@ async function removeList() {
 }
 
 .outline-head b {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 /* auto margin 落在 AI 整理包裹层：与「＋ 新章节」成对靠右，AI 整理在其左侧（用户拍板） */

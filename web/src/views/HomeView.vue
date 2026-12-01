@@ -313,7 +313,7 @@ onMounted(async () => {
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -2.2px;
   line-height: 1.16;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .title em {
@@ -349,7 +349,7 @@ onMounted(async () => {
   height: 56px;
   padding-left: var(--soj-sp-20);
   background: var(--el-bg-color);
-  border: 1px solid color-mix(in srgb, var(--soj-navy) 13%, transparent);
+  border: 1px solid var(--soj-line-2);
   border-radius: 999px;
   padding: 0 var(--soj-sp-8) 0 var(--soj-sp-20);
   color: var(--el-text-color-secondary);
@@ -436,7 +436,7 @@ onMounted(async () => {
   transform: translateY(-50%);
   width: 1px;
   height: 44px;
-  background: color-mix(in srgb, var(--soj-navy) 13%, transparent);
+  background: var(--soj-line-2);
 }
 
 .statline b {
@@ -445,7 +445,7 @@ onMounted(async () => {
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -1px;
   line-height: 1.2;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .statline b small {
@@ -525,7 +525,7 @@ onMounted(async () => {
 .gc-title {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .gc-date {
@@ -537,7 +537,7 @@ onMounted(async () => {
   font-size: var(--soj-fs-18);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.3px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   margin: var(--soj-sp-4) 0 var(--soj-sp-4);
 }
 
@@ -582,7 +582,7 @@ onMounted(async () => {
 .gc-row-name {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .gc-row-meta {
@@ -632,7 +632,7 @@ onMounted(async () => {
   font-size: var(--soj-fs-22);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.5px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .sec-head a {
@@ -671,7 +671,7 @@ onMounted(async () => {
 .ccard h3 {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   letter-spacing: -0.2px;
 }
 

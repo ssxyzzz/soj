@@ -256,7 +256,7 @@ async function create() {
 
 .lbar-count {
   font-size: var(--soj-fs-12);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .lbar-track {
@@ -311,7 +311,7 @@ async function create() {
   margin: 0;
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

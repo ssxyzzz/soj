@@ -1,27 +1,29 @@
 <script setup lang="ts">
 // 页脚信息行（2026-11-02 用户拍板单行化 + 主题改「点击向上选择」）：主布局与登录页共用。
-// 顺序 = SOJ·版本（外链仓库）| 主题（popover 向上弹出 v5/原版）| 技术栈行 | ICP | 公安网备。
+// 顺序 = SOJ·版本（外链仓库）| 主题（popover 向上弹出 浅色/藏蓝/深色）| 技术栈行 | ICP | 公安网备。
 // 备案号空 = 不展示。
 import { computed, ref } from 'vue'
 
-import { applyTheme, initTheme, type ThemeName } from '@/utils/theme'
+import { applyTheme, useSiteTheme, type ThemeName } from '@/utils/theme'
 import { APP_VERSION } from '@/utils/version'
 import { useSiteStore } from '@/stores/site'
 
 const site = useSiteStore()
 
-// 主题（2026-10-26）：v5 版（默认）/ 原版，data-theme 整站变量换血；popover 向上弹（用户拍板）
-const theme = ref<ThemeName>(initTheme())
+// 主题（2026-10-26；2026-11-30 入口改名；v0.102 三主题）：浅色（默认）/ 藏蓝 / 深色，
+// data-theme 整站变量换血；popover 向上弹（用户拍板）。主题名走 utils/theme 的共享状态
+// （main.ts 挂载前已 initTheme）
+const theme = useSiteTheme()
 const pop = ref()
 function switchTheme(t: ThemeName) {
   applyTheme(t)
-  theme.value = t
   pop.value?.hide()
 }
 
 const themes: { value: ThemeName; label: string }[] = [
-  { value: 'v5', label: 'v5 版' },
-  { value: 'navy', label: '原版' },
+  { value: 'light', label: '浅色' },
+  { value: 'navy', label: '藏蓝' },
+  { value: 'dark', label: '深色' },
 ]
 
 // 公安网备查询链接：备案号中的连续数字即查询 code（如 皖公网安备 34010000000001号）；
@@ -39,7 +41,7 @@ const mpsLink = computed(() => {
     <!-- 页脚版本与仓库链接：SOJ+版本整体外链仓库；版本号发版时改 utils/version.ts 一处 -->
     <a class="flink" href="https://github.com/ssxyzzz/soj" target="_blank" rel="noopener noreferrer">SOJ · {{ APP_VERSION }}</a>
     <span class="fsep">|</span>
-    <!-- 主题：点击「主题」向上弹出两档选择（拍板：点击后向上选择） -->
+    <!-- 主题：点击「主题」向上弹出三档选择（拍板：点击后向上选择） -->
     <el-popover ref="pop" placement="top" :width="132" trigger="click" popper-class="sfl-theme-pop">
       <template #reference>
         <button type="button" class="theme-btn">
@@ -131,7 +133,7 @@ const mpsLink = computed(() => {
   color: var(--el-text-color-placeholder);
 }
 
-/* 弹层内的两档选择（v5 版 / 原版），当前项高亮 */
+/* 弹层内的三档选择（浅色 / 藏蓝 / 深色），当前项高亮 */
 .theme-list {
   display: flex;
   flex-direction: column;

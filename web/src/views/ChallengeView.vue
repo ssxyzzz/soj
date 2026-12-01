@@ -19,11 +19,16 @@ import { pushActive, useTopic } from '@/composables/useEventStream'
 import { isQueueStatus } from '@/utils/format'
 import { autocompleteOn } from '@/utils/code'
 import { parseIOSamples } from '@/utils/md'
+import { useIslandTheme } from '@/utils/theme'
 import type { ClassRaceView, ProblemDetail, RacePushEvent, SubPushEvent } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
 const pid = Number(route.params.id)
+
+// 恒白岛（v0.102）：挑战 / 课堂 PK 作答页不参与深色，根节点自带 data-theme（取站点色相、恒为明色），
+// 页内的卡片 / 题面 / 编辑器 / 自测面板随之保持浅色
+const islandTheme = useIslandTheme()
 
 // ---------- 页面状态机：loading / idle / countdown / running / success / fail ----------
 type Phase = 'loading' | 'idle' | 'countdown' | 'running' | 'success' | 'fail'
@@ -494,7 +499,7 @@ function swallow(e: Event) {
 </script>
 
 <template>
-  <div class="chal-page">
+  <div class="chal-page" :data-theme="islandTheme">
     <!-- 顶栏 -->
     <header class="chal-head">
       <div class="chal-head-left">
@@ -782,7 +787,7 @@ function swallow(e: Event) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--soj-surface-2) 86%, var(--soj-navy) 14%);
+  background: color-mix(in srgb, var(--soj-surface-2) 86%, var(--soj-heading) 14%);
   backdrop-filter: blur(3px);
 }
 .chal-overlay-card {
@@ -934,7 +939,7 @@ function swallow(e: Event) {
 
 .race-tag {
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .race-rank {

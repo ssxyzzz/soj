@@ -638,11 +638,11 @@ onUnmounted(stopPolling)
 /* 挑战模式入口（v0.23）：暖橙渐变在评测卡五连中一眼可辨；无资格态降灰 */
 .btn-challenge {
   --el-button-text-color: var(--soj-warning-deep);
-  --el-button-border-color: color-mix(in srgb, var(--soj-warning) 45%, var(--soj-white));
-  --el-button-bg-color: color-mix(in srgb, var(--soj-warning) 12%, var(--soj-white));
+  --el-button-border-color: color-mix(in srgb, var(--soj-warning) 45%, var(--soj-card));
+  --el-button-bg-color: color-mix(in srgb, var(--soj-warning) 12%, var(--soj-card));
   --el-button-hover-text-color: var(--soj-warning-deep);
   --el-button-hover-border-color: var(--soj-warning);
-  --el-button-hover-bg-color: color-mix(in srgb, var(--soj-warning) 22%, var(--soj-white));
+  --el-button-hover-bg-color: color-mix(in srgb, var(--soj-warning) 22%, var(--soj-card));
   font-weight: var(--soj-fw-emphasis);
 }
 .btn-challenge.off {
@@ -676,7 +676,7 @@ onUnmounted(stopPolling)
 .sol-sec-h {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   margin: 0 -20px var(--soj-sp-12);
   padding: 0 var(--soj-sp-20) var(--soj-sp-4);
   border-bottom: 1px solid var(--el-card-border-color, var(--el-border-color-light));
@@ -696,8 +696,8 @@ onUnmounted(stopPolling)
   border-radius: 999px;
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
-  --el-button-hover-text-color: var(--soj-navy);
+  color: var(--soj-heading);
+  --el-button-hover-text-color: var(--soj-heading);
   --el-button-hover-bg-color: var(--el-fill-color-blank);
   --el-button-hover-border-color: var(--soj-blue-line);
 }

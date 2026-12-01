@@ -167,10 +167,10 @@ onBeforeUnmount(close)
 .usuggest-pop {
   position: fixed;
   z-index: 20;
-  background: var(--soj-white);
+  background: var(--el-bg-color-overlay);
   border: 1px solid var(--soj-line);
   border-radius: 10px;
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-navy) 14%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-shadow-ink) 14%, transparent);
   padding: var(--soj-sp-4);
 }
 

@@ -11,6 +11,7 @@ import { ElMessage } from 'element-plus'
 import CodeEditor from '@/components/CodeEditor.vue'
 import { languageOptions } from '@/utils/code'
 import { mapNormalizedChanges, prepareForDiff } from '@/utils/codeDiff'
+import { watchTheme } from '@/utils/theme'
 
 const lang = ref('cpp')
 const filterComments = ref(true)
@@ -38,16 +39,6 @@ async function langExt(language: string) {
   return cpp()
 }
 
-// 主题与 CodeEditor.buildTheme 同款（结果区只读，字号字体固定 14/Consolas）
-function buildTheme(vm: typeof import('@codemirror/view')) {
-  return vm.EditorView.theme({
-    '&': { fontSize: '14px' },
-    '.cm-content': { fontFamily: '"Consolas", Menlo, Monaco, monospace' },
-    '.cm-gutters': { fontFamily: '"Consolas", Menlo, monospace' },
-    '.cm-line': { lineHeight: '1.6' },
-  })
-}
-
 function destroyViews() {
   splitView?.destroy()
   splitView = null
@@ -65,16 +56,23 @@ async function rebuild() {
   const textA = srcA.value
   const textB = srcB.value
   destroyViews()
-  const [cm, state, vm, merge, language, searchZhMod] = await Promise.all([
+  const [cm, state, vm, merge, language, searchZhMod, themeKit] = await Promise.all([
     import('codemirror'),
     import('@codemirror/state'),
     import('@codemirror/view'),
     import('@codemirror/merge'),
     langExt(lang.value),
     import('@/utils/cmSearchZh'), // 搜索面板中文化（默认面板英文裸样式；utils/cmSearchZh）
+    import('@/utils/cmTheme'),
   ])
   if (!resultEl.value) return // chunk 加载期间组件已卸载或已清空
-  const theme = buildTheme(vm)
+  // 主题与 CodeEditor 同款（结果区只读，字号字体固定 14/Consolas；明暗随站点主题，utils/cmTheme）
+  const theme = themeKit.cmEditorTheme({
+    host: resultEl.value,
+    fontFamily: '"Consolas", Menlo, Monaco, monospace',
+    fontSize: '14px',
+    lineHeight: '1.6',
+  })
   // 只读态同 CodeEditor：readOnly 挡编辑命令，editable:false 去光标，仍可选中复制
   const readOnly = [state.EditorState.readOnly.of(true), vm.EditorView.editable.of(false)]
   const diffConfig: import('@codemirror/merge').DiffConfig = {
@@ -152,7 +150,15 @@ watch([lang, filterComments, ignoreWs, mode], () => {
   if (compared.value) void nextTick().then(rebuild)
 })
 
-onUnmounted(destroyViews)
+// 切主题：结果区整组重建（与选项变化走同一条 rebuild 路径）
+const stopThemeWatch = watchTheme(() => {
+  if (compared.value) void nextTick().then(rebuild)
+})
+
+onUnmounted(() => {
+  stopThemeWatch()
+  destroyViews()
+})
 </script>
 
 <template>
@@ -264,7 +270,7 @@ onUnmounted(destroyViews)
 .result-title {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .result-hint {

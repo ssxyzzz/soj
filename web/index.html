@@ -7,6 +7,27 @@
     <!-- QQ 头像外域（q1.qlogo.cn，顶栏/主页头像）：预握手，学生首屏不被外域 DNS+TLS 拖住 -->
     <link rel="preconnect" href="https://q1.qlogo.cn" />
     <title>SOJ - 在线判题系统</title>
+    <script>
+      // 主题首帧（v0.102）：在 CSS chunk 到达前把主题落到 <html data-theme>，读取口径与 utils/theme.ts
+      // 的 currentTheme 一致——浅色 light（默认）/ 藏蓝 navy / 深色 dark，未知取值归浅色
+      ;(function () {
+        var KEY = 'soj_theme'
+        var t = ''
+        try {
+          t = localStorage.getItem(KEY) || ''
+        } catch (e) {
+          /* 隐私模式等读不到存储：按默认浅色 */
+        }
+        if (t === 'navy' || t === 'dark') document.documentElement.setAttribute('data-theme', t)
+      })()
+    </script>
+    <style>
+      /* 深色首帧根底色（定值 = main.css 深色块的 --soj-bg-bottom）：主题已落、main.css 未到的那一瞬不白闪 */
+      html[data-theme='dark'] {
+        background: #050b18;
+        color-scheme: dark;
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>

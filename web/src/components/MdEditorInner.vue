@@ -21,6 +21,7 @@ import type { Component } from 'vue'
 
 import { markdown } from '@codemirror/lang-markdown'
 import { undo, redo } from '@codemirror/commands'
+import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 
@@ -29,6 +30,8 @@ import MdView from '@/components/MdView.vue'
 import { useListener } from '@/composables/useWindowListener'
 import { useUserStore } from '@/stores/user'
 import { searchZh } from '@/utils/cmSearchZh'
+import { cmEditorTheme } from '@/utils/cmTheme'
+import { watchTheme } from '@/utils/theme'
 
 const props = withDefaults(
   defineProps<{
@@ -77,6 +80,25 @@ const fileInput = ref<HTMLInputElement>()
 // 与 CodeEditor 共享 codemirror 公共 chunk）。类型走 any 与 CodeEditor 同口径。
 let view: EditorView | null = null
 let inner = props.modelValue // 防回显循环
+
+// 主题（明暗 + 字体字号行高）放 Compartment，切主题时重配置；实现见 utils/cmTheme（站内唯一）
+const themeComp = new Compartment()
+let stopThemeWatch: (() => void) | null = null
+
+function editorTheme() {
+  return cmEditorTheme(
+    {
+      host: editorHost.value,
+      fontFamily: 'Consolas, Menlo, Monaco, monospace',
+      fontSize: '15px',
+      lineHeight: '1.7',
+      height: '100%',
+      contentPadding: '10px 4px 54px 12px',
+      guttersFontSize: '13px',
+    },
+    { '&.cm-focused': { outline: 'none' } },
+  )
+}
 
 // ---- 偏好回存（沿用 Vditor 时代节奏：400ms 防抖合并，只发变更字段） ----
 let prefTimer: number | undefined
@@ -509,16 +531,7 @@ onMounted(() => {
             },
           },
         ]),
-        EditorView.theme({
-          '&': { height: '100%', fontSize: '15px' },
-          '.cm-content': {
-            fontFamily: 'Consolas, Menlo, Monaco, monospace',
-            lineHeight: '1.7',
-            padding: '10px 4px 54px 12px',
-          },
-          '.cm-gutters': { fontFamily: 'Consolas, Menlo, Monaco, monospace', fontSize: '13px' },
-          '&.cm-focused': { outline: 'none' },
-        }),
+        themeComp.of(editorTheme()),
         placeholder('Markdown 编辑：工具栏排版、直接粘贴/拖入图片；公式用 $…$ / $$…$$'),
         EditorView.domEventHandlers({
           paste(event) {
@@ -552,6 +565,10 @@ onMounted(() => {
     view.scrollDOM.addEventListener('scroll', syncScroll)
     loading.value = false
     if (mode.value === 'split' && inner.trim()) runPreview()
+    // 切主题：基础主题明暗 + 深色高亮整组重配置（reconfigure 的 effect 经 dispatch 应用）
+    stopThemeWatch = watchTheme(() => {
+      view?.dispatch({ effects: themeComp.reconfigure(editorTheme()) })
+    })
   } catch (e) {
     console.error('[MdEditor] CodeMirror 初始化失败', e)
     editorError.value = '编辑器初始化失败。'
@@ -579,6 +596,7 @@ onBeforeUnmount(() => {
   escStop?.() // useListener 已有作用域兜底，此处显式收口手势/全屏在途状态
   endDrag()
   resizeStops.forEach((s) => s()) // 高度拖拽中途卸载的兜底（v0.64 补）
+  stopThemeWatch?.()
   view?.scrollDOM.removeEventListener('scroll', syncScroll)
   view?.destroy()
   view = null

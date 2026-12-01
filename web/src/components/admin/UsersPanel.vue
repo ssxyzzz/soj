@@ -992,7 +992,7 @@ defineExpose({ refresh: () => load() })
 }
 
 .nickname {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-weight: var(--soj-fw-bold);
 }
 

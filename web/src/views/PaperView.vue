@@ -10,10 +10,15 @@ import { contestApi, examApi, problemApi } from '@/api'
 import MdView from '@/components/MdView.vue'
 import { useMetaTreeStore } from '@/stores/metaTree'
 import type { ObjectiveKind, PaperData } from '@/types'
+import { useIslandTheme } from '@/utils/theme'
 
 type PaperKind = 'contest' | 'exam' | 'problem'
 
 const props = defineProps<{ kind: PaperKind }>()
+
+// 恒白岛（v0.102）：试卷纸张不参与深色，根节点自带 data-theme（取站点色相、恒为明色），
+// 深色站点下打印 / 预览仍是白纸黑字
+const islandTheme = useIslandTheme()
 
 const route = useRoute()
 const router = useRouter()
@@ -107,7 +112,7 @@ async function printPaper() {
 </script>
 
 <template>
-  <div class="paper-view">
+  <div class="paper-view" :data-theme="islandTheme">
     <div class="paper-toolbar no-print">
       <button type="button" class="paper-btn" @click="back">返回</button>
       <button type="button" class="paper-btn is-primary" @click="printPaper">打印 / 另存 PDF</button>

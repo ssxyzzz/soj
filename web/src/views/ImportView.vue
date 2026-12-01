@@ -425,7 +425,7 @@ const finishedIssues = computed(() =>
 
 .source-title {
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   display: flex;
   align-items: center;
   gap: var(--soj-sp-8);
@@ -556,7 +556,7 @@ const finishedIssues = computed(() =>
 .pt-sm {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .file-name {

@@ -556,7 +556,7 @@ watch(
 }
 
 .desc-grid b {
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-weight: var(--soj-fw-bold);
   margin-left: var(--soj-sp-6);
 }

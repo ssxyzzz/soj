@@ -1052,7 +1052,7 @@ onMounted(load)
   font-size: var(--soj-fs-entity-detail);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.4px;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .intro {
@@ -1161,7 +1161,7 @@ onMounted(load)
 .pk-badge {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   white-space: nowrap;
 }
 
@@ -1196,7 +1196,7 @@ onMounted(load)
 .pk-clock {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1216,7 +1216,7 @@ onMounted(load)
 .pk-title {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1367,7 +1367,7 @@ onMounted(load)
   flex: none;
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -1460,7 +1460,7 @@ onMounted(load)
   margin: 0;
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

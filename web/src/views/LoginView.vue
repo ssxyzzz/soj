@@ -270,7 +270,7 @@ async function submitForgot() {
   padding: var(--soj-sp-8) var(--soj-sp-16);
   border: 1px solid var(--soj-line);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--soj-login-back-bg);
   backdrop-filter: blur(8px);
   cursor: pointer;
   transition: all 0.15s;
@@ -293,7 +293,7 @@ async function submitForgot() {
 .login-card {
   width: 400px;
   max-width: 100%;
-  background: var(--soj-white);
+  background: var(--soj-card);
   border: 1px solid var(--soj-line);
   border-radius: var(--soj-radius-dialog); /* 登录卡 = 弹窗档圆角 20 */
   padding: var(--soj-sp-32) var(--soj-sp-32) var(--soj-sp-32);

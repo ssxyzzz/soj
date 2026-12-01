@@ -96,7 +96,7 @@ function onBroken(e: Event) {
   object-fit: cover;
   border: 1px solid var(--soj-line);
   border-radius: 50%;
-  background: var(--soj-white);
+  background: var(--soj-card);
   opacity: 0;
   transition: opacity 0.2s;
 }

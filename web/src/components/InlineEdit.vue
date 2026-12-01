@@ -68,7 +68,7 @@ function cancel() {
 
 .ie-title {
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .ie-desc {

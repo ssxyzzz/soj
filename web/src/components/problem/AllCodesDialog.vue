@@ -618,15 +618,15 @@ async function onOthersRestoreScore() {
 }
 .rk-1 {
   color: var(--soj-warning-deep);
-  background: color-mix(in srgb, var(--soj-warning) 22%, var(--soj-white));
+  background: color-mix(in srgb, var(--soj-warning) 22%, var(--soj-card));
 }
 .rk-2 {
   color: var(--soj-ink-2);
-  background: color-mix(in srgb, var(--soj-mut) 26%, var(--soj-white));
+  background: color-mix(in srgb, var(--soj-mut) 26%, var(--soj-card));
 }
 .rk-3 {
   color: var(--soj-warning-deep);
-  background: color-mix(in srgb, var(--soj-warning-deep) 16%, var(--soj-white));
+  background: color-mix(in srgb, var(--soj-warning-deep) 16%, var(--soj-card));
 }
 
 .board-locked {

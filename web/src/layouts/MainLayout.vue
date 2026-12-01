@@ -752,7 +752,7 @@ function onCommand(command: string) {
   /* v0.78 对齐左侧导航字号（15px）：14px 粗体贴等级徽章是「挤」的第二根因 */
   font-weight: var(--soj-fw-bold);
   font-size: var(--soj-fs-body);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 /* 透明画布：body 三层画布（渐变+光晕+青网格）直接透出，main/footer 不再铺实底 */
@@ -817,8 +817,8 @@ function onCommand(command: string) {
   font-size: var(--soj-fs-12);
   font-weight: var(--soj-fw-bold);
   color: var(--soj-warning-deep);
-  /* 金渐变高光停 = warning 向白提亮（v0.57 收编：原野生 #fbbf24，随主题换血） */
-  background: linear-gradient(135deg, var(--soj-tle-bg), color-mix(in srgb, var(--soj-warning) 70%, var(--soj-white)));
+  /* 金渐变高光停走 --soj-bless-hi（浅色 = warning 向白提亮，深色向卡底混；随主题换血） */
+  background: linear-gradient(135deg, var(--soj-tle-bg), var(--soj-bless-hi));
   animation: blessPulse 1.6s ease-in-out infinite;
 }
 

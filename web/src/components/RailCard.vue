@@ -44,6 +44,6 @@ withDefaults(
 .rail-t {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 </style>

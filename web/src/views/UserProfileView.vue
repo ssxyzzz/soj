@@ -475,7 +475,7 @@ function openDetail(id: number) {
   margin: 0;
   font-size: var(--soj-fs-20);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .meta {
@@ -528,7 +528,7 @@ function openDetail(id: number) {
 .stat b {
   display: block;
   font-size: var(--soj-fs-20);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .stat span {
@@ -553,7 +553,7 @@ function openDetail(id: number) {
   margin: 0;
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .seg {
@@ -587,7 +587,7 @@ function openDetail(id: number) {
   min-height: 18px;
   font-size: var(--soj-fs-13);
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .dbar .bar {
@@ -669,7 +669,7 @@ function openDetail(id: number) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   text-decoration: none;
 }
 
@@ -718,7 +718,7 @@ function openDetail(id: number) {
 .ctitle {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -897,11 +897,11 @@ function openDetail(id: number) {
   font-weight: var(--soj-fw-emphasis);
 }
 
-/* stylelint-disable color-no-hex -- 成就奖章四档皮肤定值（铜/金/彩），v0.57 豁免 token 化；
-   可就近归并的银/金底已迁 token，余值成套保留不拆色组 */
+/* 四档皮肤定值收在 main.css 的 --soj-ach-* token（v0.102 深色随行：铜 / 彩两档的纸面底
+   在深色下换成轴值色染）；银 / 金底本就走 token */
 .ach-tile.on.bronze {
-  border-color: #dcb58a;
-  background: #fdf8f1;
+  border-color: var(--soj-ach-bronze-line);
+  background: var(--soj-ach-bronze-bg);
 }
 
 .ach-tile.on.silver {
@@ -910,15 +910,14 @@ function openDetail(id: number) {
 }
 
 .ach-tile.on.gold {
-  border-color: #e7c268;
+  border-color: var(--soj-ach-gold-line);
   background: var(--soj-tle-bg);
 }
 
 .ach-tile.on.color {
-  border-color: #c4b5fd;
-  background: #f7f4ff;
+  border-color: var(--soj-ach-color-line);
+  background: var(--soj-ach-color-bg);
 }
-/* stylelint-enable color-no-hex */
 
 .ach-tile.on.gold .ach-icon,
 .ach-tile.on.color .ach-icon {

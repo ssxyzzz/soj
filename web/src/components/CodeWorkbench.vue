@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
 
 .wb-title {
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-size: var(--soj-fs-body);
   overflow: hidden;
   text-overflow: ellipsis;

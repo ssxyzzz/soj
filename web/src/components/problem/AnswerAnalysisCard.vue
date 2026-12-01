@@ -54,12 +54,12 @@ const embedSrc = computed(
   display: block;
   padding: var(--soj-sp-12) var(--soj-sp-14);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--soj-blue) 7%, var(--soj-white));
+  background: color-mix(in srgb, var(--soj-blue) 7%, var(--soj-card));
   color: var(--soj-blue);
   font-weight: var(--soj-fw-emphasis);
   text-decoration: none;
 }
 .ans-link:hover {
-  background: color-mix(in srgb, var(--soj-blue) 13%, var(--soj-white));
+  background: color-mix(in srgb, var(--soj-blue) 13%, var(--soj-card));
 }
 </style>

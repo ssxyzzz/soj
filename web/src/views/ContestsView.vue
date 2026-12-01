@@ -296,7 +296,7 @@ function openContest(c: ContestListItem) {
 .crow h3 {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   letter-spacing: -0.2px;
 }
 
@@ -321,7 +321,7 @@ function openContest(c: ContestListItem) {
 .crow .when b {
   display: block;
   font-size: var(--soj-fs-14);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
   font-weight: var(--soj-fw-bold);
 }
 

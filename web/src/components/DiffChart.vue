@@ -87,7 +87,7 @@ function solvedPct(total: number, solved: number): number {
 
 .dc-count {
   font-size: var(--soj-fs-12);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .dc-track {

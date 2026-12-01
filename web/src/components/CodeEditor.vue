@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // 代码编辑器（v0.5.3）：CodeMirror 6 共享组件，提交弹窗与在线编程复用。
 // CM6 全量走动态 import → 独立懒加载 chunk（不进主包、零 CDN）；
-// 语言与自动补全用 Compartment 热切换；自动补全开关走 utils/code.ts 的策略接口（等级门槛 + 默认关闭，v0.57）。
+// 语言 / 自动补全 / 主题（明暗 + 字体字号）用 Compartment 热切换；自动补全开关走 utils/code.ts 的
+// 策略接口（等级门槛 + 默认关闭，v0.57）。
 // 补全三层源：include 上下文 → 精选清单（utils/completions.ts）→ 文档内词（completeAnyWord）。
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { CPP_COMPLETIONS, CPP_HEADERS, PY_COMPLETIONS } from '@/utils/completions'
+import { watchTheme } from '@/utils/theme'
 
 const props = withDefaults(
   defineProps<{
@@ -43,7 +45,8 @@ let langComp: any = null
 let acComp: any = null
 let themeComp: any = null
 let acFactory: (() => any) | null = null
-let viewMod: any = null
+let themeKit: typeof import('@/utils/cmTheme') | null = null
+let unwatchTheme: (() => void) | null = null
 
 // 语言包懒加载（C 与 C++ 共用 C++ 高亮；Java/Go 届时加包）
 async function langExt(language: string) {
@@ -55,18 +58,26 @@ async function langExt(language: string) {
   return cpp()
 }
 
-// 编辑器主题：字号与字体家族（跟随用户偏好热切换；平台缺字体时浏览器回退 monospace）
-function buildTheme(vm: any, fontFamily: string, fontSize: number) {
-  return vm.EditorView.theme({
-    '&': { height: '100%', fontSize: fontSize + 'px' },
-    '.cm-content': { fontFamily: `"${fontFamily}", Menlo, Monaco, monospace` },
-    '.cm-gutters': { fontFamily: `"${fontFamily}", monospace` },
-    '.cm-line': { lineHeight: '1.6' },
+// 主题组 = 基础主题 + 深色高亮（utils/cmTheme，站内唯一实现）：按当前字体偏好与就近主题重算，
+// 放进 themeComp；切主题 / 换字体字号时重配置
+function editorTheme() {
+  return themeKit!.cmEditorTheme({
+    host: el.value,
+    fontFamily: `"${props.fontFamily}", Menlo, Monaco, monospace`,
+    fontSize: props.fontSize + 'px',
+    lineHeight: '1.6',
+    height: '100%',
   })
 }
 
+function reconfigureTheme() {
+  // Compartment.reconfigure 只产出 effect，必须 dispatch 才会生效
+  if (!view || !themeComp || !themeKit) return
+  view.dispatch({ effects: themeComp.reconfigure(editorTheme()) })
+}
+
 onMounted(async () => {
-  const [cm, state, vm, autocompleteMod, languageMod, commandsMod, lang, searchZhMod] = await Promise.all([
+  const [cm, state, vm, autocompleteMod, languageMod, commandsMod, lang, searchZhMod, kit] = await Promise.all([
     import('codemirror'),
     import('@codemirror/state'),
     import('@codemirror/view'),
@@ -75,6 +86,7 @@ onMounted(async () => {
     import('@codemirror/commands'),
     langExt(props.language),
     import('@/utils/cmSearchZh'), // 搜索面板中文化（默认面板英文裸样式；utils/cmSearchZh）
+    import('@/utils/cmTheme'),
   ])
   // 三层补全源（数据在 utils/completions.ts；Ctrl+Space 可显式唤起）：
   // ① include 上下文（#include <…> 内只出标准头，路径字符放宽到 [\w./+]，否则 bits/stdc++.h 打一半即断）
@@ -103,13 +115,13 @@ onMounted(async () => {
   langComp = new state.Compartment()
   acComp = new state.Compartment()
   themeComp = new state.Compartment()
-  viewMod = vm
+  themeKit = kit
   acFactory = () => autocompleteMod.autocompletion({ override: [includeSource, listSource, wordSource] })
   const exts: any[] = [
     cm.basicSetup,
     searchZhMod.searchZh(),
     langComp.of(lang),
-    themeComp.of(buildTheme(vm, props.fontFamily, props.fontSize)),
+    themeComp.of(editorTheme()),
     languageMod.indentUnit.of('    '), // 缩进单位统一 4 空格（自动缩进与 Tab 插入共用）
   ]
   // Tab：补全弹层开着时优先接受补全（CM6 默认键位不含 Tab，此前 indentWithTab 独占导致弹层开着也缩进）；
@@ -153,6 +165,8 @@ onMounted(async () => {
   if (!el.value) return // 等待 chunk 加载期间组件已卸载
   view = new cm.EditorView({ doc: props.modelValue, extensions: exts, parent: el.value })
   emit('ready', view.scrollDOM)
+  // 切主题：基础主题明暗 + 高亮配色整组重配置（恒白岛内的编辑器就近取浅色，重算后不变）
+  unwatchTheme = watchTheme(reconfigureTheme)
 })
 
 watch(
@@ -182,13 +196,15 @@ watch(
   },
 )
 
-watch([() => props.fontFamily, () => props.fontSize], ([fontFamily, fontSize]) => {
-  // 同上：reconfigure 的 effect 经 view.dispatch 应用，字号/字体才能实时重绘
-  if (!view || !themeComp || !viewMod) return
-  view.dispatch({ effects: themeComp.reconfigure(buildTheme(viewMod, fontFamily, fontSize)) })
+watch([() => props.fontFamily, () => props.fontSize], () => {
+  // 字号 / 字体偏好热切换：同样经 themeComp 重配置，实时重绘
+  reconfigureTheme()
 })
 
-onUnmounted(() => view?.destroy())
+onUnmounted(() => {
+  unwatchTheme?.()
+  view?.destroy()
+})
 </script>
 
 <template>

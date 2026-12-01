@@ -576,7 +576,7 @@ defineExpose({ refresh: loadMine })
 .dlg-title {
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-bold);
-  color: var(--soj-navy);
+  color: var(--soj-heading);
 }
 
 .dlg-acts {
