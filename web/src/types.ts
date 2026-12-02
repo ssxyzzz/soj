@@ -625,7 +625,7 @@ export interface AdminUser {
 
 export interface SecurityLogItem {
   at: string
-  type: string // login_success | login_failure | login_locked | password_change | password_reset_admin | rate_limited | uid_change | role_change
+  type: string // login_success | login_failure | login_locked | password_change | password_reset_admin | rate_limited | uid_change | role_change | invite_locked
   uid: number
   username: string
   ip: string
@@ -1298,7 +1298,11 @@ export interface AdminSettings {
   smtp_host: string
   smtp_port: number
   smtp_username: string
-  smtp_password: string
+  /** SMTP 授权码不回明文（v0.103）：读取看 smtp_password_set；保存时带非空 smtp_password = 修改、
+   *  smtp_password_clear = true = 清除，都不带 = 不动 */
+  smtp_password_set: boolean
+  smtp_password?: string
+  smtp_password_clear?: boolean
   smtp_from: string
   register_verify_mode: 'none' | 'email'
   password_reset_enabled: boolean

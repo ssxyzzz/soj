@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 系统设置 · 注册与邮箱页（2026-10-28 拆分）：自助注册开关 / 验证方式 / 找回开关 / SMTP 通道。
 import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { adminApi } from '@/api'
 import { useSiteStore } from '@/stores/site'
@@ -14,10 +14,13 @@ const mailChannel = ref<'log' | 'smtp'>('log')
 const smtpHost = ref('')
 const smtpPort = ref(465)
 const smtpUsername = ref('')
+// 授权码不回明文（v0.103）：输入框只收新值，留空 = 不修改；已存与否看 smtpPasswordSet
 const smtpPassword = ref('')
+const smtpPasswordSet = ref(false)
 const smtpFrom = ref('')
 
 const saving = ref(false)
+const clearingPwd = ref(false)
 
 onMounted(async () => {
   try {
@@ -29,7 +32,7 @@ onMounted(async () => {
     smtpHost.value = s.smtp_host || ''
     smtpPort.value = s.smtp_port || 465
     smtpUsername.value = s.smtp_username || ''
-    smtpPassword.value = s.smtp_password || ''
+    smtpPasswordSet.value = !!s.smtp_password_set
     smtpFrom.value = s.smtp_from || ''
   } catch {
     // 加载失败保留默认值展示
@@ -39,7 +42,7 @@ onMounted(async () => {
 async function save() {
   saving.value = true
   try {
-    await adminApi.updateSettings({
+    const s = await adminApi.updateSettings({
       allow_register: allowRegister.value,
       register_verify_mode: registerVerifyMode.value,
       password_reset_enabled: passwordResetEnabled.value,
@@ -47,14 +50,39 @@ async function save() {
       smtp_host: smtpHost.value.trim(),
       smtp_port: smtpPort.value,
       smtp_username: smtpUsername.value.trim(),
-      smtp_password: smtpPassword.value,
+      // 留空不提交 = 不修改已存授权码
+      ...(smtpPassword.value ? { smtp_password: smtpPassword.value } : {}),
       smtp_from: smtpFrom.value.trim(),
     })
+    smtpPasswordSet.value = !!s.smtp_password_set
+    smtpPassword.value = ''
     ElMessage.success('注册与邮箱设置已保存')
     // 注册开关/验证方式/找回开关改了登录页要跟着变：重置站点公开状态缓存
     useSiteStore().refresh()
   } finally {
     saving.value = false
+  }
+}
+
+// 清除已存授权码（局部保存：只带清除标志，其余设置不动）
+async function clearPassword() {
+  try {
+    await ElMessageBox.confirm(
+      '清除已保存的 SMTP 授权码？清除后 smtp 通道发不出信，直到重新填写授权码。',
+      '清除授权码',
+      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  clearingPwd.value = true
+  try {
+    const s = await adminApi.updateSettings({ smtp_password_clear: true })
+    smtpPasswordSet.value = !!s.smtp_password_set
+    smtpPassword.value = ''
+    ElMessage.success('授权码已清除')
+  } finally {
+    clearingPwd.value = false
   }
 }
 </script>
@@ -114,13 +142,17 @@ async function save() {
           <el-input v-model="smtpUsername" style="max-width: 320px" />
         </el-form-item>
         <el-form-item label="SMTP 授权码">
-          <el-input
-            v-model="smtpPassword"
-            type="password"
-            show-password
-            style="max-width: 320px"
-            placeholder="服务商邮箱设置里生成的授权码，非登录密码"
-          />
+          <!-- 授权码不回明文（v0.103）：输入框只收新值；已存时给「已配置」占位与清除入口 -->
+          <div class="pwd-row">
+            <el-input
+              v-model="smtpPassword"
+              type="password"
+              show-password
+              style="max-width: 320px"
+              :placeholder="smtpPasswordSet ? '已配置，留空则不修改' : '服务商邮箱设置里生成的授权码，非登录密码'"
+            />
+            <el-button v-if="smtpPasswordSet" size="small" :loading="clearingPwd" @click="clearPassword">清除</el-button>
+          </div>
         </el-form-item>
         <el-form-item label="发件人">
           <el-input v-model="smtpFrom" placeholder="如 SOJ <no-reply@example.com>" style="max-width: 320px" />
@@ -129,4 +161,13 @@ async function save() {
     </el-form>
   </el-card>
 </template>
+
+<style scoped>
+/* 授权码行（v0.103）：输入框与清除按钮同行 */
+.pwd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-8);
+}
+</style>
 

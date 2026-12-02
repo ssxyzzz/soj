@@ -212,7 +212,8 @@ func (h *Handlers) ListProblems(c *gin.Context) {
 }
 
 // ToggleProblemFavorite 收藏/取消收藏题目（v0.86）：幂等 toggle，返回操作后的收藏态。
-// 题号必须真实存在（防脚本攒幽灵收藏文档）；星标只在题库列表行出现，入口天然有界。
+// 题目须对当前视角可见（v0.103 前只查存在性——隐藏题 200、不存在 404，成了存在性探测口）：
+// 防脚本攒幽灵收藏文档，且隐藏与不存在同形 404。星标只在题库列表行出现，入口天然有界。
 func (h *Handlers) ToggleProblemFavorite(c *gin.Context) {
 	id, okID := parseID(c, "id")
 	if !okID {
@@ -223,7 +224,7 @@ func (h *Handlers) ToggleProblemFavorite(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if _, err := h.repo.GetProblem(ctx, id); respondRepoErr(c, err, "题目不存在", "读取题目失败") {
+	if _, okP := h.visibleProblem(c, id); !okP {
 		return
 	}
 	fav, err := h.repo.ToggleProblemFavorite(ctx, uid, id)
@@ -554,4 +555,52 @@ func (h *Handlers) problemEditable(c *gin.Context, p *repo.Problem) bool {
 	}
 	uid, _, _, logged := currentUser(c)
 	return logged && p.CreatedBy == uid
+}
+
+// problemViewDenied 题目可见性闸（v0.103 安全加固批）：与题目详情页同口径——隐藏 / 重复题、
+// 未发布赛事隐藏期（非 running）对无「题库全量可见」的视角一律视为不存在（404「题目不存在」）。
+// 按题号进来的读入口（收藏 / 挑战 / 自测 / AI 助教状态 / 解锁题解 / 题解 / 提交列表 / 提交详情 /
+// 题内三榜）统一过这道闸，收掉两类漏堵：隐藏题的存在性可经旁路接口探测、曾 AC 的学生仍能读
+// 已隐藏题的提交与题解。先看全量锁题底表（进程缓存，零库查询），题目既非隐藏也不在任何未发布
+// 场次里直接放行；可能不可见时才按当前视角的生效锁（班级考试只锁本班成员）再判一次。
+// 不可见或读失败时已写响应，返回 true。
+func (h *Handlers) problemViewDenied(c *gin.Context, pid int64, hidden bool) bool {
+	if hasPerm(c, repo.PermProblemViewAll) {
+		return false
+	}
+	all, err := h.loadAllLocks(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取比赛状态失败")
+		return true
+	}
+	if !assetViewDenied(hidden, false, all[pid]) {
+		return false
+	}
+	uid, _, role, _ := currentUser(c)
+	lockMap, err := h.loadLockMap(c.Request.Context(), uid, role)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取比赛状态失败")
+		return true
+	}
+	if assetViewDenied(hidden, false, lockMap[pid]) {
+		fail(c, http.StatusNotFound, "题目不存在")
+		return true
+	}
+	return false
+}
+
+// visibleProblem 按题号读瘦元数据并过可见性闸：不存在与不可见同形 404；false = 已写响应。
+func (h *Handlers) visibleProblem(c *gin.Context, pid int64) (*repo.Problem, bool) {
+	p, err := h.repo.GetProblemMeta(c.Request.Context(), pid)
+	if repo.IsNotFound(err) {
+		fail(c, http.StatusNotFound, "题目不存在")
+		return nil, false
+	} else if err != nil {
+		fail(c, http.StatusInternalServerError, "读取题目失败")
+		return nil, false
+	}
+	if h.problemViewDenied(c, pid, p.Hidden || p.Duplicate) {
+		return nil, false
+	}
+	return p, true
 }

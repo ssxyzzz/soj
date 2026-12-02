@@ -217,6 +217,12 @@ func (h *Handlers) contestDiscussGate(c *gin.Context, cid int64) (*discussContes
 		return nil, false
 	}
 	st := round.Status(time.Now())
+	// 未开赛（隐藏期赛前段）的比赛对非组织者、无「题库全量可见」的视角按不存在处理——与比赛
+	// 详情同口径（v0.103：此前讨论接口不查赛程，能探到未开赛比赛的名字，还能往里发帖）
+	if st == "scheduled" && !(logged && (uid == round.CreatedBy || role == repo.RoleRoot)) && !hasPerm(c, repo.PermProblemViewAll) {
+		fail(c, http.StatusNotFound, "比赛尚未开始")
+		return nil, false
+	}
 	return &discussContestGate{
 		Round:     round,
 		Running:   st == "running",
@@ -252,7 +258,38 @@ func (h *Handlers) discussMuteCheck(c *gin.Context, uid int64) bool {
 	return true
 }
 
-// discussRateCheck 发帖/回复限速；返回错误消息（空 = 放行）。
+// discussEditGate 作者编辑旧帖的写入闸（v0.103 安全加固批）：编辑也是往站内发布内容，须过
+// 所在区的发帖闸——发讨论贴权限位、未禁言、该区开关（导航栏讨论区关闭 / 临时锁定，题内与
+// 比赛讨论各自的闸）；发帖频率限制（每日篇数 / 回复间隔）不套用。此前编辑只查「是作者、
+// 未删除」，禁言者与无发帖权限位者都能借旧帖继续发布内容。
+func (h *Handlers) discussEditGate(c *gin.Context, t *repo.DiscussTopic) bool {
+	uid, _, _, _ := currentUser(c)
+	if !h.discussCreatePermCheck(c) || !h.discussMuteCheck(c, uid) {
+		return false
+	}
+	switch t.Scope {
+	case repo.DiscussScopeProblem:
+		_, ok := h.problemDiscussGate(c, t.ScopeID)
+		return ok
+	case repo.DiscussScopeContest:
+		_, ok := h.contestDiscussGate(c, t.ScopeID)
+		return ok
+	}
+	s, err := h.repo.GetSystemSettings(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取设置失败")
+		return false
+	}
+	if !s.DiscussGlobalOpen() {
+		fail(c, http.StatusForbidden, "讨论区已关闭")
+		return false
+	}
+	if s.DiscussGlobalLocked {
+		fail(c, http.StatusForbidden, "讨论区临时锁定（考试期间），考试结束后恢复")
+		return false
+	}
+	return true
+}
 func (h *Handlers) discussRateCheck(c *gin.Context, uid int64, topic bool, s *repo.SystemSettings) string {
 	if hasPerm(c, repo.PermDiscussRateExempt) {
 		return ""

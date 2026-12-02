@@ -15,15 +15,33 @@ import (
 )
 
 // renderCSV 按 RFC 4180 构建带 BOM 的 CSV 字节流（单元格转义由 encoding/csv 处理）。
+// 每个单元格先过 csvCell 中和公式注入（v0.103 安全加固批）：导出里有用户可控文本
+// （昵称、用户名、作业答案），此前一个以 = 开头的昵称就能让老师用 Excel 打开成绩单时执行公式。
 func renderCSV(rows [][]string) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&buf)
 	for _, row := range rows {
+		for i, cell := range row {
+			row[i] = csvCell(cell)
+		}
 		_ = w.Write(row)
 	}
 	w.Flush()
 	return buf.Bytes()
+}
+
+// csvCell 公式注入中和：以 = + - @、制表符、回车开头的单元格前置一个单引号，
+// 表格软件（Excel / WPS / Libre Office）把单引号当文本标记、按原文显示、不求值。
+func csvCell(s string) string {
+	for _, r := range s {
+		switch r {
+		case '=', '+', '-', '@', '\t', '\r':
+			return "'" + s
+		}
+		break
+	}
+	return s
 }
 
 // serveCSV 以附件形式写出 CSV；文件名含中文时由 mime.FormatMediaType 生成

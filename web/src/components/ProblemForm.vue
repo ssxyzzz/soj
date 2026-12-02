@@ -623,7 +623,8 @@ function onSubmitClick() {
             <div class="limits">
               <el-input-number v-model="timeLimitSec" :controls="false" :min="0.1" :max="600" :step="0.1" />
               <span class="dim">s</span>
-              <el-input-number v-model="form.memory_limit_mb" :controls="false" :min="16" :max="1024" :step="16" />
+              <!-- 内存上限 4GB，与后端 ProblemLimitsProblem 同口径（v0.103；原 1GB 会把 2GB / 3.8GB 的比赛题夹回去） -->
+              <el-input-number v-model="form.memory_limit_mb" :controls="false" :min="16" :max="4096" :step="16" />
               <span class="dim">MB</span>
             </div>
           </el-form-item>

@@ -24,7 +24,8 @@ import (
 var assetFileRE = regexp.MustCompile(`^([0-9a-f]{32})\.(png|jpe?g|gif|webp)$`)
 
 // assetViewDenied 资产可见性判定（与 GetProblem 的 404 条款同口径，纯函数供单测）：
-// 隐藏题 ∨ 未发布赛事隐藏期，对非特权视角一律拒绝。
+// 隐藏题 ∨ 未发布赛事隐藏期，对非特权视角一律拒绝。problemViewDenied（problem.go）以它为底，
+// 供按题号进来的其余读入口复用。
 func assetViewDenied(hidden, privileged bool, lk *contestLock) bool {
 	if privileged {
 		return false

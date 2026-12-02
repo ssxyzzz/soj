@@ -561,8 +561,9 @@ func (h *Handlers) AiHintStatus(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	p, err := h.repo.GetProblemMeta(ctx, pid)
-	if respondRepoErr(c, err, "题目不存在", "读取题目失败") {
+	// 可见性闸（v0.103）：此前只查存在性，隐藏题 200 / 不存在 404，且价格随难度走——成了探测口
+	p, okP := h.visibleProblem(c, pid)
+	if !okP {
 		return
 	}
 	cfg, _ := h.repo.GetAIConfig(ctx)

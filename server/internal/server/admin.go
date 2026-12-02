@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +15,71 @@ import (
 	"soj/internal/repo"
 )
 
-// ---- 管理端（root）：用户管理 ----
+// ---- 管理端：用户管理（admin.user.manage 权限位）----
+// 越权闸（v0.103 安全加固批）：非 root 只能管普通用户——可赋的角色、可改其角色 / 密码 /
+// 用户名 / 改 ID 的账号，角色必须是 default 或生效权限位不超过操作者自己的角色；root 角色
+// 一律只有 root 能动（root 另有一批硬编码 RequireRoot 的能力，权限位比较看不见）。
+// 建号 / 编辑 / 改 ID / 花名册批量导入四个写入口共用 roleReach；资料字段不受限。
+
+// roleReach 操作者能否赋予或触及某角色；不可时返回原因（不写响应）。
+func (h *Handlers) roleReach(c *gin.Context, roleID string) (bool, string, error) {
+	_, _, role, _ := currentUser(c)
+	if role == repo.RoleRoot {
+		return true, "", nil
+	}
+	if roleID == repo.RoleRoot {
+		return false, "root 角色仅 root 可赋予或修改", nil
+	}
+	if roleID == repo.RoleDefault {
+		return true, "", nil
+	}
+	target, err := h.repo.GetRole(c.Request.Context(), roleID)
+	if repo.IsNotFound(err) {
+		return false, "角色「" + roleID + "」不存在，仅 root 可处理", nil
+	}
+	if err != nil {
+		return false, "读取角色失败", err
+	}
+	perms, _ := c.Get("perms")
+	mine, _ := perms.([]string)
+	for _, p := range repo.EffectivePerms(target) {
+		if !slices.Contains(mine, p) {
+			return false, "角色「" + target.Name + "」的权限超过你，仅 root 可赋予或修改", nil
+		}
+	}
+	return true, "", nil
+}
+
+// requireRoleReach roleReach 的响应版：不可即 403（角色读取失败 500）；false = 已写响应。
+func (h *Handlers) requireRoleReach(c *gin.Context, roleID string) bool {
+	ok, reason, err := h.roleReach(c, roleID)
+	if ok {
+		return true
+	}
+	if err != nil {
+		fail(c, http.StatusInternalServerError, reason)
+		return false
+	}
+	fail(c, http.StatusForbidden, reason)
+	return false
+}
+
+// targetAccountReachable 编辑 / 改 ID 的越权闸：目标账号现角色须在操作者够得着的范围内
+// （仅非 root 判定，账号读一次）；false = 已写响应。
+func (h *Handlers) targetAccountReachable(c *gin.Context, id int64) bool {
+	if _, _, role, _ := currentUser(c); role == repo.RoleRoot {
+		return true
+	}
+	u, err := h.repo.GetUserByID(c.Request.Context(), id)
+	if repo.IsNotFound(err) {
+		fail(c, http.StatusNotFound, "用户不存在")
+		return false
+	} else if err != nil {
+		fail(c, http.StatusInternalServerError, "读取用户失败")
+		return false
+	}
+	return h.requireRoleReach(c, u.Role)
+}
 
 func (h *Handlers) AdminListUsers(c *gin.Context) {
 	page, pageSize := queryPage(c)
@@ -107,6 +172,9 @@ func (h *Handlers) AdminCreateUser(c *gin.Context) {
 		return
 	} else if err != nil {
 		fail(c, http.StatusInternalServerError, "读取角色失败")
+		return
+	}
+	if !h.requireRoleReach(c, role) {
 		return
 	}
 	nickname := req.Nickname
@@ -210,6 +278,10 @@ func (h *Handlers) AdminUpdateUser(c *gin.Context) {
 			fail(c, http.StatusInternalServerError, "读取角色失败")
 			return
 		}
+		// 越权闸：目标账号现角色与新角色都得在操作者够得着的范围内（非 root）
+		if !h.targetAccountReachable(c, id) || !h.requireRoleReach(c, *req.Role) {
+			return
+		}
 		patch.Role = req.Role
 	}
 	if req.Username != nil {
@@ -220,6 +292,10 @@ func (h *Handlers) AdminUpdateUser(c *gin.Context) {
 		}
 		if !usernameRE.MatchString(*req.Username) {
 			fail(c, http.StatusBadRequest, "用户名需为 3-32 位字母/数字/下划线")
+			return
+		}
+		// 越权闸：改得了用户名等于换登录身份，目标账号须在操作者够得着的范围内
+		if !h.targetAccountReachable(c, id) {
 			return
 		}
 		patch.Uname = req.Username // patch 内部映射到 bson 字段 uname（勿用 API 字段名）
@@ -272,6 +348,10 @@ func (h *Handlers) AdminUpdateUser(c *gin.Context) {
 	if req.Password != nil {
 		if msg := passwordProblem(*req.Password); msg != "" {
 			fail(c, http.StatusBadRequest, msg)
+			return
+		}
+		// 越权闸：重置密码等于接管登录态，目标账号须在操作者够得着的范围内
+		if !h.targetAccountReachable(c, id) {
 			return
 		}
 		hash, err := auth.HashPassword(*req.Password)
@@ -352,6 +432,10 @@ func (h *Handlers) AdminChangeUserID(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "新 ID 与当前 ID 相同")
 		return
 	}
+	// 越权闸：改 ID 会让目标账号登录态全部失效，须在操作者够得着的范围内（root 账号另由 repo 层拒绝）
+	if !h.targetAccountReachable(c, id) {
+		return
+	}
 	stats, err := h.repo.ChangeUserID(c.Request.Context(), id, req.NewID)
 	if err != nil {
 		switch {
@@ -401,12 +485,12 @@ func (h *Handlers) GetSettings(c *gin.Context) {
 		"icp_number":                s.IcpNumber,
 		"mps_number":                s.MpsNumber,
 		"batch_import_zip_mb":       s.BatchImportZipMBVal(),
-		// 邮箱通道（v0.16）
+		// 邮箱通道（v0.16）；授权码不回明文，只回是否已配置（v0.103 安全加固批）
 		"mail_channel":           s.MailChannelVal(),
 		"smtp_host":              s.SMTP.Host,
 		"smtp_port":              s.SMTP.Port,
 		"smtp_username":          s.SMTP.Username,
-		"smtp_password":          s.SMTP.Password,
+		"smtp_password_set":      s.SMTP.Password != "",
 		"smtp_from":              s.SMTP.From,
 		"register_verify_mode":   s.RegisterVerifyModeVal(),
 		"password_reset_enabled": s.PasswordResetOpen(),
@@ -509,7 +593,8 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 		SMTPHost             *string `json:"smtp_host"`
 		SMTPPort             *int    `json:"smtp_port"`
 		SMTPUsername         *string `json:"smtp_username"`
-		SMTPPassword         *string `json:"smtp_password"`
+		SMTPPassword         *string `json:"smtp_password"`       // 留空 = 不修改（接口不回明文，v0.103）
+		SMTPPasswordClear    *bool   `json:"smtp_password_clear"` // true = 清除已存授权码
 		SMTPFrom             *string `json:"smtp_from"`
 		RegisterVerifyMode   *string `json:"register_verify_mode"`
 		PasswordResetEnabled *bool   `json:"password_reset_enabled"`
@@ -641,11 +726,17 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 		s.SMTP.Username = v
 	}
 	if req.SMTPPassword != nil {
-		if len(*req.SMTPPassword) > 128 {
-			fail(c, http.StatusBadRequest, "SMTP 授权码过长（上限 128 字符）")
-			return
+		// 留空 = 不修改（接口不回明文，前端回填不了原值）；非空才校验长度并覆盖
+		if v := strings.TrimSpace(*req.SMTPPassword); v != "" {
+			if len(v) > 128 {
+				fail(c, http.StatusBadRequest, "SMTP 授权码过长（上限 128 字符）")
+				return
+			}
+			s.SMTP.Password = v
 		}
-		s.SMTP.Password = strings.TrimSpace(*req.SMTPPassword)
+	}
+	if req.SMTPPasswordClear != nil && *req.SMTPPasswordClear {
+		s.SMTP.Password = ""
 	}
 	if req.SMTPFrom != nil {
 		v := strings.TrimSpace(*req.SMTPFrom)
@@ -859,7 +950,7 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 		"smtp_host":              s.SMTP.Host,
 		"smtp_port":              s.SMTP.Port,
 		"smtp_username":          s.SMTP.Username,
-		"smtp_password":          s.SMTP.Password,
+		"smtp_password_set":      s.SMTP.Password != "",
 		"smtp_from":              s.SMTP.From,
 		"register_verify_mode":   s.RegisterVerifyModeVal(),
 		"password_reset_enabled": s.PasswordResetOpen(),

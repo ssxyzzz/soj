@@ -22,6 +22,7 @@ const typeMeta: Record<string, { label: string; kind: 'success' | 'danger' | 'wa
   user_import: { label: '批量建号', kind: 'primary' },
   uid_change: { label: '改用户 ID', kind: 'warning' },
   role_change: { label: '角色变更', kind: 'warning' },
+  invite_locked: { label: '邀请码锁定', kind: 'warning' },
 }
 
 const list = ref<SecurityLogItem[]>([])

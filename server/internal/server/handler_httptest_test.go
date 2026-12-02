@@ -111,6 +111,12 @@ func (f *fakeRepo) GetRole(_ context.Context, id string) (*repo.Role, error) {
 
 func (f *fakeRepo) PendingDepth(context.Context) (int64, error) { return 0, nil }
 
+// 队列水位默认空（各用例按需覆写）
+func (f *fakeRepo) PendingHighDepth(context.Context, int64) (int64, error) { return 0, nil }
+func (f *fakeRepo) PendingHighDepthOfUser(context.Context, int64, int64) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeRepo) GetSystemSettings(context.Context) (*repo.SystemSettings, error) {
 	return f.settings, nil
 }
@@ -312,6 +318,8 @@ func newTestHandlers(f *fakeRepo) *Handlers {
 		limiter:       newRateLimiter(),
 		runLimit:      newRateLimiter(),
 		renderLimit:   newRateLimiter(),
+		inviteFail:    newRateLimiterWindow(inviteFailWindow),
+		inviteAudit:   newRateLimiter(),
 		idents:        newIdentCache(),
 		ipLimitGlobal: newIPLimiter(ipRateGlobalPerMin, time.Minute),
 		ipLimitAuth:   newIPLimiter(ipRateAuthPerMin, time.Minute),

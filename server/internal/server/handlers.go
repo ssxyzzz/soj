@@ -41,6 +41,10 @@ type Handlers struct {
 	// 预览渲染限流（v0.52 编辑器内芯换血）：/api/render 独立滑窗——与提交限速
 	// 分账，预览调用不消耗提交预算；上限固定 renderPerMinute（见 render.go）
 	renderLimit *rateLimiter
+	// 邀请码失败节流（v0.103 安全加固批）：按账号 5 分钟滑窗，失败满 20 次即拒；inviteAudit 是
+	// 拒绝时的审计去重（同账号每分钟最多落一条 invite_locked，防刷库）。两个加入接口共用
+	inviteFail  *rateLimiter
+	inviteAudit *rateLimiter
 	boards   *boardsCache // 题内三榜缓存（v0.23，TTL 30s）
 	idents   *identCache
 	// IP 限流（v0.14）：global 全 /api、auth 登录注册等，独立滑动窗口；内存态，单进程

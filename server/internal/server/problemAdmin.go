@@ -166,13 +166,10 @@ func (h *Handlers) CreateProblem(c *gin.Context) {
 	}
 	if ptype != repo.TypeObjective {
 		timeLimit := atoiDefault(formValue(form, "time_limit_ms"), 1000)
-		if timeLimit < 100 || timeLimit > 600000 {
-			fail(c, http.StatusBadRequest, "时限需在 100-600000 毫秒")
-			return
-		}
 		memLimit := atoiDefault(formValue(form, "memory_limit_kb"), 262144)
-		if memLimit < 16 || memLimit > 1048576 {
-			fail(c, http.StatusBadRequest, "内存限制需在 16-1048576 MB")
+		// 与题包导入 / 编辑同一道校验（v0.103）
+		if msg := repo.ProblemLimitsProblem(timeLimit, memLimit); msg != "" {
+			fail(c, http.StatusBadRequest, msg)
 			return
 		}
 		imp.TimeLimitMS, imp.MemoryLimitKB = timeLimit, memLimit
@@ -461,13 +458,17 @@ func (h *Handlers) UpdateFunctionFile(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "请上传一个源文件")
 		return
 	}
+	if files[0].Size > 256<<10 { // 先看大小再读，不把超限上传件读进内存（v0.103）
+		fail(c, http.StatusBadRequest, "文件过大（上限 256KB）")
+		return
+	}
 	f, err := files[0].Open()
 	if err != nil {
 		fail(c, http.StatusBadRequest, "读取文件失败")
 		return
 	}
 	defer f.Close()
-	data, err := io.ReadAll(f)
+	data, err := io.ReadAll(io.LimitReader(f, checkerSourceMax+1))
 	if err != nil {
 		fail(c, http.StatusBadRequest, "读取文件失败")
 		return
@@ -519,13 +520,17 @@ func (h *Handlers) UpdateInteractor(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "请上传一个源文件")
 		return
 	}
+	if files[0].Size > 256<<10 { // 先看大小再读（v0.103）
+		fail(c, http.StatusBadRequest, "交互器过大（上限 256KB）")
+		return
+	}
 	f, err := files[0].Open()
 	if err != nil {
 		fail(c, http.StatusBadRequest, "读取文件失败")
 		return
 	}
 	defer f.Close()
-	data, err := io.ReadAll(f)
+	data, err := io.ReadAll(io.LimitReader(f, checkerSourceMax+1))
 	if err != nil {
 		fail(c, http.StatusBadRequest, "读取文件失败")
 		return
@@ -779,19 +784,20 @@ func (h *Handlers) UpdateProblemMeta(c *gin.Context) {
 		}
 		patch.Title = &t
 	}
-	if req.TimeLimitMS != nil {
-		if *req.TimeLimitMS < 100 || *req.TimeLimitMS > 600000 {
-			fail(c, http.StatusBadRequest, "时限需在 100-600000 毫秒")
+	// 时限 / 内存：与题包导入 / 网页建题同一道校验（v0.103；内存上限 4GB）
+	if req.TimeLimitMS != nil || req.MemoryLimitKB != nil {
+		ms, kb := p.TimeLimitMS, p.MemoryLimitKB
+		if req.TimeLimitMS != nil {
+			ms = *req.TimeLimitMS
+		}
+		if req.MemoryLimitKB != nil {
+			kb = *req.MemoryLimitKB
+		}
+		if msg := repo.ProblemLimitsProblem(ms, kb); msg != "" {
+			fail(c, http.StatusBadRequest, msg)
 			return
 		}
-		patch.TimeLimitMS = req.TimeLimitMS
-	}
-	if req.MemoryLimitKB != nil {
-		if *req.MemoryLimitKB < 16 || *req.MemoryLimitKB > 1048576 {
-			fail(c, http.StatusBadRequest, "内存限制需在 16-1048576 MB")
-			return
-		}
-		patch.MemoryLimitKB = req.MemoryLimitKB
+		patch.TimeLimitMS, patch.MemoryLimitKB = req.TimeLimitMS, req.MemoryLimitKB
 	}
 	if req.Difficulty != nil {
 		if !repo.ValidDifficulty(*req.Difficulty) {

@@ -71,12 +71,9 @@ func (h *Handlers) StartChallenge(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	p, err := h.repo.GetProblem(ctx, pid)
-	if repo.IsNotFound(err) {
-		fail(c, http.StatusNotFound, "题目不存在")
-		return
-	} else if err != nil {
-		fail(c, http.StatusInternalServerError, "读取题目失败")
+	// 可见性闸（v0.103）：此前只查存在性，隐藏题与不存在题的响应不同，成了探测口
+	p, okP := h.visibleProblem(c, pid)
+	if !okP {
 		return
 	}
 	if msg := h.challengeEligibleFail(c, p); msg != nil {
@@ -212,12 +209,9 @@ func (h *Handlers) SelfTestRun(c *gin.Context) {
 		fail(c, http.StatusTooManyRequests, "自测过于频繁：每分钟最多 10 次")
 		return
 	}
-	p, err := h.repo.GetProblemMeta(c.Request.Context(), pid) // v0.38 瘦读：判题元数据够用，省题面双份 512KB
-	if repo.IsNotFound(err) {
-		fail(c, http.StatusNotFound, "题目不存在")
-		return
-	} else if err != nil {
-		fail(c, http.StatusInternalServerError, "读取题目失败")
+	// 可见性闸（v0.103）：隐藏题与不存在同形 404，不给探测口；瘦读足够（判题元数据）
+	p, okP := h.visibleProblem(c, pid)
+	if !okP {
 		return
 	}
 	if !p.ChallengeEligible() {
@@ -370,6 +364,10 @@ func (h *Handlers) ProblemBoards(c *gin.Context) {
 	}
 	pid, okID := parseID(c, "id")
 	if !okID {
+		return
+	}
+	// 可见性闸（v0.103）：隐藏题的三榜（含挑战榜）不外露，且与不存在同形 404
+	if _, okP := h.visibleProblem(c, pid); !okP {
 		return
 	}
 	ctx := c.Request.Context()

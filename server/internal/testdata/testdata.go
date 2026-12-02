@@ -7,7 +7,9 @@
 package testdata
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -114,12 +116,35 @@ func (p *LocalFS) WriteFile(problemID int64, relPath string, data []byte) error 
 	return os.WriteFile(full, data, 0o644)
 }
 
+// MaxFileBytes 数据卷内单个文件的大小上限（v0.103 安全加固批）：判题、AI 助教、模板读取都把
+// 整个文件读进内存，此前 ReadAll 无界——导入整包上限放到 10GB 后，一个超大测试点就能把
+// 1g 内存上限的判题 / web 容器撑爆。取 256MB：现存最大测试点 143MB，留近一倍余量。
+// 导入 / 上传侧（repo.collectDataDir）超限即拒；本包读取侧超限报 ErrFileTooLarge、不读进内存。
+const MaxFileBytes = 256 << 20
+
+// ErrFileTooLarge 文件超过 MaxFileBytes。
+var ErrFileTooLarge = errors.New("文件超过单文件上限 256MB")
+
 // ReadAll 读取一个小文件的全部内容（测试点输入/答案通常在 MB 级以内）。
+// 有界读取：先看文件大小（os.File 可直接取），再以 MaxFileBytes+1 的读取上限兜底（防读取
+// 期间文件被替换变大）；超限返回 ErrFileTooLarge。
 func ReadAll(p Provider, problemID int64, relPath string) ([]byte, error) {
 	f, err := p.Open(problemID, relPath)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	if st, ok := f.(interface{ Stat() (fs.FileInfo, error) }); ok {
+		if info, err := st.Stat(); err == nil && info.Size() > MaxFileBytes {
+			return nil, ErrFileTooLarge
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > MaxFileBytes {
+		return nil, ErrFileTooLarge
+	}
+	return data, nil
 }

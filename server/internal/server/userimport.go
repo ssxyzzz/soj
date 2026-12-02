@@ -364,6 +364,16 @@ func (h *Handlers) AdminUserImportPreview(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 越权闸：行内角色（空 = default）须在操作者够得着的范围内，预览即标问题、不进建号
+	for i := range rows {
+		roleID := rows[i].Role
+		if roleID == "" {
+			roleID = repo.RoleDefault
+		}
+		if ok, why, _ := h.roleReach(c, roleID); !ok {
+			rows[i].Problems = append(rows[i].Problems, why)
+		}
+	}
 	h.markDBConflicts(c, rows)
 	valid := 0
 	for _, r := range rows {
@@ -438,6 +448,8 @@ func (h *Handlers) AdminUserImportCommit(c *gin.Context) {
 				row.Role = repo.RoleDefault
 			} else if !roleSet[row.Role] {
 				reason = "角色不存在：" + row.Role
+			} else if ok, why, _ := h.roleReach(c, row.Role); !ok {
+				reason = why // 越权闸（不信任预览数据，提交全量重校验）
 			}
 		}
 		if reason == "" {

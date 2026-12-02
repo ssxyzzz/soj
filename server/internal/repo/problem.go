@@ -41,6 +41,28 @@ const (
 // ValidCompare 比对模式是否合法。
 func ValidCompare(c string) bool { return c == CompareExact || c == CompareTolerant }
 
+// 时限 / 内存的合法区间（v0.103 安全加固批收成一个校验）：题包导入（SOJ / Hydro / 种子）、
+// 网页建题、编辑三处共用，越界即拒——此前只有后两处校验，题包里的 config.yaml 原样入库，
+// 一笔超大时限能把判题 worker 占住几天、超大内存等于不设限。内存上限取 4GB：正式比赛包
+// （PA / CSP-S）有 2GB–3.8GB 的内存要求，按编辑页原来的 1GB 封顶会把这些题挡在门外。
+const (
+	MinTimeLimitMS   = 100
+	MaxTimeLimitMS   = 600_000
+	MinMemoryLimitKB = 16
+	MaxMemoryLimitKB = 4 << 20 // 4GB
+)
+
+// ProblemLimitsProblem 时限 / 内存是否越界；返回给用户看的原因（空 = 合法）。
+func ProblemLimitsProblem(ms, kb int) string {
+	switch {
+	case ms < MinTimeLimitMS || ms > MaxTimeLimitMS:
+		return "时限需在 100-600000 毫秒"
+	case kb < MinMemoryLimitKB || kb > MaxMemoryLimitKB:
+		return "内存限制需在 16KB-4194304KB（16KB–4GB）"
+	}
+	return ""
+}
+
 type Problem struct {
 	ID                   int64               `bson:"_id"`
 	Title                string              `bson:"title"`

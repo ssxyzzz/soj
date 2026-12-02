@@ -226,6 +226,8 @@ type RepoAPI interface {
 	MyProblemStats(ctx context.Context, uid int64, includeHidden bool) (*repo.MyProblemStats, error)
 	NotifyUsers(ctx context.Context, uids []int64, in repo.NotifyInput, retentionDays int) error
 	PendingDepth(ctx context.Context) (int64, error)
+	PendingHighDepth(ctx context.Context, limit int64) (int64, error)
+	PendingHighDepthOfUser(ctx context.Context, uid, limit int64) (int64, error)
 	Ping(ctx context.Context) error
 	ProblemIDExists(ctx context.Context, pid int64) (bool, error)
 	ProblemSummariesByIDs(ctx context.Context, pids []int64) (map[int64]*repo.ProblemSummary, error)

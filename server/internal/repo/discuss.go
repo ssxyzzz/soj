@@ -546,18 +546,64 @@ func (r *Repo) UnfoldDiscussTarget(ctx context.Context, targetType string, targe
 // ---------- 禁言 ----------
 
 // AddDiscussMute 禁言（days=0 永久）；同用户重复禁言覆盖延长。
+// _id 取计数器号（v0.103 安全加固批附带修复）：此前插入不带 _id，Mongo 自动生成 ObjectId，
+// 而读取侧（ActiveDiscussMute / ListActiveDiscussMutes）按 int64 解码——只要有一条例行中的
+// 禁言，被禁言者的禁言检查与后台禁言列表就全部 500，禁言也解不了。存量见 migrateDiscussMuteIDs。
 func (r *Repo) AddDiscussMute(ctx context.Context, uid int64, days int, reason string, byUID int64) error {
+	id, err := r.nextSeq(ctx, "discussMute")
+	if err != nil {
+		return err
+	}
 	until := time.Now().AddDate(0, 0, days)
 	permanent := days <= 0
 	if permanent {
 		until = time.Now().AddDate(100, 0, 0)
 	}
 	// 旧记录保留历史，查询只认未过期记录；直接插新记录（含 permanent 标记）
-	_, err := r.discussMutes.InsertOne(ctx, bson.M{
-		"uid": uid, "until": until, "permanent": permanent,
+	_, err = r.discussMutes.InsertOne(ctx, bson.M{
+		"_id": id, "uid": uid, "until": until, "permanent": permanent,
 		"reason": reason, "byUid": byUID, "at": time.Now(),
 	})
 	return err
+}
+
+// migrateDiscussMuteIDs 存量禁言记录的 ObjectId 主键换成计数器号（Bootstrap 调用，幂等）：
+// 读取侧只认 int64 的 _id。先插新文档再删旧文档，集合很小、全量扫一次即可。
+func (r *Repo) migrateDiscussMuteIDs(ctx context.Context) error {
+	cursor, err := r.discussMutes.Find(ctx, bson.M{"_id": bson.M{"$type": "objectId"}},
+		options.Find().SetProjection(bson.M{"uid": 1, "until": 1, "permanent": 1, "reason": 1, "byUid": 1, "at": 1}))
+	if err != nil {
+		return err
+	}
+	defer cursor.Close(ctx)
+	var docs []struct {
+		ID        bson.ObjectID `bson:"_id"`
+		UID       int64         `bson:"uid"`
+		Until     time.Time     `bson:"until"`
+		Permanent bool          `bson:"permanent"`
+		Reason    string        `bson:"reason"`
+		ByUID     int64         `bson:"byUid"`
+		At        time.Time     `bson:"at"`
+	}
+	if err := cursor.All(ctx, &docs); err != nil {
+		return err
+	}
+	for _, d := range docs {
+		id, err := r.nextSeq(ctx, "discussMute")
+		if err != nil {
+			return err
+		}
+		if _, err := r.discussMutes.InsertOne(ctx, bson.M{
+			"_id": id, "uid": d.UID, "until": d.Until, "permanent": d.Permanent,
+			"reason": d.Reason, "byUid": d.ByUID, "at": d.At,
+		}); err != nil {
+			return err
+		}
+		if _, err := r.discussMutes.DeleteOne(ctx, bson.M{"_id": d.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ActiveDiscussMute 生效中的禁言（无则 nil, nil）。
@@ -669,7 +715,7 @@ func (r *Repo) EnsureDiscussIndexes(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	return nil
+	return r.migrateDiscussMuteIDs(ctx)
 }
 
 // sortInt64Asc 供 handler 侧去重排序使用。

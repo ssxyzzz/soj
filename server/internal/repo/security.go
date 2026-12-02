@@ -42,12 +42,14 @@ const (
 	SecUserImport    = "user_import"    // v0.24 小批：CSV 批量建号
 	SecUIDChange     = "uid_change"     // v0.50：管理端改用户 ID（引用搬家）
 	SecRoleChange    = "role_change"    // v0.59：管理端改用户角色（提权/降权审计）
+	SecInviteLocked  = "invite_locked"  // v0.103：邀请码连错触发节流（按账号 5 分钟 20 次）
 )
 
 var SecurityLogTypes = []string{
 	SecLoginSuccess, SecLoginFailure, SecLoginLocked,
 	SecPwdChange, SecPwdResetAdmin, SecPwdReset, SecEmailBind, SecEmailUnbind, SecRateLimited,
 	SecDiscussDelete, SecDiscussMute, SecBroadcast, SecUserImport, SecUIDChange, SecRoleChange,
+	SecInviteLocked,
 }
 
 func (r *Repo) AddSecurityLog(ctx context.Context, e SecurityLog) error {

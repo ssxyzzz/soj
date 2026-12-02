@@ -218,7 +218,8 @@ func parseProblemConfig(dir string) (*ProblemConfig, error) {
 		y.TimeLimitMS = &ms
 	}
 	if y.MemoryLimitKB == nil && y.MemoryMB != nil && *y.MemoryMB > 0 {
-		kb := int(float64(*y.MemoryMB)) * 1024
+		// 先乘再取整：先截成整 MB 会把 16k / 512k 这类不足 1MB 的值算成 0KB
+		kb := int(math.Round(float64(*y.MemoryMB) * 1024))
 		y.MemoryLimitKB = &kb
 	}
 	if y.Compare == nil && y.CheckerType != nil {

@@ -9,11 +9,13 @@ package server
 // 一切有界：25s 心跳注释帧（< http.Server IdleTimeout 2m / Caddy idle 3m）；
 // 连接 8min 寿命上限（< Caddy write 10m）到期 event: bye 主动关闭、客户端立即
 // 重连——长连接寿命有界且续期窗口前移。慢消费者丢帧由 push.Hub 置 resync 标记，
-// 写出侧补发一条 resync 帧提示客户端整页重拉。
+// 写出侧补发一条 resync 帧提示客户端整页重拉。连接数有上限（每人 10 条 / 全站
+// 2000 条，v0.103）：到顶回 429，前端退避重连并回退轮询。
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -52,7 +54,17 @@ func (h *Handlers) Events(c *gin.Context) {
 	}
 
 	// 先订阅再写首帧：hello 帧到达客户端时订阅已生效——首帧与事件之间无丢帧窗口
-	sub := h.hub.Subscribe(push.SubInfo{UID: uid, Perms: permSet})
+	sub, err := h.hub.Subscribe(push.SubInfo{UID: uid, Perms: permSet})
+	if err != nil {
+		// 连接数到顶（v0.103 安全加固批）：429，前端现有逻辑退避重连并回退轮询
+		c.Header("Retry-After", "30")
+		what := "打开的页面过多"
+		if errors.Is(err, push.ErrTotalCap) {
+			what = "全站实时连接已满"
+		}
+		fail(c, http.StatusTooManyRequests, what+"，实时推送暂时退回轮询，请关闭多余的标签页后再试")
+		return
+	}
 	defer h.hub.Unsubscribe(sub)
 
 	w := c.Writer
@@ -76,7 +88,10 @@ func (h *Handlers) Events(c *gin.Context) {
 			fmt.Fprint(w, ":ping\n\n") // 注释帧：保活 + 探活，客户端无感
 			w.Flush()
 		case <-ageLimit.C:
-			writeSSE(w, "bye", push.Event{Topic: "bye", Data: gin.H{}}) // 寿命上限：主动关闭换新连接（续期窗口前移）
+			// 寿命上限：主动关闭换新连接（续期窗口前移）。先注销再下发 bye——客户端收到 bye
+			// 立即重连，旧连接若还占着名额，同一批到期的连接会在重连瞬间撞上每人的连接上限
+			h.hub.Unsubscribe(sub)
+			writeSSE(w, "bye", push.Event{Topic: "bye", Data: gin.H{}})
 			w.Flush()
 			return
 		case ev := <-sub.Events():

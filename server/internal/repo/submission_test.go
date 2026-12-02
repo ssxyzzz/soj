@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"soj/internal/testdata"
 )
 
 // testMongoURI 本地测试 Mongo 连接串。
@@ -113,6 +116,69 @@ func TestClaimPriorityOrder(t *testing.T) {
 	}
 	if s, _ := r.ClaimSubmission(ctx, "w1"); s != nil {
 		t.Fatalf("队列应已空（Accepted 不可领取），却领到 #%d", s.ID)
+	}
+}
+
+// 提交入口水位闸的两个计数（v0.103）：只数排队中的新提交，limit 生效，且都走索引、不扫全表。
+func TestPendingHighDepth(t *testing.T) {
+	r := openTestRepo(t)
+	ctx := context.Background()
+	for i := int64(1); i <= 10; i++ {
+		insert(t, r, bson.M{"_id": i, "uid": int64(7), "status": StatusPending, "published": true})
+	}
+	// 不计入：批量 / 单条重测、已领取、已出结果
+	insert(t, r, bson.M{"_id": 11, "uid": int64(7), "status": StatusPending, "priority": PriorityLow, "published": true})
+	insert(t, r, bson.M{"_id": 12, "uid": int64(7), "status": StatusPending, "priority": PriorityMid, "published": true})
+	insert(t, r, bson.M{"_id": 13, "uid": int64(7), "status": StatusJudging, "published": true})
+	insert(t, r, bson.M{"_id": 14, "uid": int64(7), "status": StatusAccepted, "published": true})
+	// 另一个人：比赛提交（published=false）同样是排队中的新提交
+	for i := int64(21); i <= 24; i++ {
+		insert(t, r, bson.M{"_id": i, "uid": int64(8), "status": StatusPending, "published": false, "contestId": 30})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		uid      int64
+		limit    int64
+		wantUser int64
+	}{
+		{"本人满额", 7, 11, 10},
+		{"limit 截断", 7, 4, 4},
+		{"比赛提交", 8, 11, 4},
+		{"无排队提交", 9, 11, 0},
+	} {
+		if n, err := r.PendingHighDepthOfUser(ctx, tc.uid, tc.limit); err != nil || n != tc.wantUser {
+			t.Errorf("%s：本人计数 = %d, %v，期望 %d", tc.name, n, err, tc.wantUser)
+		}
+	}
+	if n, err := r.PendingHighDepth(ctx, 501); err != nil || n != 14 {
+		t.Errorf("全站计数 = %d, %v，期望 14（重测 / 已领取 / 已出结果不计）", n, err)
+	}
+	if n, err := r.PendingHighDepth(ctx, 12); err != nil || n != 12 {
+		t.Errorf("全站计数（limit 12）= %d, %v，期望数到 12 即止", n, err)
+	}
+
+	// 执行计划：两个计数都必须走索引（本人计数靠 published $in 落到该用户的等值区间）
+	if err := r.Bootstrap(ctx, testdata.NewLocalFS(t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []bson.M{
+		{"status": StatusPending, "priority": PriorityHigh},
+		{"status": StatusPending, "published": bson.M{"$in": bson.A{true, false}}, "uid": int64(7), "priority": PriorityHigh},
+	} {
+		var res bson.M
+		cmd := bson.D{{Key: "explain", Value: bson.D{
+			{Key: "count", Value: r.submissions.Name()}, {Key: "query", Value: q}, {Key: "limit", Value: 11},
+		}}}
+		if err := r.submissions.Database().RunCommand(ctx, cmd).Decode(&res); err != nil {
+			t.Fatalf("explain count %v: %v", q, err)
+		}
+		raw, _ := bson.MarshalExtJSON(res["queryPlanner"], false, false)
+		plan := string(raw)
+		// 全站计数是索引覆盖的 COUNT_SCAN，本人计数带文档回表是 IXSCAN；两者都不得是 COLLSCAN
+		if !(strings.Contains(plan, "IXSCAN") || strings.Contains(plan, "COUNT_SCAN")) || strings.Contains(plan, "COLLSCAN") {
+			t.Errorf("计数 %v 应走索引，实际计划 %s", q, plan)
+		}
 	}
 }
 

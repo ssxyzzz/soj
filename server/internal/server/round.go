@@ -830,6 +830,10 @@ func (h *Handlers) roundSubmit(c *gin.Context, s roundScope) {
 		fail(c, http.StatusBadRequest, "本题暂无数据，无法评测。请联系管理员上传数据")
 		return
 	}
+	// 队列水位（v0.103）：比赛 / 考试提交与练习同一道闸，排在全部参数校验之后
+	if !h.queueAdmit(c, uid) {
+		return
+	}
 	sid, err := h.repo.CreateSubmission(ctx, uid, uname, p, req.Language, req.Code, ctArg, eArg, 0)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "创建提交失败")

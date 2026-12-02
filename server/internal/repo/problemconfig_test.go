@@ -50,6 +50,8 @@ func TestParseProblemConfigUnitVariants(t *testing.T) {
 		{"time: 2\nmemory: 512\n", 2000, 524288}, // 纯数字 = 秒 / MB
 		{"time: 0.5s\nmemory: 262144k\n", 500, 262144},
 		{"time: \"1 s\"\nmemory: \"256 MB\"\n", 1000, 262144}, // 引号包住时是字符串标量，单位大小写不敏感
+		{"time: 0.1s\nmemory: 512k\n", 100, 512},              // 不足 1MB 的内存不能被截成 0KB
+		{"time: 1s\nmemory: 1.5m\n", 1000, 1536},
 	}
 	for _, c := range cases {
 		cfg, err := writeConfig(t, c.yaml)

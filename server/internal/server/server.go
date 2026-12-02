@@ -105,6 +105,8 @@ func Run(ctx context.Context, deps *Deps) {
 		limiter:       newRateLimiter(),
 		runLimit:      newRateLimiter(),
 		renderLimit:   newRateLimiter(),
+		inviteFail:    newRateLimiterWindow(inviteFailWindow),
+		inviteAudit:   newRateLimiter(),
 		boards:        newBoardsCache(deps.Repo),
 		idents:        newIdentCache(),
 		ipLimitGlobal: newIPLimiter(ipRateGlobalPerMin, time.Minute),

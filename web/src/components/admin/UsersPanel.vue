@@ -278,6 +278,26 @@ function resetImport() {
 const canRename = computed(() => userStore.can('user.username.edit'))
 // 绑定邮箱解绑（v0.16）：root 硬编码（后端 RequireRoot）
 const isRoot = computed(() => userStore.role === 'root')
+
+// 用户管理越权闸（v0.103，与后端 roleReach 同口径）：非 root 只能管普通用户——root 角色动不得，
+// 其余角色要权限位不超过自己才够得着，default 恒可管。够不着的账号只读：角色 / 用户名 / 新密码 /
+// 改 ID 置灰（资料字段照常可改）；建号与角色下拉只列够得着的角色。
+function roleReachable(roleId: string): boolean {
+  if (isRoot.value) return true
+  if (roleId === 'root') return false
+  if (roleId === 'default') return true
+  const target = roleStore.roles.find((r) => r.id === roleId)
+  if (!target) return false // 已删角色：仅 root 可处理
+  const mine = new Set(userStore.perms)
+  return target.perms.every((p) => mine.has(p))
+}
+const reachableRoles = computed(() => roleStore.roles.filter((r) => roleReachable(r.id)))
+const REACH_HINT = '对方角色的权限超过你，仅 root 可修改'
+const importTip = computed(
+  () =>
+    '下载模板 → 填写花名册（id、姓名必填；性别/年级/学校/地区/角色选填）→ 上传识别。用户名默认 = 姓名拼音 + id（张三 1001 → zhangsan1001，多音字可在预览里改）；初始密码每人随机生成（密码列填了用填的），建号后导出表格发放；id 可留空自动补空分配（从注册起点起按序回填未占用号，预览表可见可改）。支持 GBK/UTF-8 编码（Excel 直接另存的 CSV 可用）' +
+    (isRoot.value ? '' : '；角色列只能填普通用户或权限不超过你的角色'),
+)
 const showEdit = ref(false)
 const editSaving = ref(false)
 const unbinding = ref(false)
@@ -300,6 +320,8 @@ const editForm = reactive({
   originRole: '',
   newId: undefined as number | undefined,
 })
+// 目标账号是否在操作者够得着的范围内：够不着时账号字段整体只读（资料字段除外）
+const targetReachable = computed(() => roleReachable(editForm.originRole))
 
 function openEdit(row: AdminUser) {
   editForm.id = row.id
@@ -345,9 +367,12 @@ async function unbindEmail() {
 }
 
 async function submitEdit() {
-  const renamed = canRename.value && editForm.username.trim() !== editForm.originUsername
+  // 够不着的账号只提交资料字段（账号字段控件已置灰，这里再兜一道）
+  const account = targetReachable.value
+  const renamed = account && canRename.value && editForm.username.trim() !== editForm.originUsername
   // 角色变更（v0.59 并入编辑弹窗）：变更才随确认修改提交；初始管理员 ID=1 的 root 受保护（后端兜底）
-  const roleChanged = editForm.id !== 1 && editForm.role !== editForm.originRole
+  const roleChanged = account && editForm.id !== 1 && editForm.role !== editForm.originRole
+  const password = account ? editForm.password : ''
   if (renamed && !/^[A-Za-z0-9_]{3,32}$/.test(editForm.username.trim())) {
     ElMessage.warning('用户名需为 3-32 位字母/数字/下划线')
     return
@@ -356,12 +381,12 @@ async function submitEdit() {
     ElMessage.warning('昵称不能为空')
     return
   }
-  if (editForm.password) {
-    if (editForm.password.length < 6 || editForm.password.length > 64) {
+  if (password) {
+    if (password.length < 6 || password.length > 64) {
       ElMessage.warning('密码长度需在 6-64 之间')
       return
     }
-    if (editForm.password !== editForm.confirm) {
+    if (password !== editForm.confirm) {
       ElMessage.warning('两次输入的密码不一致')
       return
     }
@@ -386,7 +411,7 @@ async function submitEdit() {
     await adminApi.updateUser(editForm.id, {
       nickname: editForm.nickname.trim(),
       ...(renamed ? { username: editForm.username.trim() } : {}),
-      ...(editForm.password ? { password: editForm.password } : {}),
+      ...(password ? { password } : {}),
       ...(roleChanged ? { role: editForm.role } : {}),
       gender: editForm.gender,
       grade: editForm.grade,
@@ -626,10 +651,7 @@ defineExpose({ refresh: () => load() })
     <!-- 批量建号·中文花名册（v0.34 两段式）：上传识别 → 预览确认（id/用户名可改）→ 建号导出 -->
     <el-dialog v-model="showImport" width="920" @closed="resetImport">
       <template #header>
-        <TipLabel
-          label="批量导入用户"
-          tip="下载模板 → 填写花名册（id、姓名必填；性别/年级/学校/地区/角色选填）→ 上传识别。用户名默认 = 姓名拼音 + id（张三 1001 → zhangsan1001，多音字可在预览里改）；初始密码每人随机生成（密码列填了用填的），建号后导出表格发放；id 可留空自动补空分配（从注册起点起按序回填未占用号，预览表可见可改）。支持 GBK/UTF-8 编码（Excel 直接另存的 CSV 可用）"
-        />
+        <TipLabel label="批量导入用户" :tip="importTip" />
       </template>
       <el-steps :active="importStep" align-finish style="margin-bottom: var(--soj-sp-16)">
         <el-step title="上传花名册" />
@@ -770,9 +792,10 @@ defineExpose({ refresh: () => load() })
           />
         </el-form-item>
         <el-form-item label="角色">
+          <!-- 只列操作者够得着的角色（v0.103 越权闸；后端同口径兜底） -->
           <el-select v-model="createForm.role" style="width: 100%">
             <el-option
-              v-for="r in roleStore.roles"
+              v-for="r in reachableRoles"
               :key="r.id"
               :value="r.id"
               :label="`${r.name}（${r.id}）`"
@@ -807,9 +830,10 @@ defineExpose({ refresh: () => load() })
         </el-form-item>
         <div class="edit-grid">
           <!-- 改 ID（v0.50，v0.59 并入编辑弹窗网格首格）：uid 是全站身份主键，跨集合引用搬家；
-               独立危险按钮 + 二次确认；root 账号 ID 受保护（后端 ErrChangeIDRoot 兜底）只读展示 -->
+               独立危险按钮 + 二次确认；root 账号 ID 受保护（后端 ErrChangeIDRoot 兜底）只读展示；
+               够不着的账号同样只读（v0.103 越权闸） -->
           <el-form-item label="改 ID">
-            <template v-if="canChangeId && editForm.originRole !== 'root'">
+            <template v-if="canChangeId && targetReachable && editForm.originRole !== 'root'">
               <div class="id-row">
                 <span class="mono dim">#{{ editForm.id }}</span>
                 <el-input-number
@@ -825,21 +849,25 @@ defineExpose({ refresh: () => load() })
             </template>
             <template v-else>
               <span class="mono">#{{ editForm.id }}</span>
-              <span class="dim" style="margin-left: var(--soj-sp-8)">ID 受保护，不可修改</span>
+              <span class="dim" style="margin-left: var(--soj-sp-8)">
+                {{ editForm.originRole === 'root' ? 'ID 受保护，不可修改' : REACH_HINT }}
+              </span>
             </template>
           </el-form-item>
-          <!-- 角色（v0.59 并入编辑弹窗）：选项与建号弹窗同源；初始管理员 ID=1 的 root 受保护禁改（后端兜底） -->
+          <!-- 角色（v0.59 并入编辑弹窗）：选项与建号弹窗同源；初始管理员 ID=1 的 root 受保护禁改（后端兜底）；
+               够不着的账号只读（v0.103 越权闸） -->
           <el-form-item label="角色">
-            <el-select v-model="editForm.role" :disabled="editForm.id === 1" style="width: 200px">
-              <el-option v-for="r in roleStore.roles" :key="r.id" :value="r.id" :label="`${r.name}（${r.id}）`" />
+            <el-select v-model="editForm.role" :disabled="editForm.id === 1 || !targetReachable" style="width: 200px">
+              <el-option v-for="r in reachableRoles" :key="r.id" :value="r.id" :label="`${r.name}（${r.id}）`" />
             </el-select>
             <span v-if="editForm.id === 1" class="dim" style="margin-left: var(--soj-sp-8)">初始管理员 root 受保护</span>
+            <span v-else-if="!targetReachable" class="dim" style="margin-left: var(--soj-sp-8)">{{ REACH_HINT }}</span>
           </el-form-item>
           <el-form-item label="用户名">
             <el-input
               v-model="editForm.username"
-              :disabled="!canRename"
-              :placeholder="canRename ? '3-32 位字母/数字/下划线' : '无修改用户名权限，只读'"
+              :disabled="!canRename || !targetReachable"
+              :placeholder="!canRename ? '无修改用户名权限，只读' : !targetReachable ? REACH_HINT : '3-32 位字母/数字/下划线'"
             />
           </el-form-item>
           <el-form-item label="昵称">
@@ -867,11 +895,18 @@ defineExpose({ refresh: () => load() })
               v-model="editForm.password"
               type="password"
               show-password
-              placeholder="至少 8 位；留空表示不修改密码"
+              :disabled="!targetReachable"
+              :placeholder="targetReachable ? '至少 8 位；留空表示不修改密码' : REACH_HINT"
             />
           </el-form-item>
           <el-form-item label="确认新密码">
-            <el-input v-model="editForm.confirm" type="password" show-password placeholder="再次输入新密码" />
+            <el-input
+              v-model="editForm.confirm"
+              type="password"
+              show-password
+              :disabled="!targetReachable"
+              placeholder="再次输入新密码"
+            />
           </el-form-item>
         </div>
       </el-form>

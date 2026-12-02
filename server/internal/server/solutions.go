@@ -19,7 +19,8 @@ import (
 const maxSolutionBytes = 256 << 10
 
 // solutionAllowed 题解的看/写门槛：满分 ∨ 老师群体（题面编辑权限位）∨ 玉解锁（v0.33-②，
-// 解锁记录 = solution_unlock 流水，永久）。root 恒过。
+// 解锁记录 = solution_unlock 流水，永久）。root 恒过。题目本身还须对当前视角可见
+// （visibleProblem，各入口先过；v0.103 起隐藏题对非特权视角等同不存在）。
 func (h *Handlers) solutionAllowed(c *gin.Context, uid, pid int64) bool {
 	if hasPermAny(c, repo.PermProblemEditAll, repo.PermProblemEditOwn) {
 		return true
@@ -65,6 +66,11 @@ func (h *Handlers) GetSolution(c *gin.Context) {
 	if !okSid {
 		return
 	}
+	// 可见性闸（v0.103）：题目对当前视角不可见（隐藏 / 赛事隐藏期）即 404——此前满分解锁的
+	// 学生仍能读已隐藏题的题解；五个题解接口同一道闸
+	if _, okP := h.visibleProblem(c, pid); !okP {
+		return
+	}
 	if !h.solutionAllowed(c, uid, pid) {
 		fail(c, http.StatusForbidden, "该题拿到满分后才能查看题解")
 		return
@@ -93,6 +99,9 @@ func (h *Handlers) ListSolutions(c *gin.Context) {
 	}
 	pid, okID := parseID(c, "id")
 	if !okID {
+		return
+	}
+	if _, okP := h.visibleProblem(c, pid); !okP { // 可见性闸（v0.103）
 		return
 	}
 	if !h.solutionAllowed(c, uid, pid) {
@@ -146,6 +155,9 @@ func (h *Handlers) PostSolution(c *gin.Context) {
 	if !okID {
 		return
 	}
+	if _, okP := h.visibleProblem(c, pid); !okP { // 可见性闸（v0.103）
+		return
+	}
 	if !h.solutionAllowed(c, uid, pid) {
 		fail(c, http.StatusForbidden, "该题拿到满分后才能发布题解")
 		return
@@ -195,6 +207,10 @@ func (h *Handlers) UpdateSolution(c *gin.Context) {
 	if !okID {
 		return
 	}
+	pid, okPID := parseID(c, "id")
+	if !okPID {
+		return
+	}
 	var req struct {
 		Content string `json:"content"`
 	}
@@ -208,6 +224,9 @@ func (h *Handlers) UpdateSolution(c *gin.Context) {
 	}
 	if strings.TrimSpace(req.Content) == "" {
 		fail(c, http.StatusBadRequest, "题解内容不能为空")
+		return
+	}
+	if _, okP := h.visibleProblem(c, pid); !okP { // 可见性闸（v0.103）
 		return
 	}
 	s, err := h.repo.GetSolution(c.Request.Context(), sid)
@@ -238,6 +257,9 @@ func (h *Handlers) DeleteSolution(c *gin.Context) {
 	}
 	sid, okID := parseID(c, "sid")
 	if !okID {
+		return
+	}
+	if _, okP := h.visibleProblem(c, pid); !okP { // 可见性闸（v0.103）
 		return
 	}
 	s, err := h.repo.GetSolution(c.Request.Context(), sid)

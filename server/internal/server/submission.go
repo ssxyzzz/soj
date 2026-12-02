@@ -18,6 +18,44 @@ import (
 
 const maxCodeSize = 64 << 10 // 64KB
 
+// 判题队列水位（v0.103 安全加固批）：同一账号排队中的新提交上限 / 全站排队中的新提交上限。
+// 只数新提交（priority = PriorityHigh），单条与批量重测是管理动作不计；客观题提交即判、不进队列。
+// 到顶即拒新提交（429）——此前队列没有水位，判题机堵住时提交照单全收，越积越多。
+const (
+	perUserQueueCap = 10
+	globalQueueCap  = 500
+	queueFullRetryS = "10"
+)
+
+// queueAdmit 提交入队前的水位闸：本人排队中的新提交满 perUserQueueCap 份、或全站满 globalQueueCap
+// 份即拒（429，与提交限速同一出口）；练习与比赛 / 考试提交同一道闸，持「提交不限速」者同样受限
+// （这道闸护的是判题机，不是防刷）。先查本人再查全站：本人到顶是最常见的情形，且两个计数都是有界的。
+// 计数与落库之间不是原子的，并发涌入时可能略超上限——这是水位，不是硬额度。
+func (h *Handlers) queueAdmit(c *gin.Context, uid int64) bool {
+	ctx := c.Request.Context()
+	mine, err := h.repo.PendingHighDepthOfUser(ctx, uid, perUserQueueCap)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取评测队列失败")
+		return false
+	}
+	if mine >= perUserQueueCap {
+		c.Header("Retry-After", queueFullRetryS)
+		fail(c, http.StatusTooManyRequests, "你排队中的提交已有 "+strconv.Itoa(perUserQueueCap)+" 份，请等评测完成后再试")
+		return false
+	}
+	total, err := h.repo.PendingHighDepth(ctx, globalQueueCap)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取评测队列失败")
+		return false
+	}
+	if total >= globalQueueCap {
+		c.Header("Retry-After", queueFullRetryS)
+		fail(c, http.StatusTooManyRequests, "评测队列已满，请稍后再试")
+		return false
+	}
+	return true
+}
+
 // provider 惰性构造本地存储实现（DataDir 不变，可复用）。
 func (h *Handlers) provider() testdata.Provider {
 	if h.store == nil {
@@ -145,6 +183,11 @@ func (h *Handlers) CreateSubmission(c *gin.Context) {
 		}
 	}
 
+	// 队列水位（v0.103）：排在全部参数校验之后——被参数拒掉的请求不占计数
+	if !h.queueAdmit(c, uid) {
+		return
+	}
+
 	id, err := h.repo.CreateSubmission(ctx, uid, uname, p, req.Language, req.Code, nil, nil, req.ChallengeID)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "创建提交失败")
@@ -220,8 +263,10 @@ func (h *Handlers) LookupUsers(c *gin.Context) {
 	ok(c, items)
 }
 
-// GetSubmission 提交详情。可见性规则（隐藏期可见性 2026-10-16 并入 submission.view.all）：
-//   - 隐藏期内的比赛/考试提交：创建者（组织者）与持「查看全部提交」权限位者可见；
+// GetSubmission 提交详情。可见性规则：
+//   - 题目可见性（v0.103）：提交者本人之外，题目对当前视角不可见（隐藏题 / 赛事隐藏期）即 404；
+//   - 隐藏期内的比赛/考试提交（可见性 2026-10-16 并入 submission.view.all，v0.103 起 fail-closed）：
+//     场次的创建者（组织者）与持「查看全部提交」权限位者可见；场次记录已删时以提交自身的公开态为准；
 //   - 赛事锁题期间，赛前提交对 default 不回代码（防抄，含本人），优先级最高；
 //   - 代码：本人或持「查看全部提交」权限位者恒可；其他人拿到该题满分后解锁查看。
 func (h *Handlers) GetSubmission(c *gin.Context) {
@@ -239,19 +284,23 @@ func (h *Handlers) GetSubmission(c *gin.Context) {
 	privileged := hasPerm(c, repo.PermSubmissionViewAll)
 	masked := false
 
-	if s.ContestID != 0 {
-		ct, err := h.repo.GetRound(ctx, repo.KindContest, s.ContestID)
-		if err == nil && !ct.Published && !(logged && (uid == ct.CreatedBy || privileged)) {
-			fail(c, http.StatusNotFound, "该提交来自隐藏期内的比赛")
+	// 题目可见性（v0.103）：提交者本人之外，题目对当前视角不可见（隐藏 / 赛事隐藏期）即 404，
+	// 与题目详情同口径——此前这里完全不查题目，隐藏题的单条提交照常可读
+	if !(logged && uid == s.UID) {
+		if _, okP := h.visibleProblem(c, s.ProblemID); !okP {
 			return
 		}
 	}
-	if s.ExamID != 0 {
-		e, err := h.repo.GetRound(ctx, repo.KindExam, s.ExamID)
-		if err == nil && !e.Published && !(logged && (uid == e.CreatedBy || privileged)) {
-			fail(c, http.StatusNotFound, "该提交来自隐藏期内的考试")
-			return
-		}
+
+	// 场次提交的隐藏期条款（v0.103 安全加固批起 fail-closed）：场次记录已删（解散班级连带删
+	// 考试）时以提交自身的公开态为准，场次读取失败同样不放行——此前「读不到场次即跳过」，
+	// 未发布考试的提交对所有人（含游客）可见
+	if hidden, what, rerr := h.submissionRoundHidden(ctx, s, uid, privileged); rerr != nil {
+		fail(c, http.StatusInternalServerError, "读取提交失败")
+		return
+	} else if hidden {
+		fail(c, http.StatusNotFound, "该提交来自隐藏期内的"+what)
+		return
 	}
 	if logged && !privileged {
 		lockMap, err := h.loadLockMap(ctx, uid, role)
@@ -306,6 +355,34 @@ func (h *Handlers) GetSubmission(c *gin.Context) {
 	ok(c, resp)
 }
 
+// submissionRoundHidden 场次提交的隐藏期判定（GetSubmission 用）：场次在场看场次的发布态
+// （组织者与「查看全部提交」持有者不受限）；场次记录已删时以提交自身的公开态为准、未发布
+// 的只对「查看全部提交」开放（组织者无从判起）；场次读取失败按隐藏处理并带出错误。
+// 返回 hidden 与场次名（"比赛" / "考试"）。
+func (h *Handlers) submissionRoundHidden(ctx context.Context, s *repo.Submission, viewerUID int64, privileged bool) (bool, string, error) {
+	if privileged {
+		return false, "", nil
+	}
+	check := func(kind string, id int64, what string) (bool, string, error) {
+		if id == 0 {
+			return false, "", nil
+		}
+		round, err := h.repo.GetRound(ctx, kind, id)
+		if err != nil && !repo.IsNotFound(err) {
+			return true, what, err
+		}
+		published, creator := s.Published, int64(0)
+		if err == nil {
+			published, creator = round.Published, round.CreatedBy
+		}
+		return !published && !(creator != 0 && viewerUID == creator), what, nil
+	}
+	if hidden, what, err := check(repo.KindContest, s.ContestID, "比赛"); hidden || err != nil {
+		return hidden, what, err
+	}
+	return check(repo.KindExam, s.ExamID, "考试")
+}
+
 // ListProblemSubmissions 该题所有人的提交（含代码）。
 // 门槛（2026-10-15 定稿）：admin/root 天然可看；其他人拿到该题满分后解锁。
 func (h *Handlers) ListProblemSubmissions(c *gin.Context) {
@@ -314,6 +391,10 @@ func (h *Handlers) ListProblemSubmissions(c *gin.Context) {
 		return
 	}
 	uid, _, _, logged := currentUser(c)
+	// 可见性闸（v0.103）：此前只凭「曾 AC」放行，隐藏题对本接口仍然可读；现在先与题目详情同口径
+	if _, okP := h.visibleProblem(c, id); !okP {
+		return
+	}
 	privileged := hasPerm(c, repo.PermSubmissionViewAll)
 	solved := false
 	if logged {

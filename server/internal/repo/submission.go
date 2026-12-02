@@ -234,6 +234,25 @@ func (r *Repo) PendingDepth(ctx context.Context) (int64, error) {
 	return r.submissions.CountDocuments(ctx, bson.M{"status": StatusPending})
 }
 
+// PendingHighDepth 全站排队中的新提交数（status=Pending 且 priority=PriorityHigh；
+// 单条 / 批量重测是管理动作，不计入）。数到 limit 即止——提交入口的水位闸只关心是否到顶，
+// 队列再长也是固定工作量。走判题领取用的 {status, priority} 索引，等值区间。
+func (r *Repo) PendingHighDepth(ctx context.Context, limit int64) (int64, error) {
+	return r.submissions.CountDocuments(ctx,
+		bson.M{"status": StatusPending, "priority": PriorityHigh},
+		options.Count().SetLimit(limit))
+}
+
+// PendingHighDepthOfUser 同上，限定到一个账号。published 是每个提交都带的布尔值，写成 $in
+// 是为了在 {status, published, uid, pid} 索引上落到「该用户」的两段等值区间（去掉它 uid 就
+// 只是过滤条件，得把全站排队中的提交翻一遍——队列越堵越慢）；priority 在取出的少量文档上过滤。
+func (r *Repo) PendingHighDepthOfUser(ctx context.Context, uid, limit int64) (int64, error) {
+	return r.submissions.CountDocuments(ctx,
+		bson.M{"status": StatusPending, "published": bson.M{"$in": bson.A{true, false}},
+			"uid": uid, "priority": PriorityHigh},
+		options.Count().SetLimit(limit))
+}
+
 // ClaimSubmission 原子领取一条待判提交：Pending -> Judging。
 // 数据库原子性保证多个判题线程/进程不会领到同一份提交。
 // 领取按优先级降序（学生新提交 > 单条重测 > 批量重测），同档按先来先服务。

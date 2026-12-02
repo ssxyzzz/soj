@@ -531,6 +531,10 @@ func (im *Importer) ImportDir(ctx context.Context, dir string) (*Problem, error)
 	if im.MemoryLimitKB != 0 {
 		kbLimit = im.MemoryLimitKB
 	}
+	// 与网页建题 / 编辑同一道校验（v0.103）：越界即判本题导入失败并写明原因，不静默改值
+	if msg := ProblemLimitsProblem(msLimit, kbLimit); msg != "" {
+		return nil, fmt.Errorf("%s（题包声明：时限 %dms、内存 %dKB）", msg, msLimit, kbLimit)
+	}
 
 	// 校验器声明：表单固定名 > data/config.yaml 的 checker 字段
 	checkerRel := im.Checker
@@ -885,6 +889,20 @@ func (im *Importer) ReplaceData(ctx context.Context, pid int64, dir string) (*Pr
 	if err != nil {
 		return nil, err
 	}
+	// config.yaml 声明了时限 / 内存才校验，与题包导入同一道闸（v0.103）；
+	// 必须排在清空旧数据之前——越界整包拒收，旧数据原样保留
+	if cfg != nil && (cfg.TimeLimitMS != nil || cfg.MemoryLimitKB != nil) {
+		ms, kb := p.TimeLimitMS, p.MemoryLimitKB
+		if cfg.TimeLimitMS != nil {
+			ms = *cfg.TimeLimitMS
+		}
+		if cfg.MemoryLimitKB != nil {
+			kb = *cfg.MemoryLimitKB
+		}
+		if msg := ProblemLimitsProblem(ms, kb); msg != "" {
+			return nil, fmt.Errorf("%s（题包声明：时限 %dms、内存 %dKB）", msg, ms, kb)
+		}
+	}
 	checkerRel := ""
 	if cfg != nil && cfg.Checker != nil && *cfg.Checker != "" {
 		checkerRel = *cfg.Checker
@@ -1013,6 +1031,16 @@ func collectDataDir(dataDir, typ string) (pairs []dataPair, attachments []string
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	// 单文件上限（v0.103 安全加固批）：data/ 下每个文件（测试点 / 答案 / 附属）不得超过
+	// testdata.MaxFileBytes——判题与 AI 助教会把整个文件读进内存，导入侧先把关并点名文件
+	for _, e := range entries {
+		if e.IsDir() || isPackJunk(e.Name()) {
+			continue
+		}
+		if info, ierr := e.Info(); ierr == nil && info.Size() > testdata.MaxFileBytes {
+			return nil, nil, nil, fmt.Errorf("文件 %s 超过单文件上限（%dMB）", e.Name(), testdata.MaxFileBytes>>20)
+		}
 	}
 	inFiles := map[string]bool{}
 	for _, e := range entries {

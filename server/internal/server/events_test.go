@@ -200,6 +200,91 @@ func TestSSEByeRotation(t *testing.T) {
 	}
 }
 
+// 连接数上限（v0.103 安全加固批）：本人 / 全站到顶回 429 + Retry-After 并写明原因；
+// 断开后名额释放；寿命轮转先注销再下发 bye——每人上限 1 条时，客户端收到 bye 立即
+// 重连也接得上。
+func TestSSEConnectionCap(t *testing.T) {
+	f := baseFake()
+	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	h := newTestHandlers(f)
+	h.hub = push.NewHub(2, 3)
+	ts := newSSEServer(h)
+	t.Cleanup(ts.Close)
+	tokA := f.addUser(h, 31, "capA", repo.RoleDefault, 1)
+	tokB := f.addUser(h, 32, "capB", repo.RoleDefault, 1)
+	tokC := f.addUser(h, 33, "capC", repo.RoleDefault, 1)
+
+	// get 发一次建连请求：非 200 读完整响应体；200 是长连接，读到状态即关（否则会一直挂着）
+	get := func(tok string) (*http.Response, string) {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/events", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode == http.StatusOK {
+			resp.Body.Close()
+			return resp, ""
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp, string(body)
+	}
+	expect429 := func(tok, want string) {
+		t.Helper()
+		resp, body := get(tok)
+		if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || !strings.Contains(body, want) {
+			t.Fatalf("到顶连接 = %d Retry-After=%q %s，期望 429 且写明「%s」", resp.StatusCode, resp.Header.Get("Retry-After"), body, want)
+		}
+	}
+
+	// 本人 2 条在册：第 3 条被拒；别的账号不受影响；全站 3 条在册后整体拒
+	cA1, respA1 := openSSE(t, ts, tokA)
+	cA1.nextLine(t) // hello
+	cA2, _ := openSSE(t, ts, tokA)
+	cA2.nextLine(t)
+	expect429(tokA, "打开的页面过多")
+	cB, _ := openSSE(t, ts, tokB)
+	cB.nextLine(t)
+	expect429(tokC, "全站实时连接已满")
+
+	// 断开一条：名额释放，被拒的账号即可连上
+	cA1.cancel()
+	respA1.Body.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		resp, body := get(tokC)
+		if resp.StatusCode == http.StatusOK {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("断开后名额应在 3 秒内释放，仍为 %d %s", resp.StatusCode, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// 寿命轮转：每人上限 1 条，bye 之后立即重连必须接得上
+	oldAge := sseMaxAge
+	sseMaxAge = 150 * time.Millisecond
+	t.Cleanup(func() { sseMaxAge = oldAge })
+	f2 := baseFake()
+	f2.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	h2 := newTestHandlers(f2)
+	h2.hub = push.NewHub(1, 5)
+	ts2 := newSSEServer(h2)
+	t.Cleanup(ts2.Close)
+	tokD := f2.addUser(h2, 41, "capD", repo.RoleDefault, 1)
+	for i := 0; i < 3; i++ {
+		c, _ := openSSE(t, ts2, tokD)
+		for l := c.nextLine(t); l != "event: bye"; l = c.nextLine(t) { // 读到 bye 即重连
+		}
+		if !c.waitClosed(t, time.Second) {
+			t.Fatal("bye 后服务端应关闭连接")
+		}
+		// openSSE 非 200 即 Fatal：旧连接若还占着名额，这里就是 429
+	}
+}
+
 // ---- 中间件三闸契约 ----
 
 func TestGzipSkipsSSE(t *testing.T) {
@@ -286,7 +371,10 @@ func TestOnSubSignalHiddenRoundSuppressed(t *testing.T) {
 		{ID: 8, HideDuring: false},
 	}
 	h := newTestHandlers(f)
-	sub := h.hub.Subscribe(push.SubInfo{UID: 21})
+	sub, err := h.hub.Subscribe(push.SubInfo{UID: 21})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer h.hub.Unsubscribe(sub)
 
 	// 隐藏赛未发布：任何信号都不发（防 owner 提前窥探终态，v0.97.29 口径）
@@ -327,7 +415,10 @@ func TestOnSubSignalHiddenRoundSuppressed(t *testing.T) {
 func TestOnSubSignalRaceTopic(t *testing.T) {
 	f := baseFake()
 	h := newTestHandlers(f)
-	watcher := h.hub.Subscribe(push.SubInfo{UID: 99})
+	watcher, err := h.hub.Subscribe(push.SubInfo{UID: 99})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer h.hub.Unsubscribe(watcher)
 
 	// raceId 提交终态：sub（本人）+ race（广播，看板 watchers）双发

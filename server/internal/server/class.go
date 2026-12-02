@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -280,6 +281,28 @@ func (h *Handlers) GetClass(c *gin.Context) {
 	ok(c, resp)
 }
 
+// 邀请码失败节流（v0.103 安全加固批）：码是 4 位 36 进制（约 168 万种），按码加入的两个接口此前
+// 只受每 IP 每分钟 600 次的全局限流，单 IP 不到两天可扫完全空间、且慢扫不触发任何审计。按账号滑动
+// 窗口：5 分钟内失败满 20 次，之后的尝试一律拒（单账号上限 240 次/小时，扫完全空间约 292 天）；
+// 触发时落一条 invite_locked 审计（同账号每分钟最多一条，防刷库）。
+const (
+	inviteFailLimit  = 20
+	inviteFailWindow = 5 * time.Minute
+)
+
+// inviteFailCheck 邀请码错误的统一出口：记一次失败；窗口内已满则 429 + 审计。
+func (h *Handlers) inviteFailCheck(c *gin.Context, uid int64, uname string) {
+	if h.inviteFail.allow(uid, inviteFailLimit, time.Now()) {
+		fail(c, http.StatusBadRequest, "邀请码错误")
+		return
+	}
+	if h.inviteAudit.allow(uid, 1, time.Now()) {
+		h.securityLog(c, repo.SecInviteLocked, uid, uname, fmt.Sprintf("邀请码连错 %d 次，5 分钟内的尝试被拒", inviteFailLimit))
+	}
+	c.Header("Retry-After", "300")
+	fail(c, http.StatusTooManyRequests, "邀请码错误次数过多，请 5 分钟后再试")
+}
+
 func (h *Handlers) JoinClass(c *gin.Context) {
 	id, okID := parseID(c, "id")
 	if !okID {
@@ -299,12 +322,13 @@ func (h *Handlers) JoinClass(c *gin.Context) {
 	}
 	err := h.repo.JoinClass(c.Request.Context(), id, uid, uname, strings.ToLower(strings.TrimSpace(req.Code)))
 	if errors.Is(err, repo.ErrInviteCode) {
-		fail(c, http.StatusBadRequest, "邀请码错误")
+		h.inviteFailCheck(c, uid, uname)
 		return
 	}
 	if respondRepoErr(c, err, "班级不存在", "加入班级失败") {
 		return
 	}
+	h.inviteFail.reset(uid) // 加成了：此前的手滑记录不再累计
 	ok(c, gin.H{"joined": true})
 }
 
@@ -556,7 +580,7 @@ func (h *Handlers) JoinByCode(c *gin.Context) {
 	code := strings.ToLower(strings.TrimSpace(req.Code))
 	cl, err := h.repo.GetClassByInviteCode(c.Request.Context(), code)
 	if repo.IsNotFound(err) {
-		fail(c, http.StatusBadRequest, "邀请码错误")
+		h.inviteFailCheck(c, uid, uname)
 		return
 	}
 	if err != nil {
@@ -567,6 +591,7 @@ func (h *Handlers) JoinByCode(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "加入班级失败")
 		return
 	}
+	h.inviteFail.reset(uid) // 加成了：此前的手滑记录不再累计
 	ok(c, gin.H{"joined": true, "class_id": cl.ID, "name": cl.Name})
 }
 

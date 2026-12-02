@@ -35,8 +35,9 @@ func (h *Handlers) UnlockSolution(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	p, err := h.repo.GetProblemMeta(ctx, pid)
-	if respondRepoErr(c, err, "题目不存在", "读取题目失败") {
+	// 可见性闸（v0.103）：隐藏题与不存在同形 404，不给人花玉解锁隐藏题题解的口子
+	p, okP := h.visibleProblem(c, pid)
+	if !okP {
 		return
 	}
 	if h.solutionAllowed(c, uid, pid) {

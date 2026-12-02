@@ -499,6 +499,8 @@ func (h *Handlers) GetDiscussTopic(c *gin.Context) {
 }
 
 // UpdateDiscussTopic PATCH /api/discuss/:tid —— 作者编辑（保「已编辑」痕迹）。
+// 写入闸与发帖同口径（v0.103 安全加固批，见 discussEditGate）：此前只查「是作者、未删除」，
+// 被禁言者与无发帖权限位者都能借编辑旧帖继续发布内容。
 func (h *Handlers) UpdateDiscussTopic(c *gin.Context) {
 	uid, _, _, logged := currentUser(c)
 	if !logged {
@@ -519,6 +521,9 @@ func (h *Handlers) UpdateDiscussTopic(c *gin.Context) {
 	}
 	if t.Deleted {
 		fail(c, http.StatusForbidden, "话题已删除")
+		return
+	}
+	if !h.discussEditGate(c, t) {
 		return
 	}
 	var b discussTopicBody

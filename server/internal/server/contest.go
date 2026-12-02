@@ -181,21 +181,28 @@ func (h *Handlers) bankRunningContestOf(ctx context.Context, pid int64) *repo.Co
 	return nil
 }
 
-// ---------- 提交限速（持 rate_exempt 权限位者豁免，上限 root 后台可调） ----------
+// ---------- 提交限速（持 rate_exempt 权限位者豁免，上限 root 后台可调）----------
+// rateLimiter 是按 uid 的滑动窗口计数器（进程内）：提交限速与自测限速用默认 1 分钟窗，
+// 邀请码失败节流用 5 分钟窗（class.go），窗口长度随实例给。
 
 type rateLimiter struct {
-	mu   sync.Mutex
-	hits map[int64][]time.Time
+	mu     sync.Mutex
+	hits   map[int64][]time.Time
+	window time.Duration
 }
 
-func newRateLimiter() *rateLimiter { return &rateLimiter{hits: map[int64][]time.Time{}} }
+func newRateLimiter() *rateLimiter { return newRateLimiterWindow(time.Minute) }
+
+func newRateLimiterWindow(window time.Duration) *rateLimiter {
+	return &rateLimiter{hits: map[int64][]time.Time{}, window: window}
+}
 
 func (l *rateLimiter) allow(uid int64, limit int, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	fresh := l.hits[uid][:0]
 	for _, t := range l.hits[uid] {
-		if now.Sub(t) < time.Minute {
+		if now.Sub(t) < l.window {
 			fresh = append(fresh, t)
 		}
 	}
@@ -205,6 +212,13 @@ func (l *rateLimiter) allow(uid int64, limit int, now time.Time) bool {
 	}
 	l.hits[uid] = append(fresh, now)
 	return true
+}
+
+// reset 清掉某 uid 的窗口计数（邀请码加入成功后调用：手滑过的记录不再累计）。
+func (l *rateLimiter) reset(uid int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.hits, uid)
 }
 
 // ---------- 主题库比赛列表 ----------

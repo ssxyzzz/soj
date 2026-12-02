@@ -7,7 +7,8 @@
 //
 // 一切有界：每订阅者 64 容量缓冲通道，发送方非阻塞投递——慢消费者丢帧只置
 // resync 标记（SSE 写出侧补发一条 resync 帧提示客户端整页重拉），绝不阻塞
-// 发布方；连接寿命/心跳由 SSE handler 负责，本包只管扇出。
+// 发布方；连接数有上限（每人 10 条 / 全站 2000 条，到顶 Subscribe 报错，SSE 端回 429）；
+// 连接寿命/心跳由 SSE handler 负责，本包只管扇出。
 //
 // 单副本边界（工程备忘口径）：订阅表是进程内状态，多副本部署时每个 web 副本
 // 各自 Init + 各自接 change stream，各自服务自己的 SSE 连接——语义仍正确
@@ -15,6 +16,7 @@
 package push
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 )
@@ -67,33 +69,67 @@ func (s *subscriber) Events() <-chan Event { return s.ch }
 // Dropped 消费丢帧标记并复位（true = 写出侧应先补发一条 resync 帧）。
 func (s *subscriber) Dropped() bool { return s.dropped.Swap(false) }
 
-// Hub 进程内订阅表。零值不可用，经 Init 创建。
+// Hub 进程内订阅表。零值不可用，经 NewHub / Init 创建。
 type Hub struct {
 	mu    sync.RWMutex
 	byUID map[int64]map[*subscriber]struct{}
 	all   map[*subscriber]struct{}
+
+	maxPerUser int // 每个账号的连接上限
+	maxTotal   int // 全站连接上限
 }
+
+// 连接数上限（v0.103 安全加固批）：每条 SSE 连接占一个 goroutine、一个 64 容量缓冲通道和
+// 一个注册表项，此前没有上限——带登录态循环请求 /api/events 就能无限占住内存与连接。
+// 每人 MaxPerUser 条（正常一个标签页一条），全站 MaxTotal 条兜底。
+const (
+	MaxPerUser = 10
+	MaxTotal   = 2000
+)
+
+// Subscribe 拒绝原因：先查本人、再查全站。
+var (
+	ErrPerUserCap = errors.New("同账号的实时连接数已达上限")
+	ErrTotalCap   = errors.New("全站实时连接数已达上限")
+)
 
 var std atomic.Pointer[Hub]
 
+// NewHub 建订阅表：perUser / total 为每账号 / 全站的连接上限（<= 0 视为不限，仅供测试）。
+func NewHub(perUser, total int) *Hub {
+	return &Hub{
+		byUID:      map[int64]map[*subscriber]struct{}{},
+		all:        map[*subscriber]struct{}{},
+		maxPerUser: perUser,
+		maxTotal:   total,
+	}
+}
+
 // Init 建全局 Hub（web 进程启动时调用一次；重复调用以最后一次为准）。
 func Init() *Hub {
-	h := &Hub{byUID: map[int64]map[*subscriber]struct{}{}, all: map[*subscriber]struct{}{}}
+	h := NewHub(MaxPerUser, MaxTotal)
 	std.Store(h)
 	return h
 }
 
-// Subscribe 注册订阅者，返回句柄（SSE 连接建立时调用）。
-func (h *Hub) Subscribe(info SubInfo) *subscriber {
-	s := &subscriber{info: info, ch: make(chan Event, 64)}
+// Subscribe 注册订阅者，返回句柄（SSE 连接建立时调用）；本人或全站连接数到顶即拒，
+// 不占名额。判断与登记在同一把锁内，并发建连不会超限。
+func (h *Hub) Subscribe(info SubInfo) (*subscriber, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.maxPerUser > 0 && len(h.byUID[info.UID]) >= h.maxPerUser {
+		return nil, ErrPerUserCap
+	}
+	if h.maxTotal > 0 && len(h.all) >= h.maxTotal {
+		return nil, ErrTotalCap
+	}
+	s := &subscriber{info: info, ch: make(chan Event, 64)}
 	h.all[s] = struct{}{}
 	if h.byUID[info.UID] == nil {
 		h.byUID[info.UID] = map[*subscriber]struct{}{}
 	}
 	h.byUID[info.UID][s] = struct{}{}
-	return s
+	return s, nil
 }
 
 // Unsubscribe 注销（SSE 连接关闭时调用；幂等）。

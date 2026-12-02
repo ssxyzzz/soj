@@ -106,7 +106,7 @@ var PermCatalog = []PermInfo{
 	{PermNotifyBroadcast, "全站公告广播", "向全员发站内通知公告（受每日频次约束）；默认仅 root", "discussion"},
 	{PermUserNicknameEdit, "修改昵称", "允许用户在本人的个人设置中修改昵称；关闭后只能由管理员在用户管理中修改", "user"},
 	{PermUserUsernameEdit, "修改用户名", "在用户管理中修改任意用户的登录用户名（改名后原用户名即释放，登录与展示即时切换）；默认仅 root 开启，admin 无此位", "user"},
-	{PermAdminUserManage, "用户管理", "管理后台：建号/改角色/重置密码", "admin"},
+	{PermAdminUserManage, "用户管理", "管理后台：建号/改角色/重置密码；非 root 仅限普通用户，赋别的角色或改持该角色账号须对方权限不超过自己（root 角色仅 root 可动）", "admin"},
 	{PermAdminSettings, "系统设置", "管理后台：公告与提交限速等站点设置", "admin"},
 	{PermBackupRun, "备份下载", "一键备份到本地（加密归档下载）", "admin"},
 	{PermBackupKeys, "备份密钥管理", "切换备份密钥模式、查看 Tier 1 私钥（敏感，建议仅 root）", "admin"},
