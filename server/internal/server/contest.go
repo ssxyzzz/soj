@@ -200,18 +200,38 @@ func newRateLimiterWindow(window time.Duration) *rateLimiter {
 func (l *rateLimiter) allow(uid int64, limit int, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	fresh := l.prune(uid, now)
+	if len(fresh) >= limit {
+		return false
+	}
+	l.hits[uid] = append(fresh, now)
+	return true
+}
+
+// lockedFor 窗口内已记满 limit 次时返回 true 与还要等多久才降到 limit 以下（v0.103.1）。
+// 只读判定：只裁掉过期记录、不记新的一次——给「满了就不往下走」的入口前置闸用
+// （邀请码锁定），判定口径与 allow 一致。等待时长按窗口内第 limit 次记录过期算：
+// 满了之后不再记新记录（入口已拒），它一过期计数就降到 limit 以下。
+func (l *rateLimiter) lockedFor(uid int64, limit int, now time.Time) (time.Duration, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fresh := l.prune(uid, now)
+	if len(fresh) < limit {
+		return 0, false
+	}
+	return l.window - now.Sub(fresh[limit-1]), true
+}
+
+// prune 裁掉窗口外的记录并写回，返回仍有效的记录（时间升序；调用方持锁）。
+func (l *rateLimiter) prune(uid int64, now time.Time) []time.Time {
 	fresh := l.hits[uid][:0]
 	for _, t := range l.hits[uid] {
 		if now.Sub(t) < l.window {
 			fresh = append(fresh, t)
 		}
 	}
-	if len(fresh) >= limit {
-		l.hits[uid] = fresh
-		return false
-	}
-	l.hits[uid] = append(fresh, now)
-	return true
+	l.hits[uid] = fresh
+	return fresh
 }
 
 // reset 清掉某 uid 的窗口计数（邀请码加入成功后调用：手滑过的记录不再累计）。

@@ -45,8 +45,10 @@ type Handlers struct {
 	// 拒绝时的审计去重（同账号每分钟最多落一条 invite_locked，防刷库）。两个加入接口共用
 	inviteFail  *rateLimiter
 	inviteAudit *rateLimiter
-	boards   *boardsCache // 题内三榜缓存（v0.23，TTL 30s）
-	idents   *identCache
+	// 判题队列水位的并发占位（v0.103.1）：零值可用，口径见 submission.go 的 queueGate
+	queue  queueGate
+	boards *boardsCache // 题内三榜缓存（v0.23，TTL 30s）
+	idents *identCache
 	// IP 限流（v0.14）：global 全 /api、auth 登录注册等，独立滑动窗口；内存态，单进程
 	ipLimitGlobal *ipLimiter
 	ipLimitAuth   *ipLimiter

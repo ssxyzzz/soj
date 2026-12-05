@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -27,33 +29,77 @@ const (
 	queueFullRetryS = "10"
 )
 
+// queueStripes 水位闸条带锁的条数：按 uid 取模落条带，同一账号的「计数 + 放行」在同一条带上串行，
+// 不同账号绝大多数落在不同条带上互不等待。
+const queueStripes = 64
+
+// queueGate 水位闸的并发占位（v0.103.1；进程内状态，单副本边界内与限流滑窗同属一类）。
+// 「计数 → 落库」不是原子的：同一账号并发发 N 份，N 个请求会一起数到旧值、一起放行。
+//   - 本人份数：同账号的「计数 + 放行」持条带锁串行，放行到落库之间给该账号记占位（held）、
+//     占位计入本人份数——库里的数还没涨上来时，占位已经把后面的请求挡住；
+//   - 全站份数：inflight 记「已放行、尚未落库」的份数，与库里的数相加后判上限（不串行化全体
+//     提交，极端交错下仍可能少量超出——它是粗粒度保险丝，本人闸才是硬额度）。
+type queueGate struct {
+	stripes  [queueStripes]queueStripe
+	inflight atomic.Int64
+}
+
+type queueStripe struct {
+	mu   sync.Mutex
+	held map[int64]int // 已放行、尚未落库的份数（按 uid；归零即删）
+}
+
 // queueAdmit 提交入队前的水位闸：本人排队中的新提交满 perUserQueueCap 份、或全站满 globalQueueCap
 // 份即拒（429，与提交限速同一出口）；练习与比赛 / 考试提交同一道闸，持「提交不限速」者同样受限
 // （这道闸护的是判题机，不是防刷）。先查本人再查全站：本人到顶是最常见的情形，且两个计数都是有界的。
-// 计数与落库之间不是原子的，并发涌入时可能略超上限——这是水位，不是硬额度。
-func (h *Handlers) queueAdmit(c *gin.Context, uid int64) bool {
+// 放行时返回释放函数：调用方在落库之后（无论成败）调用，归还占位——见 queueGate。
+func (h *Handlers) queueAdmit(c *gin.Context, uid int64) (release func(), ok bool) {
 	ctx := c.Request.Context()
+	st := &h.queue.stripes[uid%queueStripes]
+	st.mu.Lock()
 	mine, err := h.repo.PendingHighDepthOfUser(ctx, uid, perUserQueueCap)
 	if err != nil {
+		st.mu.Unlock()
 		fail(c, http.StatusInternalServerError, "读取评测队列失败")
-		return false
+		return nil, false
 	}
-	if mine >= perUserQueueCap {
+	if mine+int64(st.held[uid]) >= perUserQueueCap {
+		st.mu.Unlock()
 		c.Header("Retry-After", queueFullRetryS)
 		fail(c, http.StatusTooManyRequests, "你排队中的提交已有 "+strconv.Itoa(perUserQueueCap)+" 份，请等评测完成后再试")
-		return false
+		return nil, false
+	}
+	if st.held == nil {
+		st.held = map[int64]int{}
+	}
+	st.held[uid]++
+	st.mu.Unlock()
+	unhold := func() {
+		st.mu.Lock()
+		if st.held[uid] <= 1 {
+			delete(st.held, uid)
+		} else {
+			st.held[uid]--
+		}
+		st.mu.Unlock()
 	}
 	total, err := h.repo.PendingHighDepth(ctx, globalQueueCap)
 	if err != nil {
+		unhold()
 		fail(c, http.StatusInternalServerError, "读取评测队列失败")
-		return false
+		return nil, false
 	}
-	if total >= globalQueueCap {
+	if total+h.queue.inflight.Load() >= globalQueueCap {
+		unhold()
 		c.Header("Retry-After", queueFullRetryS)
 		fail(c, http.StatusTooManyRequests, "评测队列已满，请稍后再试")
-		return false
+		return nil, false
 	}
-	return true
+	h.queue.inflight.Add(1)
+	return func() {
+		h.queue.inflight.Add(-1)
+		unhold()
+	}, true
 }
 
 // provider 惰性构造本地存储实现（DataDir 不变，可复用）。
@@ -184,9 +230,11 @@ func (h *Handlers) CreateSubmission(c *gin.Context) {
 	}
 
 	// 队列水位（v0.103）：排在全部参数校验之后——被参数拒掉的请求不占计数
-	if !h.queueAdmit(c, uid) {
+	release, okAdmit := h.queueAdmit(c, uid)
+	if !okAdmit {
 		return
 	}
+	defer release() // 落库之后才归还占位（defer 兜住中途 return）
 
 	id, err := h.repo.CreateSubmission(ctx, uid, uname, p, req.Language, req.Code, nil, nil, req.ChallengeID)
 	if err != nil {

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -281,26 +283,38 @@ func (h *Handlers) GetClass(c *gin.Context) {
 	ok(c, resp)
 }
 
-// 邀请码失败节流（v0.103 安全加固批）：码是 4 位 36 进制（约 168 万种），按码加入的两个接口此前
-// 只受每 IP 每分钟 600 次的全局限流，单 IP 不到两天可扫完全空间、且慢扫不触发任何审计。按账号滑动
-// 窗口：5 分钟内失败满 20 次，之后的尝试一律拒（单账号上限 240 次/小时，扫完全空间约 292 天）；
-// 触发时落一条 invite_locked 审计（同账号每分钟最多一条，防刷库）。
+// 邀请码失败节流（v0.103 安全加固批，v0.103.1 改成入口前置）：码是 4 位 36 进制（约 168 万种），
+// 只靠每 IP 每分钟 600 次的全局限流，单 IP 不到两天可扫完全空间、且慢扫不触发任何审计。按账号滑动
+// 窗口：5 分钟内失败满 20 次即进入锁定期，此后的尝试在查库之前就拒（不比对、不入班，正确的码
+// 也一样），直到窗口内第 20 次失败过期——单账号每小时最多 240 次比对，扫完全空间约 292 天。
+// v0.103 的计数只在「码错误」的分支里查：锁定期内请求照样查库、正确的码照样入班，猜码的速率
+// 没被限制住。被拒的尝试落 invite_locked 审计（同账号每分钟最多一条，防刷库）。
 const (
 	inviteFailLimit  = 20
 	inviteFailWindow = 5 * time.Minute
 )
 
-// inviteFailCheck 邀请码错误的统一出口：记一次失败；窗口内已满则 429 + 审计。
-func (h *Handlers) inviteFailCheck(c *gin.Context, uid int64, uname string) {
-	if h.inviteFail.allow(uid, inviteFailLimit, time.Now()) {
-		fail(c, http.StatusBadRequest, "邀请码错误")
-		return
+// inviteLockReject 邀请码锁定的入口前置闸：账号处于锁定期就当场 429（Retry-After 取剩余秒数），
+// 返回 true = 已写响应，调用方不得再往下查库。
+func (h *Handlers) inviteLockReject(c *gin.Context, uid int64, uname string) bool {
+	wait, locked := h.inviteFail.lockedFor(uid, inviteFailLimit, time.Now())
+	if !locked {
+		return false
 	}
 	if h.inviteAudit.allow(uid, 1, time.Now()) {
 		h.securityLog(c, repo.SecInviteLocked, uid, uname, fmt.Sprintf("邀请码连错 %d 次，5 分钟内的尝试被拒", inviteFailLimit))
 	}
-	c.Header("Retry-After", "300")
-	fail(c, http.StatusTooManyRequests, "邀请码错误次数过多，请 5 分钟后再试")
+	secs := int(math.Ceil(wait.Seconds()))
+	c.Header("Retry-After", strconv.Itoa(secs))
+	fail(c, http.StatusTooManyRequests, fmt.Sprintf("邀请码错误次数过多，请 %d 秒后再试", secs))
+	return true
+}
+
+// inviteFailCheck 邀请码错误的统一出口：记一次失败后回 400（走到这里说明比对时还没锁，
+// 满了之后的尝试由入口的 inviteLockReject 拦）。
+func (h *Handlers) inviteFailCheck(c *gin.Context, uid int64) {
+	h.inviteFail.allow(uid, inviteFailLimit, time.Now())
+	fail(c, http.StatusBadRequest, "邀请码错误")
 }
 
 func (h *Handlers) JoinClass(c *gin.Context) {
@@ -320,9 +334,12 @@ func (h *Handlers) JoinClass(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "请输入邀请码")
 		return
 	}
+	if h.inviteLockReject(c, uid, uname) {
+		return
+	}
 	err := h.repo.JoinClass(c.Request.Context(), id, uid, uname, strings.ToLower(strings.TrimSpace(req.Code)))
 	if errors.Is(err, repo.ErrInviteCode) {
-		h.inviteFailCheck(c, uid, uname)
+		h.inviteFailCheck(c, uid)
 		return
 	}
 	if respondRepoErr(c, err, "班级不存在", "加入班级失败") {
@@ -578,9 +595,12 @@ func (h *Handlers) JoinByCode(c *gin.Context) {
 		return
 	}
 	code := strings.ToLower(strings.TrimSpace(req.Code))
+	if h.inviteLockReject(c, uid, uname) {
+		return
+	}
 	cl, err := h.repo.GetClassByInviteCode(c.Request.Context(), code)
 	if repo.IsNotFound(err) {
-		h.inviteFailCheck(c, uid, uname)
+		h.inviteFailCheck(c, uid)
 		return
 	}
 	if err != nil {

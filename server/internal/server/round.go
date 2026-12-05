@@ -831,9 +831,12 @@ func (h *Handlers) roundSubmit(c *gin.Context, s roundScope) {
 		return
 	}
 	// 队列水位（v0.103）：比赛 / 考试提交与练习同一道闸，排在全部参数校验之后
-	if !h.queueAdmit(c, uid) {
+	release, okAdmit := h.queueAdmit(c, uid)
+	if !okAdmit {
 		return
 	}
+	defer release() // 落库之后才归还占位（defer 兜住中途 return）
+
 	sid, err := h.repo.CreateSubmission(ctx, uid, uname, p, req.Language, req.Code, ctArg, eArg, 0)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "创建提交失败")
