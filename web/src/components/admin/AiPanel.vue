@@ -7,6 +7,10 @@ import { ElMessage } from 'element-plus'
 
 import { adminApi } from '@/api'
 
+// Base URL 输入框的占位提示。放在脚本常量里而不直接写在模板属性上（v0.104.1）：vue-tsc 3 对
+// 「作用域插槽里的元素属性值含 //」会误报插槽参数未定义（TS2304），与代码本身无关；挪出来即过
+const baseUrlHint = 'https://…（OpenAI 兼容根地址）'
+
 interface ProviderRow {
   name: string
   base_url: string
@@ -143,7 +147,7 @@ onMounted(() => {
         <template #default="{ row }"><el-input v-model="row.name" maxlength="32" placeholder="如 glm / ds" /></template>
       </el-table-column>
       <el-table-column label="Base URL" min-width="230">
-        <template #default="{ row }"><el-input v-model="row.base_url" placeholder="https://…（OpenAI 兼容根地址）" /></template>
+        <template #default="{ row }"><el-input v-model="row.base_url" :placeholder="baseUrlHint" /></template>
       </el-table-column>
       <el-table-column label="API Key" width="190">
         <template #default="{ row }">
