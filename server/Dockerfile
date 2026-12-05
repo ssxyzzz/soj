@@ -3,7 +3,10 @@
 # 因此直接 docker compose build 前必须已有 web/dist（make up 会自动先构建）。
 
 # 后端构建阶段：前端产物嵌入二进制
-FROM golang:1.26-alpine AS build
+# 基础镜像钉到补丁号（v0.104）：标准库安全修复跟补丁版本走，镜像内 GOTOOLCHAIN=local 不会自动
+# 升级——低于 go.mod 的 toolchain 行会直接构建失败。与 go.mod 的 toolchain、scripts/toolchain.sh
+# 的 GO_VERSION 三处同版，升级三处同改。
+FROM golang:1.26.11-alpine AS build
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
 # 构建版本（v0.28 发版可追溯）：compose 构建时经 build args 注入 git describe，

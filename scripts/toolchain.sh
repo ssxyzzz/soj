@@ -1,7 +1,7 @@
 # 工具链自举（被 web-building.sh / server-building.sh / check.sh source，须在 run_live/step 等定义之后 source）：
 # 缺 Go / Node 就自动下载安装到 ~/.local/opt（用户目录免 sudo），并配好模块代理与 PATH。
 # 系统已有的工具链优先（command -v 命中即跳过安装）。
-GO_VERSION=1.27.2     # 满足 go.mod 的 go 1.26；升级只改这里
+GO_VERSION=1.26.11    # 与 server/go.mod 的 toolchain 行、server/Dockerfile 的基础镜像三处同版（标准库安全修复跟补丁号走），升级三处同改；已装的旧版不自动替换，低于 go.mod 下限时由 go 自动取用新版
 NODE_VERSION=22.21.1  # 安装目录约定 ~/.local/opt/node-vX；系统已有 npm 则不装
 OPT="$HOME/.local/opt"
 
@@ -87,7 +87,11 @@ ensure_toolchain() {
   ensure_go
   command -v npm >/dev/null 2>&1 || { err "npm 自动安装失败，请手动安装 Node ≥18 后重试"; exit 1; }
   command -v go  >/dev/null 2>&1 || { err "go 自动安装失败，请手动安装 Go ≥1.26 后重试"; exit 1; }
-  ok "工具链就绪：$(go env GOVERSION 2>/dev/null) + Node $(node -v 2>/dev/null)"
+  # Go 版本报 server/ 模块里实际生效的那一版：go.mod 的 toolchain 行高于已装版本时，go 在模块目录内
+  # 会自动取用新版，在仓库根目录问 go env GOVERSION 只看得到底座版本（v0.104 钉补丁号后两者可能不同）
+  local gover
+  gover="$(cd "${ROOT:-.}/server" 2>/dev/null && go env GOVERSION 2>/dev/null || go env GOVERSION 2>/dev/null)"
+  ok "工具链就绪：$gover + Node $(node -v 2>/dev/null)"
 }
 
 # 前端依赖自愈（check.sh / web-building.sh 共用）：package.json + package-lock.json 的
