@@ -48,7 +48,8 @@ type Importer struct {
 	FileIOName     string  // 文件 IO 基名（way → way.in/way.out）
 	Compare        string  // exact / tolerant
 	FloatTolerance float64
-	Hidden         bool // 显式隐藏态（建题表单无此输入，恒 false；批量走 DefaultHidden）
+	Hidden         bool // 显式隐藏态（建题表单「隐藏」勾选即落库即隐藏；批量导入走 DefaultHidden）
+	Duplicate      bool // 显式重复标记（建题表单「标重复」勾选；题包 yaml 不声明此项，只有建题路径会置真）
 	// ObjectiveQuestions 网页建客观题直传（含答案的完整定义，非空时优先于包内 questions）。
 	ObjectiveQuestions []ObjectiveQuestion
 	// Checker 表单上传校验器的 data/ 内固定名（非空 = 声明启用；文件不存在则忽略）。
@@ -617,6 +618,7 @@ func (im *Importer) ImportDir(ctx context.Context, dir string) (*Problem, error)
 		MemoryLimitKB: kbLimit,
 		Visibility:    VisibilityPublic,
 		Hidden:        im.effHidden(&meta),
+		Duplicate:     im.Duplicate,
 		CreatedBy:     im.CreatorUID,
 		Tags:          tagIDs,
 		Subtasks:      subtasks,
@@ -848,6 +850,7 @@ func (im *Importer) importObjective(ctx context.Context, dir string, pid int64, 
 		TimeLimitMS: 1000, MemoryLimitKB: 262144,
 		Visibility: VisibilityPublic,
 		Hidden:     im.effHidden(meta),
+		Duplicate:  im.Duplicate,
 		CreatedBy:  im.CreatorUID,
 		Tags:       tagIDs,
 		Cases:      []CaseMeta{},

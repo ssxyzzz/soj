@@ -105,8 +105,6 @@ function goAssignProblem(pid: number) {
   router.push(`/assignments/${route.params.aid}/problems/${pid}`)
 }
 
-const canSetHidden = computed(() => !!problem.value?.can_set_hidden)
-const canSetDuplicate = computed(() => !!problem.value?.can_set_duplicate)
 const submitDisabled = computed(
   () =>
     !userStore.token ||
@@ -398,24 +396,6 @@ function stopPolling() {
   judgePoll.stop()
 }
 
-// 隐藏开关（仅题面编辑者可见；状态 tag 已删，按钮文案即状态）
-async function toggleHidden() {
-  if (!problem.value) return
-  const target = !problem.value.hidden
-  await problemApi.setHidden(problem.value.id, target)
-  problem.value.hidden = target
-  ElMessage.success(target ? '题目已隐藏，无权限的用户看不到本题' : '已取消隐藏')
-}
-
-// 重复标记开关（v0.47，仅题面编辑者可见；设置后按钮置灰，学生端立即不可见）
-async function toggleDuplicate() {
-  if (!problem.value) return
-  const target = !problem.value.duplicate
-  await problemApi.setDuplicate(problem.value.id, target)
-  problem.value.duplicate = target
-  ElMessage.success(target ? '已标记重复题，无权限的用户看不到本题' : '已取消重复标记')
-}
-
 onMounted(async () => {
   await load()
 })
@@ -441,26 +421,7 @@ onUnmounted(stopPolling)
           ／ <span class="mono">P{{ problem.id }}</span>
         </div>
 
-        <ProblemStatement :problem="problem">
-          <template #extra>
-            <el-button
-              v-if="canSetHidden"
-              size="small"
-              :type="problem.hidden ? 'danger' : 'default'"
-              @click="toggleHidden"
-            >
-              {{ problem.hidden ? '已隐藏' : '隐藏' }}
-            </el-button>
-            <el-button
-              v-if="canSetDuplicate"
-              size="small"
-              :type="problem.duplicate ? 'info' : 'default'"
-              @click="toggleDuplicate"
-            >
-              {{ problem.duplicate ? '已标重复' : '标重复' }}
-            </el-button>
-          </template>
-        </ProblemStatement>
+        <ProblemStatement :problem="problem" />
 
         <!-- 客观题（v0.9.3）：作答区在主列题面下方（页面上直接勾选/填写，不弹窗） -->
         <ObjectiveAnswer

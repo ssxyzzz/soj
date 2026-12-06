@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 建题/编辑题目共用表单：字段、布局与校验单一来源。
 // 布局为单 el-form 跨主/右两列（统一校验与 payload），卡片只是字段分组容器：
-// 主列三卡 = 题目身份 / 分类（知识点·标签·难度页签三合一，直接点选）/ 题面；
+// 主列三卡 = 题目身份（标题 · 题目类型 · 状态[隐藏 / 标重复]）/ 分类（知识点·标签·难度
+// 页签三合一，直接点选）/ 题面；
 // 右列三卡 = 发布（含完成度清单）/ 测试数据 / 评测参数；<992px 折单列。
 // 视觉基准 private_doc/preview/soj-problem-form-redesign.html。
 // 提交动作 emit 给调用方——新增 = POST /problems 一次交齐；
@@ -46,6 +47,8 @@ export interface ProblemFormPayload {
   driver: File | null // 函数题驱动器（v0.9.1）
   template: File | null // 函数题学生端模板（可选）
   interactor: File | null // 交互题交互器（v0.9.2）
+  hidden: boolean // 隐藏：无权限的用户看不到本题（建题即隐藏 / 编辑页随保存切换）
+  duplicate: boolean // 标重复：重复题，学生端不可见（与隐藏同构，可同时为真）
 }
 
 const props = withDefaults(
@@ -115,6 +118,8 @@ const form = reactive({
   tag_ids: props.initial.tag_ids ?? [],
   challenge_time_sec: props.initial.challenge_time_sec ?? 0,
   video_url: props.initial.video_url ?? '',
+  hidden: props.initial.hidden ?? false,
+  duplicate: props.initial.duplicate ?? false,
 })
 
 // 题面拆出主表单 reactive（v0.65 输入热路径）：整段 markdown 每击键写入 form.statement
@@ -399,6 +404,19 @@ function onSubmitClick() {
                 <el-option value="function" label="函数题（补全实现）" />
                 <el-option value="interactive" label="交互题（双向通信）" />
               </el-select>
+            </el-form-item>
+
+            <el-form-item class="identity-state">
+              <template #label>
+                <TipLabel
+                  label="状态"
+                  tip="都不勾 = 公开。隐藏：无权限的用户看不到本题（备题用）；标重复：重复题，学生端不可见。两者可同时勾选，保存后生效"
+                />
+              </template>
+              <div class="state-checks">
+                <el-checkbox v-model="form.hidden">隐藏</el-checkbox>
+                <el-checkbox v-model="form.duplicate">标重复</el-checkbox>
+              </div>
             </el-form-item>
           </div>
         </el-card>
@@ -1158,14 +1176,17 @@ function onSubmitClick() {
   margin-left: auto;
 }
 
-/* ---- 题目身份：标题 + 类型下拉同一行（标题吃剩余宽度，类型定宽）---- */
+/* ---- 题目身份：标题 + 类型下拉 + 状态同一行（标题吃剩余宽度，类型与状态定宽）。
+   行宽放不下三格时「状态」整格折到下一行——标题框保持不小于 240px（占位提示与字数
+   计数放得下），不被后两格挤扁；折行的行距仍走 el-form-item 自带的下外边距 ---- */
 .identity-row {
   display: flex;
-  gap: var(--soj-sp-16);
+  flex-wrap: wrap;
+  gap: 0 var(--soj-sp-16);
 }
 
 .identity-title {
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -1175,6 +1196,39 @@ function onSubmitClick() {
 
 .identity-type-select {
   width: 200px;
+}
+
+.identity-state {
+  flex: 0 0 auto;
+}
+
+/* 状态格外壳与左邻输入框 / 下拉同款：控件主档高、12 圆角、hairline 描边、卡底，两个复选框
+   装在里面——尺寸全走全站点位，三主题自动跟随。EP 复选框裸放是 32 高、14 字、14 方格，
+   比左邻矮一档、分量偏轻（v0.104.3 验收反馈）；方格提到 16 配正文档字，左内距 12 与
+   下拉文字起点对齐 */
+.state-checks {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-20);
+  height: var(--el-component-size);
+  padding: 0 var(--soj-sp-12);
+  box-sizing: border-box;
+  background: var(--el-fill-color-blank);
+  border-radius: var(--el-border-radius-base);
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+}
+
+.state-checks :deep(.el-checkbox) {
+  --el-checkbox-input-width: 16px;
+  --el-checkbox-input-height: 16px;
+  height: auto;
+  margin-right: 0;
+}
+
+.state-checks :deep(.el-checkbox__label) {
+  padding-left: var(--soj-sp-8);
+  font-size: var(--soj-fs-body);
+  line-height: 1;
 }
 
 /* 类型下拉字号对齐主档 15px（EP 2.8 重写版 select 写死 14px；min-height 40 已随
@@ -1187,6 +1241,10 @@ function onSubmitClick() {
   .identity-row {
     flex-direction: column;
     gap: 0;
+  }
+
+  .identity-title {
+    flex-basis: auto; /* 纵向排列时基准值落在高度上，复位回按内容 */
   }
 }
 

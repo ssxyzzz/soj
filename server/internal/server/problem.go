@@ -323,8 +323,6 @@ func (h *Handlers) GetProblem(c *gin.Context) {
 		"has_subtasks":       len(p.Subtasks) > 0,
 		"hidden":             p.Hidden,
 		"duplicate":          p.Duplicate,
-		"can_set_hidden":     h.problemEditable(c, p),
-		"can_set_duplicate":  h.problemEditable(c, p),
 		"can_edit_statement": h.problemEditable(c, p),
 		"can_view_others":    canViewOthers,    // 满分解锁后可在本页查看他人代码
 		"can_view_solutions": canViewSolutions, // 满分 ∨ 老师群体 ∨ 玉解锁：题解弹窗入口提示用
@@ -484,6 +482,7 @@ func (h *Handlers) SetProblemStatement(c *gin.Context) {
 }
 
 // SetProblemHidden 设置主题库隐藏标记（root 任意题；admin 仅自己导入的题）。
+// 入口在编辑题目页（随「确认修改」保存，改动才发请求）。
 func (h *Handlers) SetProblemHidden(c *gin.Context) {
 	id, okID := parseID(c, "id")
 	if !okID {
@@ -515,6 +514,7 @@ func (h *Handlers) SetProblemHidden(c *gin.Context) {
 }
 
 // SetProblemDuplicate 设置主题库重复标记（v0.47；root 任意题；admin 仅自己导入的题，同隐藏口径）。
+// 入口两处：编辑题目页（随「确认修改」保存）与后台重复扫描面板的行内一键标记。
 func (h *Handlers) SetProblemDuplicate(c *gin.Context) {
 	id, okID := parseID(c, "id")
 	if !okID {

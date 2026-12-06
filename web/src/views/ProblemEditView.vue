@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 编辑题目独立页（2026-10-18 去弹窗化，替代 EditProblemDialog）：与创建页共用 ProblemForm。
 // zip 留空仅更新题面/信息，选新 zip 二次确认后整包替换；自定义校验器为即时上传/移除（不随保存提交）。
+// 隐藏 / 标重复复选框随「确认修改」保存：与进页时的状态不同才发请求（两个既有 PATCH 接口）。
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -9,6 +10,7 @@ import type { UploadUserFile } from 'element-plus'
 import { problemApi } from '@/api'
 import ProblemForm from '@/components/ProblemForm.vue'
 import type { ProblemFormPayload } from '@/components/ProblemForm.vue'
+import { flagNotes } from '@/utils/problemFlags'
 import type { ObjectiveKind, ProblemDetail } from '@/types'
 
 const route = useRoute()
@@ -34,6 +36,8 @@ const editInitial = ref<{
   file_io_name?: string
   challenge_time_sec?: number
   video_url?: string
+  hidden?: boolean
+  duplicate?: boolean
   tag_ids?: number[]
   meta_tag_ids?: number[]
   questions?: {
@@ -73,6 +77,8 @@ onMounted(async () => {
       file_io_name: (p.file_io_input || 'problem.in').replace(/\.in$/, ''),
       challenge_time_sec: p.challenge_time_sec ?? 0,
       video_url: p.video_url ?? '',
+      hidden: !!p.hidden,
+      duplicate: !!p.duplicate,
       tag_ids: p.tags ? [...p.tags] : [],
       // 客观题整卷完整定义回填（编辑者门槛下 GetProblem 附带 questions_full）
       questions: (p.questions_full ?? []).map((q) => ({
@@ -176,9 +182,22 @@ async function load() {
   problem.value = p
 }
 
-// ---- 保存：题面 → 元数据 → （可选）整包替换测试数据，成功回详情 ----
+// ---- 保存：题面 → 元数据 → 隐藏 / 标重复 →（可选）整包替换测试数据，成功回详情 ----
 // v0.97.14 起 zip 在选包时已暂存上传（ProblemForm 内进度条），此处只带凭据引用，
 // 保存全程秒级——不再有分钟级上传等待与整页遮罩
+
+// 隐藏 / 标重复：与进页时的状态不同才发请求；返回变化说明，接在保存提示后
+async function saveFlags(p: ProblemFormPayload): Promise<string[]> {
+  const cur = problem.value
+  if (!cur) return []
+  const before = { hidden: !!cur.hidden, duplicate: !!cur.duplicate }
+  if (p.hidden !== before.hidden) await problemApi.setHidden(pid, p.hidden)
+  if (p.duplicate !== before.duplicate) await problemApi.setDuplicate(pid, p.duplicate)
+  cur.hidden = p.hidden
+  cur.duplicate = p.duplicate
+  return flagNotes(before, p)
+}
+
 async function onSubmit(p: ProblemFormPayload) {
   if (p.stage) {
     const confirmed = await ElMessageBox.confirm(
@@ -202,7 +221,8 @@ async function onSubmit(p: ProblemFormPayload) {
         tag_ids: p.tag_ids,
         questions_json: JSON.stringify(p.questions),
       })
-      ElMessage.success('题目已保存')
+      const notes = await saveFlags(p)
+      ElMessage.success(['题目已保存', ...notes].join('；'))
       router.push(`/problems/${pid}`)
       return
     }
@@ -219,12 +239,13 @@ async function onSubmit(p: ProblemFormPayload) {
       challenge_time_sec: p.challenge_time_sec ?? 0,
       ...(p.compare === 'tolerant' ? { float_tolerance: p.float_tolerance } : {}),
     })
+    const notes = await saveFlags(p)
     if (p.stage) {
       const fd = new FormData()
       fd.append('stage', p.stage)
       await problemApi.replaceTestdata(pid, fd)
     }
-    ElMessage.success('题目已保存')
+    ElMessage.success(['题目已保存', ...notes].join('；'))
     router.push(`/problems/${pid}`)
   } finally {
     savingEdit.value = false

@@ -3,6 +3,7 @@ package server
 // 网页建题与元数据编辑（v0.15 统一题包格式，import-design.md）：
 //   - POST /api/problems：multipart 建题——表单元数据 + 题面 + 可选数据 zip（只认 data/），
 //     构造临时 SOJ 题目录（problem.md ← 表单题面）走 ImportDir 单管道，全题型共用；
+//     表单可带 hidden / duplicate（=1 即隐藏 / 标重复，随落库一次带上）；
 //   - PATCH /api/problems/:id/meta：编辑标题/时限/内存/比对/来源等（problemEditable 校验）；
 //   - POST /api/problems/:id/testdata：数据/配置整包替换（zip 只认 data/）；
 //   - GET  /api/problems/:id/testdata/download：权威导出新格式题包；
@@ -160,6 +161,10 @@ func (h *Handlers) CreateProblem(c *gin.Context) {
 		TagIDs: tagIDs, MetaTagIDs: metaTagIDs, Difficulty: difficulty,
 		Compare: compare, FloatTolerance: tol,
 		ObjectiveQuestions: objQuestions,
+		// 隐藏 / 标重复随建题表单落库即带上（同导入页开关的 1 写法）：隐藏题不存在
+		// 先公开再隐藏的窗口
+		Hidden:    formValue(form, "hidden") == "1",
+		Duplicate: formValue(form, "duplicate") == "1",
 		// 网页建题不急切转存（外链图下载慢 CDN 最坏 60s 不挡建题请求）——
 		// 落库后异步转存（v0.31 编辑页口径同一入口）
 		TransferImages: false,

@@ -190,10 +190,8 @@ export interface ProblemDetail {
   has_checker?: boolean
   has_cases?: boolean // 无测试数据空壳题（v0.6.1 验收反馈）：详情提示 + 禁提交
   has_subtasks?: boolean
-  hidden?: boolean
+  hidden?: boolean // 隐藏 / 标重复的当前态：编辑页回填，随「确认修改」保存
   duplicate?: boolean // 重复题标记（v0.47）：学生端不可见
-  can_set_hidden?: boolean
-  can_set_duplicate?: boolean
   can_edit_statement?: boolean
   can_view_others?: boolean
   can_view_solutions?: boolean

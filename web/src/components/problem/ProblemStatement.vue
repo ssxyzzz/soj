@@ -3,7 +3,7 @@ import { computed } from 'vue'
 // 题面（v3-full 重制）：不再套白卡、直接立于画布——面包屑上方由父视图渲染；
 // 结构 = kicker PROBLEM + 右上 96px 描边空心题号 + 32/800 标题（pid 胶囊 + 标题 +
 // 题型 + 难度）+ prob-meta 分格条（时限/内存/通过数/标签）+ 提示区 + 题面正文。
-// 详情页主列、在线编程左栏共用；标题行右侧扩展位走 #extra 插槽（详情页放隐藏开关）。
+// 详情页主列、在线编程左栏共用。
 import { Maximize2, Minimize2 } from 'lucide-vue-next'
 import MdView from '@/components/MdView.vue'
 import TierBadge from '@/components/TierBadge.vue'
@@ -72,7 +72,6 @@ const bigNo = computed(() => String(props.problem.id))
         <span class="pid mono">P{{ problem.id }}</span>
         <span class="t">{{ problem.title }}</span>
         <el-tag v-if="kindLabel" size="small" class="kind-tag ptype-tag">{{ kindLabel }}</el-tag>
-        <span class="extra"><slot name="extra" /></span>
       </h1>
     </div>
 
@@ -224,13 +223,6 @@ const bigNo = computed(() => String(props.problem.id))
 
 .kind-tag {
   flex: 0 0 auto;
-}
-
-/* 右侧扩展位（隐藏开关等）：跟随标题行内排（2026-10-25 从行尾回调到题旁） */
-.extra {
-  margin-left: 10px;
-  display: inline-flex;
-  align-items: center;
 }
 
 /* 窄屏收起空心题号（v3 640px 断点同款） */
