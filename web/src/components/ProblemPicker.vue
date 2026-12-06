@@ -5,10 +5,12 @@
 // 右列 = 已选清单（拖动 ⠿ 排序 / 删除，沿用调整题目弹窗交互）。
 // v-model 为带标题的已选数组（保序）；已选中的隐藏题（组织者 edit_problems）原样保留展示。
 // 搜索行右侧内嵌「按题号导入」（v0.73）：粘贴题号批量并入已选，去重保序。
+// 已选列头「复制已选」（v0.104.2）：已选题号按当前顺序写进剪贴板，粘进「按题号导入」即还原。
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { problemApi } from '@/api'
+import CopyButton from '@/components/CopyButton.vue'
 import TagFilter from '@/components/problem/TagFilter.vue'
 import type { PickedProblem, ProblemListItem } from '@/types'
 
@@ -49,6 +51,10 @@ const pickedSet = computed(() => new Set(props.modelValue.map((p) => p.id)))
 function isPicked(id: number): boolean {
   return pickedSet.value.has(id)
 }
+
+// 复制已选：只写题号不写标题——标题里的数字（如 [NOIP2003]）会被「按题号导入」的
+// 数字提取当成题号；逗号分隔一行，与其占位示例「1001, 1002, 1005」同一写法
+const pickedIdsText = computed(() => props.modelValue.map((p) => p.id).join(', '))
 
 function toggle(p: ProblemListItem) {
   const next = [...props.modelValue]
@@ -134,7 +140,15 @@ onMounted(search)
         </div>
       </div>
       <div class="picker-col">
-        <div class="col-head">已选 {{ modelValue.length }} 题（拖动 ⠿ 排序）</div>
+        <div class="col-head picked-head">
+          <span>已选 {{ modelValue.length }} 题<span class="picked-hint">（拖动 ⠿ 排序）</span></span>
+          <CopyButton
+            :text="pickedIdsText"
+            label="复制已选"
+            :success-msg="`已复制 ${modelValue.length} 个题号`"
+            :disabled="!modelValue.length"
+          />
+        </div>
         <div class="picked-list">
           <div
             v-for="(p, i) in modelValue"
@@ -211,10 +225,39 @@ onMounted(search)
   min-width: 0;
 }
 
+/* 列头统一 flex + 与 small 档按钮等高：已选列头带「复制已选」后两列列头仍同高，两个列表上缘对齐 */
 .col-head {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--el-text-color-secondary);
   font-size: var(--soj-fs-small);
   margin-bottom: var(--soj-sp-6);
+}
+
+.picked-head {
+  justify-content: space-between;
+  gap: var(--soj-sp-8);
+}
+
+/* 列头恒一行：文字让位出省略号、不换行撑高（撑高会让两列列表上缘错位） */
+.picked-head > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picked-head > .el-button {
+  flex: none;
+}
+
+/* 窄屏两列各只有一百多像素，排序提示让位给计数与「复制已选」 */
+@media (max-width: 640px) {
+  .picked-hint {
+    display: none;
+  }
 }
 
 .cand-list,

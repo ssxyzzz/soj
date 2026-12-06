@@ -877,7 +877,7 @@ onMounted(load)
         </el-form-item>
         <el-form-item>
           <template #label>
-            <TipLabel label="作业题目" tip="可先创建后在作业页调整；支持从题单复制，或按题号导入（粘贴一串题号一键加入）" />
+            <TipLabel label="作业题目" tip="可先创建后在作业页调整；支持从题单复制，或按题号导入（粘贴一串题号一键加入）；已选题号可一键复制，粘到别处的「按题号导入」即可复用" />
           </template>
           <ProblemPicker v-model="assignmentForm.picked">
             <template #actions>
