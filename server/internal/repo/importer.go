@@ -309,48 +309,25 @@ func (im *Importer) SeedClear(ctx context.Context, seedDir string) (*SeedClearSt
 		return stats, nil
 	}
 
-	// 题目讨论级联：主题 → 回复 → 点赞/举报（点赞/举报挂 topic/reply 两类目标）。
-	// nil 切片会序列化成 $in: null 报错，故按目标有无分别构造过滤器。
-	var tids []int64
-	{
-		cur, err := im.Repo.discussions.Find(ctx,
-			bson.M{"scope": DiscussScopeProblem, "scopeId": bson.M{"$in": pids}},
-			options.Find().SetProjection(bson.M{"_id": 1}))
-		if err != nil {
-			return nil, err
-		}
-		defer cur.Close(ctx)
-		var docs []struct {
-			ID int64 `bson:"_id"`
-		}
-		if err := cur.All(ctx, &docs); err != nil {
-			return nil, err
-		}
-		for _, d := range docs {
-			tids = append(tids, d.ID)
-		}
+	// 级联清除：先收子文档 ID（讨论主题 → 回复；题解），再按类型清目标本体与挂在目标 ID
+	// 上的点赞 / 举报明细。nil 切片会序列化成 $in: null 报错，故按目标有无分别构造过滤器。
+	pidsIn := bson.M{"$in": pids}
+	tids, err := collectIDs(ctx, im.Repo.discussions, bson.M{"scope": DiscussScopeProblem, "scopeId": pidsIn})
+	if err != nil {
+		return nil, err
 	}
 	var replyIDs []int64
 	if len(tids) > 0 {
-		cur, err := im.Repo.discussReplies.Find(ctx,
-			bson.M{"tid": bson.M{"$in": tids}},
-			options.Find().SetProjection(bson.M{"_id": 1}))
-		if err != nil {
+		if replyIDs, err = collectIDs(ctx, im.Repo.discussReplies, bson.M{"tid": bson.M{"$in": tids}}); err != nil {
 			return nil, err
-		}
-		defer cur.Close(ctx)
-		var docs []struct {
-			ID int64 `bson:"_id"`
-		}
-		if err := cur.All(ctx, &docs); err != nil {
-			return nil, err
-		}
-		for _, d := range docs {
-			replyIDs = append(replyIDs, d.ID)
 		}
 	}
+	// 题解点赞明细挂在题解 ID 上（与讨论点赞同一张表，t = solution）：题解本体一删即成孤儿
+	sids, err := collectIDs(ctx, im.Repo.solutions, bson.M{"pid": pidsIn})
+	if err != nil {
+		return nil, err
+	}
 
-	pidsIn := bson.M{"$in": pids}
 	type del struct {
 		col    *mongo.Collection
 		filter bson.M
@@ -376,6 +353,9 @@ func (im *Importer) SeedClear(ctx context.Context, seedDir string) (*SeedClearSt
 			del{im.Repo.discussReports, bson.M{"tType": "reply", "tId": replyIn}},
 			del{im.Repo.discussLikes, bson.M{"t": "reply", "id": replyIn}},
 		)
+	}
+	if len(sids) > 0 {
+		dels = append(dels, del{im.Repo.discussLikes, bson.M{"t": LikeTargetSolution, "id": bson.M{"$in": sids}}})
 	}
 	for _, d := range dels {
 		n, err := d.col.DeleteMany(ctx, d.filter)
@@ -406,6 +386,27 @@ func (im *Importer) SeedClear(ctx context.Context, seedDir string) (*SeedClearSt
 		return nil, err
 	}
 	return stats, nil
+}
+
+// collectIDs 取一批文档的 _id（种子清除的级联用：子文档要先收 ID 才能按类型清挂在它
+// 身上的明细）。无命中返回空切片（非 nil），调用方按长度决定是否追加删除项。
+func collectIDs(ctx context.Context, col *mongo.Collection, filter any) ([]int64, error) {
+	cur, err := col.Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var docs []struct {
+		ID int64 `bson:"_id"`
+	}
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(docs))
+	for _, d := range docs {
+		ids = append(ids, d.ID)
+	}
+	return ids, nil
 }
 
 // seedSkipReason 判断种子目录是否跳过（补缺不覆盖）：有数字前缀按题号查库，

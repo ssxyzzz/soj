@@ -87,6 +87,14 @@ const router = createRouter({
           meta: { title: '编辑题目', requiresAuth: true },
         },
         {
+          path: 'problems/:id/solution',
+          name: 'problem-solution',
+          // 文字题解独立页（v0.104.4 去弹窗化）：题目页与赛事做题页「答案解析」卡跳入；
+          // 题解接口需登录，未登录由守卫带 redirect 弹登录
+          component: () => import('@/views/ProblemSolutionView.vue'),
+          meta: { title: '题解', requiresAuth: true },
+        },
+        {
           path: 'problems/:id',
           name: 'problem-detail',
           component: () => import('@/views/ProblemDetailView.vue'),

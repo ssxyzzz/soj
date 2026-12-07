@@ -882,11 +882,18 @@ export interface SolutionItem {
   id: number
   uid: number
   nickname: string
+  /** QQ 头像直链：设置页「QQ头像」开关开且填了 QQ 号才带，缺省回退首字头像 */
+  avatar_url?: string
+  /** 作者等级：等级取数失败时省略（只渲染昵称） */
+  level?: number
   /** 题解正文（Markdown，单一事实源）。列表不携带（快赢批⑥ 去双发），编辑经
    * getSolution 详情接口按需取；MdView 回退渲染场景仍可能出现 */
   content?: string
   content_html?: string // 渲染缓存（v0.30）；列表查看端的主渲染源
   pinned: boolean
+  /** 点赞（v0.104.4，只有赞没有踩）：like_count 计数，liked = 当前用户已赞 */
+  like_count: number
+  liked: boolean
   created_at: string
   updated_at: string
 }

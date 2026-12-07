@@ -93,6 +93,12 @@ type fakeRepo struct {
 	shopOrders     map[int64]*repo.ShopOrder
 	resolvedStatus map[int64]string
 	notifications  int
+
+	// 题解点赞（v0.104.4）契约挂钩：题解种子（id → 题解）与点赞明细内存版
+	// （目标类型 → 目标 ID → uid）。明细的 toggle / 批量查两个 fake 分居
+	// solutions_test.go 与本文件，未播种时恒为空、既有用例行为不变。
+	solutions map[int64]*repo.Solution
+	likes     map[string]map[int64]map[int64]bool
 }
 
 func (f *fakeRepo) GetUserByID(_ context.Context, id int64) (*repo.User, error) {
@@ -235,8 +241,14 @@ func (f *fakeRepo) ListDiscussReplyChildren(context.Context, int64, []int64) ([]
 	return nil, nil
 }
 
-func (f *fakeRepo) LikedDiscussTargets(context.Context, int64, string, []int64) (map[int64]bool, error) {
-	return map[int64]bool{}, nil
+func (f *fakeRepo) LikedDiscussTargets(_ context.Context, uid int64, targetType string, ids []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	for _, id := range ids {
+		if f.likes[targetType][id][uid] {
+			out[id] = true
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeRepo) GetUsersByIDs(_ context.Context, ids []int64) (map[int64]*repo.User, error) {

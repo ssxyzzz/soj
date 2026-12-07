@@ -325,7 +325,7 @@ func (h *Handlers) GetProblem(c *gin.Context) {
 		"duplicate":          p.Duplicate,
 		"can_edit_statement": h.problemEditable(c, p),
 		"can_view_others":    canViewOthers,    // 满分解锁后可在本页查看他人代码
-		"can_view_solutions": canViewSolutions, // 满分 ∨ 老师群体 ∨ 玉解锁：题解弹窗入口提示用
+		"can_view_solutions": canViewSolutions, // 满分 ∨ 老师群体 ∨ 玉解锁：题目页文字题解入口与题解页显隐用
 		// 玉解锁（v0.33-②）：解锁价（难度 × 系数）与已解锁态（上方就地计算）
 		"solution_unlock_price": unlockPrice,
 		"solution_unlocked":     solutionUnlocked,

@@ -4,9 +4,13 @@ package server
 //   - 看与写门槛一致：该题拿到满分（score=100）或 老师群体（题面编辑权限位持有者，随时可写可看）；
 //   - 作者本人可编辑/删除自己的；置顶与删除他人题解需 solution.manage（初始 admin），
 //     题目 owner 也可删除；
-//   - 内容 Markdown（MdEditor + 图片上传），上限与题面一致 256KB。
+//   - 内容 Markdown（MdEditor + 图片上传），上限与题面一致 256KB；
+//   - 点赞（v0.104.4）：只有赞、没有踩；看与赞同一道门槛，幂等 toggle；明细与计数复用
+//     讨论点赞模型（discussLikes + 目标文档 likeCount），不另起一套。
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -35,20 +39,60 @@ func (h *Handlers) solutionAllowed(c *gin.Context, uid, pid int64) bool {
 
 // solutionJSON 题解行 JSON。withContent = 携带 md 正文（编辑场景的单条详情用）；
 // 列表不带（快赢批⑥）：查看端走 content_html，md 双发让列表 payload 翻倍。
-func solutionJSON(s *repo.Solution, nickname string, withContent bool) gin.H {
+// u = 作者账号，可为 nil（账号已不存在：昵称留空，前端回退「用户N」）。
+// 点赞（v0.104.4）：like_count 随题解文档带出；liked = 当前用户是否已赞。
+// 等级与 QQ 头像直链按「查得到才带」：等级取数失败不带 level；头像与榜单 / 公开主页同一条
+// 规则——设置页「QQ头像」开关开且填了 QQ 号才带 avatar_url，前端回退首字头像。
+func solutionJSON(s *repo.Solution, u *repo.User, withContent, liked bool, levels map[int64]int) gin.H {
 	j := gin.H{
-		"id":            s.ID,
-		"uid":           s.UID,
-		"nickname":      nickname,
-		"content_html":  s.ContentHtml, // 渲染缓存（v0.30）
-		"pinned":        s.Pinned,
-		"created_at":    s.CreatedAt.Format(time.RFC3339),
-		"updated_at":    s.UpdatedAt.Format(time.RFC3339),
+		"id":           s.ID,
+		"uid":          s.UID,
+		"pinned":       s.Pinned,
+		"like_count":   s.LikeCount,
+		"liked":        liked,
+		"content_html": s.ContentHtml, // 渲染缓存（v0.30）
+		"created_at":   s.CreatedAt.Format(time.RFC3339),
+		"updated_at":   s.UpdatedAt.Format(time.RFC3339),
+	}
+	if u != nil {
+		j["nickname"] = u.Nickname
+		if u.QQAvatar && u.QQ != "" {
+			j["avatar_url"] = qqAvatarURL(u.QQ)
+		}
+	}
+	if lv, ok := levels[s.UID]; ok {
+		j["level"] = lv
 	}
 	if withContent {
 		j["content"] = s.Content // 题解正文（Markdown，v0.8 起单一事实源）
 	}
 	return j
+}
+
+// solutionListJSON 一批题解 → 行 JSON：补作者、等级、头像与当前用户的点赞态。列表与
+// 单条详情同一条出口（题解行同构）。点赞态批量查，失败按全未赞——最多少一个高亮，
+// 计数在题解文档上不受影响；每页至多 pageSize 篇，作者数同阶，全部有界。
+func (h *Handlers) solutionListJSON(ctx context.Context, list []*repo.Solution, uid int64, withContent bool) []gin.H {
+	uids := make([]int64, 0, len(list))
+	sids := make([]int64, 0, len(list))
+	for _, s := range list {
+		uids = append(uids, s.UID)
+		sids = append(sids, s.ID)
+	}
+	users, err := h.repo.GetUsersByIDs(ctx, uids)
+	if err != nil {
+		users = map[int64]*repo.User{}
+	}
+	levels := h.levelMapFor(ctx, uids) // 失败为 nil，行内省略等级
+	liked := map[int64]bool{}
+	if m, err := h.repo.LikedDiscussTargets(ctx, uid, repo.LikeTargetSolution, sids); err == nil {
+		liked = m
+	}
+	items := make([]gin.H, 0, len(list))
+	for _, s := range list {
+		items = append(items, solutionJSON(s, users[s.UID], withContent, liked[s.ID], levels))
+	}
+	return items
 }
 
 // GetSolution 单条题解详情（含 md 正文）：列表已去 md 双发，编辑/复制场景按需取。
@@ -67,7 +111,7 @@ func (h *Handlers) GetSolution(c *gin.Context) {
 		return
 	}
 	// 可见性闸（v0.103）：题目对当前视角不可见（隐藏 / 赛事隐藏期）即 404——此前满分解锁的
-	// 学生仍能读已隐藏题的题解；五个题解接口同一道闸
+	// 学生仍能读已隐藏题的题解；六个题解接口同一道闸
 	if _, okP := h.visibleProblem(c, pid); !okP {
 		return
 	}
@@ -83,11 +127,7 @@ func (h *Handlers) GetSolution(c *gin.Context) {
 		fail(c, http.StatusNotFound, "题解不存在")
 		return
 	}
-	uname := ""
-	if u, err := h.repo.GetUserByID(c.Request.Context(), s.UID); err == nil {
-		uname = u.Nickname
-	}
-	ok(c, solutionJSON(s, uname, true))
+	ok(c, h.solutionListJSON(c.Request.Context(), []*repo.Solution{s}, uid, true)[0])
 }
 
 // ListSolutions 某题的题解列表（置顶优先，按时间倒序；分页）。
@@ -114,22 +154,6 @@ func (h *Handlers) ListSolutions(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "读取题解失败")
 		return
 	}
-	uids := make([]int64, 0, len(list))
-	for _, s := range list {
-		uids = append(uids, s.UID)
-	}
-	users, err := h.repo.GetUsersByIDs(c.Request.Context(), uids)
-	if err != nil {
-		users = map[int64]*repo.User{}
-	}
-	items := make([]gin.H, 0, len(list))
-	for _, s := range list {
-		nickname := ""
-		if u, ok := users[s.UID]; ok {
-			nickname = u.Nickname
-		}
-		items = append(items, solutionJSON(s, nickname, false))
-	}
 	// 每人每题一篇（2026-10-26）：下发当前用户已发布那篇的 ID（0 = 未发布），
 	// 前端据此隐藏「发表题解」入口
 	mine, err := h.repo.GetUserSolution(c.Request.Context(), pid, uid)
@@ -141,7 +165,12 @@ func (h *Handlers) ListSolutions(c *gin.Context) {
 	if mine != nil {
 		mineID = mine.ID
 	}
-	ok(c, gin.H{"list": items, "total": total, "can_manage": hasPerm(c, repo.PermSolutionManage), "mine_id": mineID})
+	ok(c, gin.H{
+		"list":       h.solutionListJSON(c.Request.Context(), list, uid, false),
+		"total":      total,
+		"can_manage": hasPerm(c, repo.PermSolutionManage),
+		"mine_id":    mineID,
+	})
 }
 
 // PostSolution 发布题解。
@@ -301,4 +330,70 @@ func (h *Handlers) PinSolution(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{"pinned": *req.Pinned})
+}
+
+// LikeSolution POST /problems/:id/solutions/:sid/like 点赞 / 取消点赞（v0.104.4）：幂等
+// toggle，返回操作后的点赞态与计数。看与赞同一道门槛（能看题解才能赞）；只有赞、没有踩。
+// 新点赞才通知作者（自己赞自己、取消点赞都不通知；通知按题解聚合，多人赞同一篇并成一条）。
+func (h *Handlers) LikeSolution(c *gin.Context) {
+	uid, _, _, logged := currentUser(c)
+	if !logged {
+		fail(c, http.StatusUnauthorized, "未登录")
+		return
+	}
+	pid, okID := parseID(c, "id")
+	if !okID {
+		return
+	}
+	sid, okSid := parseID(c, "sid")
+	if !okSid {
+		return
+	}
+	if _, okP := h.visibleProblem(c, pid); !okP {
+		return
+	}
+	if !h.solutionAllowed(c, uid, pid) {
+		fail(c, http.StatusForbidden, "该题拿到满分后才能查看题解")
+		return
+	}
+	s, err := h.repo.GetSolution(c.Request.Context(), sid)
+	if respondRepoErr(c, err, "题解不存在", "读取题解失败") {
+		return
+	}
+	if s.PID != pid {
+		fail(c, http.StatusNotFound, "题解不存在")
+		return
+	}
+	liked, count, err := h.repo.ToggleDiscussLike(c.Request.Context(), repo.LikeTargetSolution, sid, uid)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "操作失败")
+		return
+	}
+	if liked && s.UID != uid {
+		h.notifySolutionLike(c, s, uid)
+	}
+	ok(c, gin.H{"liked": liked, "like_count": count})
+}
+
+// notifySolutionLike 题解被赞的站内通知（+ 邮件转发按偏好）。标题取题目标题；题目标题与
+// 系统设置任一读不到就不发——通知是副产物，不为它兜一次可能为空的读。
+func (h *Handlers) notifySolutionLike(c *gin.Context, s *repo.Solution, likerUID int64) {
+	ctx := c.Request.Context()
+	p, err := h.repo.GetProblemMeta(ctx, s.PID)
+	if err != nil {
+		return
+	}
+	set, err := h.repo.GetSystemSettings(ctx)
+	if err != nil {
+		return
+	}
+	liker, _ := h.repo.GetUserByID(ctx, likerUID)
+	name := fmt.Sprint(likerUID)
+	if liker != nil {
+		name = liker.Nickname
+	}
+	h.notifyOne(ctx, s.UID, repo.NotifyInput{
+		Typ: repo.NotifyLike, Title: truncRunes(p.Title, 40),
+		Body: name + " 赞了你的题解", Link: fmt.Sprintf("/problems/%d/solution", s.PID), RefID: s.ID,
+	}, set, repo.NotifyLike)
 }

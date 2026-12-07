@@ -129,7 +129,6 @@ declare module 'vue' {
     SettingsPanel: typeof import('./components/admin/SettingsPanel.vue')['default']
     ShopPanel: typeof import('./components/admin/ShopPanel.vue')['default']
     SiteFooterLine: typeof import('./components/SiteFooterLine.vue')['default']
-    SolutionsDialog: typeof import('./components/problem/SolutionsDialog.vue')['default']
     SubmissionDetailDialog: typeof import('./components/SubmissionDetailDialog.vue')['default']
     SubmitDialog: typeof import('./components/SubmitDialog.vue')['default']
     SubStatus: typeof import('./components/SubStatus.vue')['default']

@@ -111,10 +111,19 @@ type DiscussReply struct {
 	UpdatedAt time.Time `bson:"updatedAt"`
 }
 
-// discussTarget 折叠/点赞等操作的目标定位。
+// LikeTargetSolution 题解点赞在 discussLikes 里的目标类型（t 字段）：点赞模型按
+// 「目标类型 + 目标 ID + 用户」唯一，讨论主题 / 讨论回复 / 题解共用同一集合与同一套
+// toggle（v0.104.4 题解点赞接入）。
+const LikeTargetSolution = "solution"
+
+// discussTarget 折叠/点赞等操作的目标定位。题解必须显式分支：落到默认的讨论集合
+// 会让点赞计数加到同号的讨论文档上。
 func discussTargetCol(r *Repo, targetType string) *mongo.Collection {
-	if targetType == "reply" {
+	switch targetType {
+	case "reply":
 		return r.discussReplies
+	case LikeTargetSolution:
+		return r.solutions
 	}
 	return r.discussions
 }
@@ -403,6 +412,7 @@ func (r *Repo) CountUserAcceptedAnswers(ctx context.Context, uid int64) (int64, 
 // ---------- 点赞（toggle + 计数） ----------
 
 // ToggleDiscussLike 点赞/取消点赞：幂等 toggle，返回操作后的点赞态与计数。
+// 讨论主题 / 回复 / 题解共用（targetType 见 discussTargetCol），计数落在目标文档 likeCount。
 func (r *Repo) ToggleDiscussLike(ctx context.Context, targetType string, targetID, uid int64) (liked bool, count int64, err error) {
 	col := discussTargetCol(r, targetType)
 	res, err := r.discussLikes.DeleteOne(ctx, bson.M{"t": targetType, "id": targetID, "uid": uid})
@@ -437,7 +447,7 @@ func (r *Repo) ToggleDiscussLike(ctx context.Context, targetType string, targetI
 	return liked, doc.LikeCount, nil
 }
 
-// LikedDiscussTargets 当前用户在一组目标里已点赞的集合（列表渲染高亮用）。
+// LikedDiscussTargets 当前用户在一组目标里已点赞的集合（列表渲染高亮用；题解同用）。
 func (r *Repo) LikedDiscussTargets(ctx context.Context, uid int64, targetType string, ids []int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	if uid <= 0 || len(ids) == 0 {

@@ -356,6 +356,9 @@ export const problemApi = {
     del<{ deleted: number }>(`/problems/${id}/solutions/${sid}`),
   pinSolution: (id: number, sid: number, pinned: boolean) =>
     patch<{ pinned: boolean }>(`/problems/${id}/solutions/${sid}/pinned`, { pinned }),
+  /** 题解点赞 / 取消（v0.104.4）：幂等 toggle，返回操作后的点赞态与计数 */
+  likeSolution: (id: number, sid: number) =>
+    post<{ liked: boolean; like_count: number }>(`/problems/${id}/solutions/${sid}/like`),
   setHidden: (id: number, hidden: boolean) =>
     patch<{ id: number; hidden: boolean }>(`/problems/${id}/hidden`, { hidden }),
   // 重复标记（v0.47）：语义同隐藏，学生端立即不可见

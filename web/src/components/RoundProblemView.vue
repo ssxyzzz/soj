@@ -21,7 +21,6 @@ import ProblemVideoDialog from '@/components/problem/cards/ProblemVideoDialog.vu
 import MySubmissionsDialog from '@/components/problem/MySubmissionsDialog.vue'
 import SubmissionDetailDialog from '@/components/SubmissionDetailDialog.vue'
 import MySubmissionsMiniCard from '@/components/problem/cards/MySubmissionsMiniCard.vue'
-import SolutionsDialog from '@/components/problem/SolutionsDialog.vue'
 import ObjectiveAnswer from '@/components/ObjectiveAnswer.vue'
 import ObjectiveSolutionCard from '@/components/ObjectiveSolutionCard.vue'
 import SubmitDialog from '@/components/SubmitDialog.vue'
@@ -167,8 +166,8 @@ const noCases = computed(() => !isObjective.value && problem.value?.has_cases ==
 // 批量重测已收编 ProblemMaintainCard（v0.90 统一批③）；我的提交弹窗（含点行看代码的
 // 拆形逻辑）收敛进 MySubmissionsDialog 赛时模式
 
-// 题解弹窗（揭榜后的答案解析卡内入口，卡片已按 revealed + can_view_solutions 显隐）
-const showSolutions = ref(false)
+// 视频讲解弹窗（揭榜后的答案解析卡内入口）；文字题解是独立页 /problems/:pid/solution
+//（v0.104.4），卡内跳转
 const showVideo = ref(false)
 
 // 客观题提交（v0.9）
@@ -371,7 +370,7 @@ watch(
             <el-button v-if="problem.solution_video_url" style="width: 100%" @click="showVideo = true">
               视频讲解
             </el-button>
-            <el-button v-if="problem.can_view_solutions" style="width: 100%" @click="showSolutions = true">
+            <el-button v-if="problem.can_view_solutions" style="width: 100%" @click="router.push(`/problems/${pid}/solution`)">
               文字题解
             </el-button>
           </div>
@@ -401,8 +400,6 @@ watch(
         :lang-only="isFunction ? 'cpp' : isInteractive ? ['cpp', 'c'] : undefined"
         @submit="handleSubmit"
       />
-
-      <SolutionsDialog v-model="showSolutions" :problem-id="pid" />
 
       <!-- 视频讲解弹窗（v0.90 收编 ProblemVideoDialog 与题库页共用） -->
       <ProblemVideoDialog v-model="showVideo" :url="problem.solution_video_url" />

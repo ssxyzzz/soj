@@ -295,6 +295,7 @@ func Run(ctx context.Context, deps *Deps) {
 			authed.PATCH("/problems/:id/solutions/:sid", h.UpdateSolution)
 			authed.DELETE("/problems/:id/solutions/:sid", h.DeleteSolution)
 			authed.PATCH("/problems/:id/solutions/:sid/pinned", h.PinSolution)
+			authed.POST("/problems/:id/solutions/:sid/like", h.LikeSolution) // 点赞 toggle（v0.104.4，只有赞没有踩）
 
 			// 讨论区（v0.24）：三区通用话题操作挂 /discuss/:tid；题内与比赛各有列表/发帖入口。
 			// 门槛在 handler 内判：设置开关 / 禁言 / 限速 / 冷静期 / 赛时锁定 / 代码分数门槛

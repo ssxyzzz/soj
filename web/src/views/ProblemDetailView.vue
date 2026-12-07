@@ -2,7 +2,8 @@
 // 题目详情（v3-full 重制；v0.90 统一批③卡组收敛）：面包屑（作业分支走 ProblemHeadCard
 // 统一头）+ 画布题面（ProblemStatement）+ 宽副列卡组（题目维护/提交本题/我的提交 mini
 // 行卡/答案解析/互助/评测须知——维护卡与 mini 卡为共享组件）；客观题作答区在主列，
-// 弹窗链路（题解/我的提交/所有代码/在线编程/粘贴提交 SubmitDialog）保留。
+// 弹窗链路（我的提交/所有代码/在线编程/粘贴提交 SubmitDialog）保留；文字题解是
+// 独立页 /problems/:id/solution（v0.104.4），答案解析卡内跳转。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -27,15 +28,15 @@ import ProblemMaintainCard from '@/components/problem/cards/ProblemMaintainCard.
 import ProblemVideoDialog from '@/components/problem/cards/ProblemVideoDialog.vue'
 import MySubmissionsMiniCard from '@/components/problem/cards/MySubmissionsMiniCard.vue'
 import { defineAsyncComponent } from 'vue'
-// 讨论/题解弹窗按需加载（加载优化批）：不点开不下载对应 chunk（题解链含 MdEditor），
-// 题面首开闭包瘦身；首次打开多一次懒加载往返
+// 讨论弹窗按需加载（加载优化批）：不点开不下载对应 chunk，题面首开闭包瘦身；
+// 首次打开多一次懒加载往返
 const DiscussDialog = defineAsyncComponent(() => import('@/components/discuss/DiscussDialog.vue'))
-const SolutionsDialog = defineAsyncComponent(() => import('@/components/problem/SolutionsDialog.vue'))
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 import { useGameFeastStore } from '@/stores/gameFeast'
 import { isQueueStatus, statusStyle } from '@/utils/format'
 import { settleCasePlayback } from '@/utils/casePlayback'
+import { roundProblemRoute } from '@/utils/problemLock'
 import type { AssignmentDetail, ObjectiveAnswer as ObjAnswer, ProblemDetail, Submission, SubPushEvent } from '@/types'
 
 const route = useRoute()
@@ -49,12 +50,11 @@ const feast = useGameFeastStore()
 const problem = ref<ProblemDetail | null>(null)
 const loading = ref(true)
 
-// 右列弹窗：在线编程 / 榜单 / 答案解析（视频+文字题解）/ 我的提交（提交走副列内嵌编辑器）
+// 右列弹窗：在线编程 / 榜单 / 视频讲解 / 我的提交（提交走副列内嵌编辑器）
 const showWorkbench = ref(false)
 const submitting = ref(false)
 const showMine = ref(false)
 const showOthers = ref(false)
-const showSolutions = ref(false)
 const showVideo = ref(false)
 const showDiscuss = ref(false)
 const mineDialogRef = ref<InstanceType<typeof MySubmissionsDialog>>()
@@ -65,14 +65,8 @@ const submitDetailId = ref<number | null>(null)
 
 // 赛事隐藏期自动重定向（v0.7.3 优先级模型）：比赛收录的题一律进比赛做题页，
 // 其次考试——覆盖赛前/赛中/赛后未发布全程，admin/root 同规则（编辑入口在赛事做题页）。
-// 锁信息两个来源：详情 200 响应体（running/特权视角）、隐藏期 404 的 failData。
-function roundProblemRoute(p: { locked?: boolean; lock_kind?: string; contest_id?: number; exam_id?: number }): string {
-  if (!p?.locked) return ''
-  const pid = route.params.id
-  return p.lock_kind === 'exam' && p.exam_id
-    ? `/exams/${p.exam_id}/problems/${pid}`
-    : `/contests/${p.contest_id}/problems/${pid}`
-}
+// 判定收在 utils/problemLock（文字题解页同用）；锁信息两个来源：详情 200 响应体
+// （running/特权视角）、隐藏期 404 的 failData。
 
 // ---------- 作业做题上下文（v0.77 统一头） ----------
 // 路由 assignments/:aid/problems/:id（拍板①新专属路由，与比赛/考试做题页对齐）：
@@ -121,7 +115,7 @@ async function load() {
     // 快速切题竞态守卫：慢响应落地时路由已指向新题则丢弃（旧响应晚于新题赋值会整页回退旧题）
     if (pid !== Number(route.params.id)) return
     problem.value = p
-    const redirect = roundProblemRoute(p)
+    const redirect = roundProblemRoute(p.id, p)
     if (redirect) {
       router.replace(redirect)
       return
@@ -130,7 +124,7 @@ async function load() {
     loadRecentMine()
   } catch (err) {
     const lock = (err as Error & { data?: { locked?: boolean } })?.data
-    const redirect = lock ? roundProblemRoute(lock) : ''
+    const redirect = lock ? roundProblemRoute(Number(route.params.id), lock) : ''
     router.replace(redirect || '/problems')
   } finally {
     loading.value = false
@@ -250,11 +244,6 @@ function openRailSubmit() {
     return
   }
   showRailSubmit.value = true
-}
-
-function openSolutions() {
-  // 入口在答案解析卡内，卡片本身已按满分∨老师门槛显隐，这里直接开
-  showSolutions.value = true
 }
 
 function openOthers() {
@@ -492,7 +481,7 @@ onUnmounted(stopPolling)
             <div v-if="aiEnabled" class="sol-sec-h">答案解析</div>
             <div class="entry-actions pill-btns">
               <el-button v-if="problem.solution_video_url" @click="showVideo = true">视频讲解</el-button>
-              <el-button v-if="problem.can_view_solutions" @click="openSolutions">文字题解</el-button>
+              <el-button v-if="problem.can_view_solutions" @click="router.push(`/problems/${problem.id}/solution`)">文字题解</el-button>
               <el-button v-if="canUnlockSolutions" type="primary" plain :loading="unlocking" @click="unlockSolutions">
                 花 {{ problem.solution_unlock_price }} 玉解锁文字题解
               </el-button>
@@ -528,8 +517,6 @@ onUnmounted(stopPolling)
       :lang-only="isFunction ? 'cpp' : isInteractive ? ['cpp', 'c'] : undefined"
       @submit="handleSubmit"
     />
-
-    <SolutionsDialog v-if="showSolutions" v-model="showSolutions" :problem-id="problem.id" />
 
     <!-- 题内讨论弹窗（v0.24；v-if 配合异步组件实现真延迟） -->
     <DiscussDialog

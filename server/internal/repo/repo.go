@@ -44,7 +44,7 @@ type Repo struct {
 	challenges     *mongo.Collection // 挑战模式会话/记录（v0.23）
 	discussions    *mongo.Collection // 讨论区主题帖（v0.24，scope+scopeId 通用模型）
 	discussReplies *mongo.Collection // 讨论区回复（两层楼中楼）
-	discussLikes   *mongo.Collection // 讨论点赞（topic/reply × id × uid 唯一）
+	discussLikes   *mongo.Collection // 点赞记录（讨论 topic/reply 与题解 solution 共用；目标类型 × id × uid 唯一）
 	discussReports *mongo.Collection // 讨论举报队列
 	discussMutes   *mongo.Collection // 讨论禁言记录
 	notifications  *mongo.Collection // 站内通知（v0.24）
@@ -321,10 +321,14 @@ func (r *Repo) Bootstrap(ctx context.Context, store testdata.Provider) error {
 	if err := r.EnsureAiHintIndexes(ctx); err != nil {
 		return err
 	}
-	// 题解每题每人一篇（2026-10-26）：清历史重复 + 唯一索引兜底并发
-	if _, err := r.EnsureSolutionUnique(ctx); err != nil {
-		return err
-	}
+		// 题解每题每人一篇（2026-10-26）：清历史重复 + 唯一索引兜底并发
+		if _, err := r.EnsureSolutionUnique(ctx); err != nil {
+			return err
+		}
+		// 题解取消置顶归一（v0.104.4）：抹除存量 pinned:false，恢复未置顶组的时间倒序
+		if err := r.NormalizeSolutionPinned(ctx); err != nil {
+			return err
+		}
 	// 题目收藏（v0.86）：{uid,pid} 唯一防重
 	if err := r.EnsureProblemFavoriteIndexes(ctx); err != nil {
 		return err
