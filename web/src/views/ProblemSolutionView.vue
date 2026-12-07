@@ -303,11 +303,12 @@ watch(
                     :uid="s.uid"
                     :me="s.uid === userStore.uid"
                   />
-                  <el-tag v-if="s.pinned" size="small" type="warning">置顶</el-tag>
                   <span class="dim">
                     {{ fmtDate(s.created_at) }}
                     <template v-if="s.updated_at !== s.created_at"> · 已编辑</template>
                   </span>
+                  <!-- 置顶标记跟在时间之后（2026-12-07 用户拍板） -->
+                  <el-tag v-if="s.pinned" size="small" type="warning">置顶</el-tag>
                   <span v-if="editing !== s.id" class="sol-actions">
                     <button
                       v-if="canManage"

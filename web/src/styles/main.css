@@ -481,6 +481,9 @@ html {
   --soj-md-ln-line: #d9e6f3; /* 行号列分隔线 / 数字 */
   --soj-md-ln: #8ba3c2;
   --soj-md-iohead-bg: rgba(255, 255, 255, 0.6); /* 样例卡格头 */
+  --soj-fold-line-mix: 52%; /* 折叠框（details）：边框 / 标题栏 / 内容区向强调色的染色比（color-mix 百分比） */
+  --soj-fold-head-mix: 10%;
+  --soj-fold-body-mix: 4%;
   /* 组件皮肤里的浅色定值（.vue 受 stylelint 禁裸 hex，定值收在这里） */
   --soj-ach-bronze-bg: #fdf8f1; /* 成就墙铜档 / 金档描边 / 彩档 */
   --soj-ach-bronze-line: #dcb58a;
@@ -660,6 +663,9 @@ html[data-theme='dark'] {
   --soj-md-ln-line: rgba(255, 255, 255, 0.08);
   --soj-md-ln: var(--soj-code-ln);
   --soj-md-iohead-bg: rgba(255, 255, 255, 0.03);
+  --soj-fold-line-mix: 62%; /* 折叠框：深底上三档都加浓一档才分得开 */
+  --soj-fold-head-mix: 18%;
+  --soj-fold-body-mix: 8%;
   --soj-ach-bronze-bg: color-mix(in srgb, #dcb58a 13%, transparent); /* 成就瓦片纸面底 → 轴值色染 */
   --soj-ach-bronze-line: color-mix(in srgb, #dcb58a 60%, transparent);
   --soj-ach-color-bg: color-mix(in srgb, #c4b5fd 13%, transparent);
@@ -1583,6 +1589,182 @@ strong {
 
 .soj-md.md-skin .vditor-reset blockquote p {
   margin: 0.3em 0;
+}
+
+/* ---- 折叠框（<details> / <summary>，v0.104.6）：结构参考 OI Wiki 的 admonition 式 details ----
+   带边框的浅色卡片：通栏标题栏（圆形图标 + 加粗标题 + 右端箭头）+ 浅一档的内容区。此前站内
+   没给过这组标签样式，一直是浏览器默认的「▼ 文字」。类型靠 <details> 上的 class 换强调色与
+   图标（见下方类型表），不写 class 即默认款；open 属性照常生效（服务端消毒放行 class / open）。
+   纯 CSS、零脚本：图标形状取站内同款 lucide 线条图标，写进 data URI、用 mask 挖形，
+   background-color 上色——颜色才能走 token、三主题自动跟随；箭头同一手法，收起指右、
+   展开转 90° 朝下。SVG 内 <mask> 的语义：白 = 圆面可见，黑 = 挖空（透出标题栏底色）。
+   标题栏不做成 flex——标题里可能有行内代码 / 链接 / 强调，flex 会把它们各自拆成独立排布项
+   （逐个隔开、长标题折行错位），所以图标与箭头绝对定位，标题保持行内流。
+   强调色注入 --fold，边框 / 标题栏 / 内容区三档由 --soj-fold-*-mix 向它染出（值在主题块） */
+
+/* 图标库：默认铅笔，其余五种类型各一枚；箭头单独一枚（没有圆面） */
+.soj-md .vditor-reset {
+  --fold-icon-note: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cpath d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z' fill='%23000' transform='translate(4.8 4.8) scale(0.6)'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-tip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cg transform='translate(3.6 3.6) scale(0.7)'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5' fill='%23000'/%3E%3Cpath d='M9 18h6M10 22h4' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'/%3E%3C/g%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-success: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cpath d='M20 6 9 17l-5-5' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' transform='translate(4.5 4.5) scale(0.62)'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cg transform='translate(3.4 3.4) scale(0.72)'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' fill='%23000'/%3E%3Cpath d='M12 9v4' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M12 17h.01' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/g%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-danger: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cpath d='M12 6.5v6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3Cpath d='M12 17.5h.01' fill='none' stroke='%23000' stroke-width='3.6' stroke-linecap='round'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-example: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Cpath d='m16 18 6-6-6-6M8 6l-6 6 6 6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round' transform='translate(3.6 3.6) scale(0.7)'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='12' fill='%23000' mask='url(%23m)'/%3E%3C/svg%3E");
+  --fold-icon-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m9 18 6-6-6-6' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* 卡体：左右各留一格内距，标题栏再负外边距顶满两侧（下方 summary 规则） */
+.soj-md .vditor-reset details {
+  --fold: var(--soj-blue);
+  --fold-icon: var(--fold-icon-note);
+  /* 标题栏左右内距：16 内距 + 24 图标（箭头 16）+ 间隔，标题文字两端都让出图标位 */
+  --fold-pad-x: calc(var(--soj-sp-16) + 24px + var(--soj-sp-6));
+  margin: 0.8em 0;
+  padding: 0 var(--soj-sp-16);
+  border: 1px solid transparent;
+  border-radius: var(--el-border-radius-base);
+}
+
+.soj-md .vditor-reset details[open] {
+  padding-bottom: var(--soj-sp-14);
+}
+
+/* 标题栏：block 而非 flex（理由见本节头注释）；display 一改，浏览器默认的展开三角随之消失 */
+.soj-md .vditor-reset details > summary {
+  position: relative;
+  display: block;
+  margin: 0 calc(-1 * var(--soj-sp-16));
+  padding: var(--soj-sp-10) var(--fold-pad-x);
+  border-radius: calc(var(--el-border-radius-base) - 1px);
+  font-weight: var(--soj-fw-emphasis);
+  line-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.soj-md .vditor-reset details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* 展开后标题栏只是卡体的上半：下两个角改直角，并与内容隔一格 */
+.soj-md .vditor-reset details[open] > summary {
+  margin-bottom: var(--soj-sp-14);
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* 图标（左）与箭头（右）：同一条垂直中线；标题折成多行时居中于整段标题 */
+.soj-md .vditor-reset details > summary::before,
+.soj-md .vditor-reset details > summary::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  background-color: var(--fold);
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  pointer-events: none;
+}
+
+.soj-md .vditor-reset details > summary::before {
+  left: var(--soj-sp-16);
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  -webkit-mask-image: var(--fold-icon);
+  mask-image: var(--fold-icon);
+}
+
+.soj-md .vditor-reset details > summary::after {
+  right: var(--soj-sp-16);
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  -webkit-mask-image: var(--fold-icon-chev);
+  mask-image: var(--fold-icon-chev);
+  transition: transform 0.18s;
+}
+
+.soj-md .vditor-reset details[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soj-md .vditor-reset details > summary::after {
+    transition: none;
+  }
+}
+
+/* 内容区上下各只隔一格：首块不带自身的上距，末块不带自身的下距 */
+.soj-md .vditor-reset details > summary + * {
+  margin-top: 0;
+}
+
+.soj-md .vditor-reset details[open] > :last-child {
+  margin-bottom: 0;
+}
+
+/* 空的折叠框（写了 open 却没有内容）：标题栏就是整张卡，不留内容区的下距与间隔 */
+.soj-md .vditor-reset details[open] > summary:last-child {
+  margin-bottom: 0;
+}
+
+.soj-md .vditor-reset details[open]:not(:has(> :not(summary))) {
+  padding-bottom: 0;
+}
+
+/* 配色（皮肤内）：三档由强调色染出；边框结构规则里先立了透明底，这里只换颜色 */
+.soj-md.md-skin .vditor-reset details {
+  --fold-line: color-mix(in srgb, var(--fold) var(--soj-fold-line-mix), transparent);
+  --fold-head: color-mix(in srgb, var(--fold) var(--soj-fold-head-mix), transparent);
+  --fold-body: color-mix(in srgb, var(--fold) var(--soj-fold-body-mix), transparent);
+  background: var(--fold-body);
+  border-color: var(--fold-line);
+}
+
+.soj-md.md-skin .vditor-reset details > summary {
+  background: var(--fold-head);
+  color: var(--soj-heading);
+}
+
+.soj-md.md-skin .vditor-reset details > summary:hover {
+  background: color-mix(in srgb, var(--fold) calc(var(--soj-fold-head-mix) + 2%), transparent);
+}
+
+.soj-md.md-skin .vditor-reset details > summary:focus-visible {
+  outline: 2px solid var(--fold);
+  outline-offset: -2px;
+}
+
+/* 类型表：class 写在 <details> 上。强调色全是既有 token（主蓝 / 青 / 语义三色 / 层级五档的紫），
+   藏蓝、深色两块各自换值后这里不用再写一遍。note 不单列规则：它匹配不到任何类型规则，
+   自然落到默认款（作者照 OI Wiki 的习惯写 class="note"，观感与不写 class 相同） */
+.soj-md .vditor-reset details.tip {
+  --fold: var(--soj-teal);
+  --fold-icon: var(--fold-icon-tip);
+}
+
+.soj-md .vditor-reset details.success {
+  --fold: var(--soj-success);
+  --fold-icon: var(--fold-icon-success);
+}
+
+.soj-md .vditor-reset details.warning {
+  --fold: var(--soj-warning);
+  --fold-icon: var(--fold-icon-warning);
+}
+
+.soj-md .vditor-reset details.danger {
+  --fold: var(--soj-danger);
+  --fold-icon: var(--fold-icon-danger);
+}
+
+.soj-md .vditor-reset details.example {
+  --fold: var(--soj-lv5);
+  --fold-icon: var(--fold-icon-example);
 }
 
 /* 行内 code 徽章化：选择器必须与 Vditor 主题同形（两个 :not 是特异度来源）；

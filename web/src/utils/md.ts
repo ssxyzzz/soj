@@ -47,6 +47,8 @@ function injectCopyButtons(root: HTMLElement) {
 // 成对优先：紧邻同号 inputN/outputN 配成两列；落单的编号围栏（只有一侧/错号/隔内容）
 // 也生成单列单卡（.md-io-single），格头同为「样例输入 #N/样例输出 #N」（2026-10-25）。
 // 只认带编号的围栏：无编号 input/output、「输入：」+裸围栏等写法一律不碰（普通代码块竖排）。
+// 位置只认内容根（.vditor-reset）与折叠框（<details>）的直接子块——折叠框里写「样例」
+// 是题面常见写法，框内同样成卡；引用块 / 列表项等更深一层的嵌套维持普通代码块。
 // 与复制按钮同一套渲染后 DOM 增强管道（观察者 rAF 去抖里跑）：查看端与编辑器分屏
 // 预览（MdViewInner，内容根 .vditor-reset——lute 输出 DOM 的类名契约）都生效。
 
@@ -81,7 +83,8 @@ export function pairIOSamples(root: HTMLElement) {
     const pre = code.parentElement
     if (!pre) return
     if (pre.closest('.md-io')) return // 已成卡（幂等：观察者会因节点移动再次触发）
-    if (!pre.parentElement?.classList.contains('vditor-reset')) return
+    const parent = pre.parentElement
+    if (!parent || !(parent.classList.contains('vditor-reset') || parent.tagName === 'DETAILS')) return
     const info = ioFenceInfo(code)
     if (!info) return
     // 成对优先：紧邻下一个兄弟为同号 output 才双列；否则落单也成卡（单列）
