@@ -424,7 +424,7 @@ async function dissolve() {
     await ElMessageBox.confirm(
       `确定解散班级「${cl.value.name}」吗？班内全部考试与作业将一并删除、所有成员将被移出，删除后不可恢复！`,
       '⚠️ 危险操作：确认解散',
-      { type: 'error', confirmButtonText: '确认解散', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+      { type: 'error', confirmButtonText: '确认解散', cancelButtonText: '取消', confirmButtonType: 'danger' },
     )
   } catch {
     return
@@ -468,7 +468,7 @@ async function removeMember(row: ClassMember) {
     await ElMessageBox.confirm(
       `确定把「${row.username}」移出班级吗？对方将不再看到本班作业与考试，历史提交保留；可重新通过邀请码加入。`,
       '移出成员',
-      { type: 'warning', confirmButtonText: '确认移出', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+      { type: 'warning', confirmButtonText: '确认移出', cancelButtonText: '取消', confirmButtonType: 'danger' },
     )
   } catch {
     return

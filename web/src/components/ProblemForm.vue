@@ -867,6 +867,11 @@ function onSubmitClick() {
   color: var(--el-color-danger);
 }
 
+/* 选中页签是实心主蓝底：星号跟页签文字同色（红色落在蓝底上撞色又看不清），未选中照旧 */
+.cat-tab.on .req {
+  color: inherit;
+}
+
 /* ---- 分类页签（知识点 / 标签 / 难度 三合一）---- */
 .cat-tabs {
   display: flex;

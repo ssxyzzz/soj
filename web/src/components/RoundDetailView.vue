@@ -245,7 +245,7 @@ async function remove() {
     await ElMessageBox.confirm(
       `确定删除${name.value}「${round.value.title}」吗？删除后不可恢复！`,
       '⚠️ 危险操作：确认删除',
-      { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+      { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonType: 'danger' },
     )
   } catch {
     return

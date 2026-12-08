@@ -1294,7 +1294,12 @@ strong {
   border-radius: 999px;
 }
 
-.el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+/* 主色实心四条规则（静置 / 悬停 / 按下 / 禁用）一律排除 .el-button--danger（v0.104.8）：
+   这组规则直接画底（渐变写不成 EP 的 --el-button-bg-color 变量），与危险类叠在同一颗按钮上时
+   压不住——危险幽灵规则只换变量、文字变红而底还是蓝，成了「蓝底红字」（确认框曾用
+   confirmButtonClass 叠危险类）；排除后两类并存只按危险幽灵款渲染。
+   确认框的危险确认钮走 confirmButtonType: 'danger'。 */
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.el-button--danger) {
   --el-button-bg-color: var(--soj-blue-lo);
   --el-button-border-color: var(--soj-blue-lo);
   --el-button-hover-bg-color: var(--soj-blue-deep);
@@ -1310,19 +1315,19 @@ strong {
 }
 
 /* v3-full：主按钮 hover 上浮 1px + 影加深、active 回落微缩 */
-.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-disabled):hover {
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.el-button--danger):not(.is-disabled):hover {
   background: linear-gradient(180deg, var(--soj-blue-hi), var(--soj-blue-deep));
   border-color: var(--soj-blue-deep);
   transform: translateY(-1px);
   box-shadow: 0 10px 26px rgb(var(--soj-blue-rgb) / 0.36);
 }
 
-.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):active {
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.el-button--danger):active {
   background: linear-gradient(180deg, var(--soj-blue-lo), var(--soj-blue));
   transform: translateY(0) scale(0.985);
 }
 
-.el-button--primary:not(.is-plain):not(.is-text):not(.is-link).is-disabled {
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.el-button--danger).is-disabled {
   background: var(--soj-blue-lo);
   box-shadow: none;
   opacity: 0.55;
@@ -1343,7 +1348,8 @@ strong {
   --el-button-active-text-color: var(--soj-blue);
 }
 
-/* v3-full 危险动作（删除比赛/考试/退出班级等）：红字红描边幽灵款（v3 无红色实心按钮） */
+/* v3-full 危险动作（删除比赛/考试/退出班级等）：红字红描边幽灵款（v3 无红色实心按钮）；
+   确认框的危险确认钮同款（confirmButtonType: 'danger'，v0.104.8） */
 .el-button--danger:not(.is-plain):not(.is-text):not(.is-link) {
   --el-button-bg-color: var(--el-fill-color-blank);
   --el-button-border-color: var(--soj-danger-line);
