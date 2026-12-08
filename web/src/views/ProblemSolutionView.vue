@@ -489,9 +489,16 @@ watch(
   align-items: center;
   gap: var(--soj-sp-10);
   flex-wrap: wrap;
-  margin-bottom: var(--soj-sp-8);
+  margin-bottom: var(--soj-sp-16);
   font-size: var(--soj-fs-13);
   color: var(--soj-ink-3);
+}
+
+/* 正文以标题开头时，作者行到标题留 24：作者行的下间距与开头标题的上间距会合并（取较大值），
+   只靠作者行的 16 分不出标题归属下文；段落开头仍是 16。只认显示态的正文（.sol-content 的
+   直接子元素），发表 / 编辑态里编辑器的预览不在此列 */
+.sol-content > :deep(.md-view .md-view-body > :is(h1, h2, h3, h4, h5, h6):first-child) {
+  margin-top: var(--soj-sp-24);
 }
 
 .sol-meta .author {

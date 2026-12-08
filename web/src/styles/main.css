@@ -1462,9 +1462,11 @@ strong {
 .soj-md .vditor-reset h6 {
   font-weight: var(--soj-fw-emphasis);
   line-height: 1.4;
-  margin: 1.5em 0 0.5em;
 }
 
+/* 标题间距刻度（2026-12-08 用户拍板）：标题贴下文——上间距 > 下间距，级别越高留白越多。
+   各级的数值写在各自的规则里、全走全站点位，不按标题字号折算（折算会让一级的上、下间距
+   都比二级小） */
 .soj-md .vditor-reset h1 {
   display: flex;
   align-items: center;
@@ -1472,6 +1474,7 @@ strong {
   font-size: 1.35em;
   font-weight: var(--soj-fw-heavy);
   color: var(--soj-heading);
+  margin: var(--soj-sp-32) 0 var(--soj-sp-16);
 }
 
 /* md h1 章标题前缀：竖长渐变菱形（2026-10-27 用户拍板，回归尖角款）——
@@ -1501,7 +1504,7 @@ strong {
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.3px;
   color: var(--soj-heading);
-  margin: 34px 0 14px;
+  margin: var(--soj-sp-24) 0 var(--soj-sp-14);
 }
 
 .soj-md .vditor-reset h2::before {
@@ -1513,18 +1516,26 @@ strong {
   background: linear-gradient(180deg, var(--soj-blue-hi), var(--soj-teal));
 }
 
-.soj-md .vditor-reset h2:first-child {
-  margin-top: 0;
-}
-
 .soj-md .vditor-reset h3 {
   font-size: 1.08em;
+  margin: var(--soj-sp-16) 0 var(--soj-sp-10);
 }
 
 .soj-md .vditor-reset h4,
 .soj-md .vditor-reset h5,
 .soj-md .vditor-reset h6 {
   font-size: 1em;
+  margin: var(--soj-sp-12) 0 var(--soj-sp-8);
+}
+
+/* 正文开头的标题不留全档上间距，各级一致；标题紧跟标题时下级不留上间距——外边距合并后
+   只剩上级的下间距，不会叠出大洞 */
+.soj-md .vditor-reset :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.soj-md .vditor-reset :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
 }
 
 /* 强调统一 600 档（浏览器默认 strong=700，与全站字重口径不一致） */
@@ -1591,7 +1602,7 @@ strong {
   margin: 0.3em 0;
 }
 
-/* ---- 折叠框（<details> / <summary>，v0.104.6）：结构参考 OI Wiki 的 admonition 式 details ----
+/* ---- 折叠框（<details> / <summary>，v0.104.5）：结构参考 OI Wiki 的 admonition 式 details ----
    带边框的浅色卡片：通栏标题栏（圆形图标 + 加粗标题 + 右端箭头）+ 浅一档的内容区。此前站内
    没给过这组标签样式，一直是浏览器默认的「▼ 文字」。类型靠 <details> 上的 class 换强调色与
    图标（见下方类型表），不写 class 即默认款；open 属性照常生效（服务端消毒放行 class / open）。
@@ -1617,8 +1628,8 @@ strong {
 .soj-md .vditor-reset details {
   --fold: var(--soj-blue);
   --fold-icon: var(--fold-icon-note);
-  /* 标题栏左右内距：16 内距 + 24 图标（箭头 16）+ 间隔，标题文字两端都让出图标位 */
-  --fold-pad-x: calc(var(--soj-sp-16) + 24px + var(--soj-sp-6));
+  /* 标题栏左右内距：16 内距 + 20 图标（箭头 16）+ 间隔，标题文字两端都让出图标位 */
+  --fold-pad-x: calc(var(--soj-sp-16) + 20px + var(--soj-sp-6));
   margin: 0.8em 0;
   padding: 0 var(--soj-sp-16);
   border: 1px solid transparent;
@@ -1629,15 +1640,18 @@ strong {
   padding-bottom: var(--soj-sp-14);
 }
 
-/* 标题栏：block 而非 flex（理由见本节头注释）；display 一改，浏览器默认的展开三角随之消失 */
+/* 标题栏：block 而非 flex（理由见本节头注释）；display 一改，浏览器默认的展开三角随之消失。
+   标题 14 / 600（标签档，小于正文）、行高 22、上下内距 8，栏高 38（2026-12-08 用户截图拍板：
+   原与正文同字号的 16 嫌大，字号调小、栏高随之收小） */
 .soj-md .vditor-reset details > summary {
   position: relative;
   display: block;
   margin: 0 calc(-1 * var(--soj-sp-16));
-  padding: var(--soj-sp-10) var(--fold-pad-x);
+  padding: var(--soj-sp-8) var(--fold-pad-x);
   border-radius: calc(var(--el-border-radius-base) - 1px);
+  font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-emphasis);
-  line-height: 24px;
+  line-height: 22px;
   cursor: pointer;
   list-style: none;
 }
@@ -1671,9 +1685,9 @@ strong {
 
 .soj-md .vditor-reset details > summary::before {
   left: var(--soj-sp-16);
-  width: 24px;
-  height: 24px;
-  margin-top: -12px;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
   -webkit-mask-image: var(--fold-icon);
   mask-image: var(--fold-icon);
 }
