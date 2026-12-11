@@ -17,7 +17,8 @@ export const useSiteStore = defineStore('site', () => {
   const discussGlobalEnabled = ref(true)
   const discussProblemEnabled = ref(true)
   const discussContestEnabled = ref(true)
-  // 实物兑换开关（v0.33-②，默认关）：导航「兑换」入口显隐
+  // 实物兑换开关（v0.33-②，默认关）：「我的玉」页右列兑换卡显隐 + 取目录的前置闸（v0.104.9）
+  // （v0.41 起入口在页内，不占导航栏）
   const jadeShopEnabled = ref(false)
   let fetched = false
   let fetching: Promise<void> | null = null

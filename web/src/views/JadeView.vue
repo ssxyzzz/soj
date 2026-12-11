@@ -131,9 +131,11 @@ async function order(it: ShopItem) {
   }
 }
 
-onMounted(() => {
-  site.ensure()
+onMounted(async () => {
   load(lq.num('page'))
+  // 兑换开关随 /api/site 异步就位，store 初值是「关」：整页直达 / 刷新时挂载这一刻开关
+  // 还没回来，不等它取目录会被初值直接挡掉——卡片随开关出来，物品却停在空态（v0.104.9）
+  await site.ensure()
   loadShop()
 })
 </script>
@@ -187,7 +189,8 @@ onMounted(() => {
     </div>
 
     <template #aside>
-      <!-- 玩法介绍（v0.41）：玉是什么 / 怎么获得 / 怎么消费 / 怎么兑换 -->
+      <!-- 玩法介绍（v0.41）：玉是什么 / 怎么获得 / 怎么消费 / 怎么兑换
+           （「怎么兑换」随兑换开关显隐：模块关着时右侧没有兑换卡，不提这一段，v0.104.9） -->
       <RailCard ov="玩法" title="什么是玉" class="aside-card">
         <div class="howto">
           <p class="how-line"><b>怎么获得</b></p>
@@ -200,8 +203,10 @@ onMounted(() => {
           <p class="how-item">◆ 解锁题解（难度 × 系数，等级折扣）</p>
           <p class="how-item">◆ AI 助教：理解题目 / 算法思路 / 找 bug</p>
           <p class="how-item">◆ 讨论区发悬赏，采纳回复</p>
-          <p class="how-line"><b>怎么兑换</b></p>
-          <p class="how-item">◆ 右侧实物兑换：原价兑换，线下找老师领取</p>
+          <template v-if="site.jadeShopEnabled">
+            <p class="how-line"><b>怎么兑换</b></p>
+            <p class="how-item">◆ 右侧实物兑换：原价兑换，线下找老师领取</p>
+          </template>
         </div>
       </RailCard>
 

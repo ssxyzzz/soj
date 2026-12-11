@@ -561,7 +561,7 @@ func (h *Handlers) GetSiteInfo(c *gin.Context) {
 		// 讨论区三区总开关（公开 UI 显隐用）：关掉的区，导航项/入口卡片直接隐藏
 		"discuss_global_enabled":  s.DiscussGlobalOpen(),
 		"discuss_problem_enabled": s.DiscussProblemOpen(),
-		// 实物兑换开关（v0.33-②，公开）：导航入口显隐
+		// 实物兑换开关（v0.33-②，公开）：「我的玉」页右列兑换卡显隐（v0.41 起不占导航栏）
 		"jade_shop_enabled": s.JadeShopOpen(),
 		"discuss_contest_enabled": s.DiscussContestOpen(),
 	})
