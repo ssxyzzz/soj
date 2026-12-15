@@ -185,8 +185,8 @@ export const mdApi = {
 
 // 游戏感批（v0.41）：每日钩子 / 成就星图 / 降临 / 双榜
 export const gameApi = {
-  // 今日挑战（v0.97.12 起登录专属 + 按账号等级个性化选题；未登录 enabled:false，
-  // solved_today 从众计数退役）
+  // 今日挑战（v0.97.12 起登录专属 + 按账号等级个性化选题，v0.104.10 起只推荐没做过的题；
+  // 未登录 / 没有没做过的题 enabled:false，solved_today 从众计数退役）
   daily: () =>
     get<{
       enabled: boolean

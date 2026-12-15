@@ -16,7 +16,7 @@ const router = useRouter()
 const userStore = useUserStore()
 
 // 游戏感批（v0.41）：每日钩子（v0.97.12 今日挑战登录专属 + 按等级个性化选题，
-// solved_today 从众计数退役）
+// v0.104.10 起只推荐没做过的题，solved_today 从众计数退役）
 const daily = ref<{ enabled: boolean; pid?: number; title?: string; difficulty?: number; done?: boolean } | null>(null)
 const revenge = ref<{ pid: number; title: string; difficulty: number; best_score: number }[]>([])
 const revengeUsed = ref(false)
@@ -71,7 +71,7 @@ onMounted(async () => {
         // 公告加载失败不影响首页其他内容
       }),
     // 今日挑战（v0.41 /api/daily → v0.97.12 登录专属 + 按等级个性化选题，带 ×2
-    // 与完成态；未登录 enabled:false 整卡隐藏）
+    // 与完成态；未登录 enabled:false 整卡隐藏；v0.104.10 起只推荐没做过的题）
     gameApi
       .daily()
       .then((d) => {
@@ -177,8 +177,9 @@ onMounted(async () => {
         <span v-if="streakDays > 0" class="gq-flame" title="连续有 AC 的天数">🔥 连续 {{ streakDays }} 天</span>
       </div>
 
-      <!-- 今日挑战（v0.97.12 起登录专属：后端按账号等级个性化选题——同档无题逐环
-           外扩，人人各异的今日挑战；未登录/接口失败整卡隐藏，v0.41「今日一题」
+      <!-- 今日挑战（v0.97.12 起登录专属：后端按账号等级个性化选题——同档没有没做过
+           的题就逐环外扩，人人各异的今日挑战，v0.104.10 起只推荐没做过的题；未登录/
+           接口失败/没有没做过的题 enabled:false 整卡隐藏，v0.41「今日一题」
            降级卡随全站同题口径退役） -->
       <div v-if="daily" class="gcard" @click="router.push(`/problems/${daily.pid}`)">
         <div class="gc-main">

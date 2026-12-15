@@ -73,7 +73,8 @@ type RepoAPI interface {
 	EvaluateAchievements(ctx context.Context, uid, sid, pid int64, score int, judgedAt time.Time, perfectOneShot, isChallenge bool) ([]string, error)
 	// 排行榜快照原始行（v0.100 四榜合一；rankCache 的取数面）
 	RankBoard(ctx context.Context, limit int) ([]repo.RankRow, error)
-	// 今日挑战（v0.97.12 登录专属 + 按等级个性化，与判题发玉 isMyDaily 同源）
+	// 今日挑战（v0.97.12 登录专属 + 按等级个性化，v0.104.10 起只推荐没做过的题；
+	// 与判题发玉 isMyDaily 同源）
 	PickDailyProblem(ctx context.Context, uid int64) (*repo.Problem, error)
 	GetGameStats(ctx context.Context, uid int64) (*repo.GameStats, error)
 	RecentHeralds(ctx context.Context, limit int) ([]repo.HeraldRow, error)

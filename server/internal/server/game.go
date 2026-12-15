@@ -15,8 +15,8 @@ import (
 )
 
 // 今日挑战选题缓存（v0.97.12 随个性化从 stats 迁来）：按 (uid, 日期) 缓存选题结果
-// 30s——tier 三件套 + 最多 11 档池计数/取样不便宜（v0.66 压测 p50 曾 279ms）；
-// 条目量 = 登录用户数（与 identCache 同量级），按日键过期、常驻进程内存。
+// 30s——tier 三件套 + 做过题集一趟 + 最多 11 档池计数/取样不便宜（v0.66 压测 p50 曾
+// 279ms）；条目量 = 登录用户数（与 identCache 同量级），按日键过期、常驻进程内存。
 var (
 	dailyMu    sync.Mutex
 	dailyCache = map[int64]dailyEntry{}
@@ -31,8 +31,9 @@ type dailyEntry struct {
 const dailyCacheTTL = 30 * time.Second
 
 // GetDaily GET /api/daily —— 今日挑战（v0.97.12 起登录专属：未登录 enabled:false
-// 前端整卡隐藏；选题按账号等级个性化——种子 日期|uid 同日恒定、同档无题逐环外扩
-// ±1 档、兜底全池，人人各异的今日挑战；v0.41 全站同题与 solved_today 从众计数退役）。
+// 前端整卡隐藏；选题按账号等级个性化——种子 日期|uid 同日恒定、同档没有没做过的题
+// 就逐环外扩 ±1 档、兜底全池，人人各异的今日挑战；v0.104.10 起每一档都剔除该用户
+// 今天之前做过的题；v0.41 全站同题与 solved_today 从众计数退役）。
 func (h *Handlers) GetDaily(c *gin.Context) {
 	uid, _, _, logged := currentUser(c)
 	if !logged {
@@ -51,7 +52,7 @@ func (h *Handlers) GetDaily(c *gin.Context) {
 			return
 		}
 		if p == nil {
-			ok(c, gin.H{"enabled": false}) // 全站无可用题（空库）
+			ok(c, gin.H{"enabled": false}) // 没有没做过的可用题（空库 / 该用户全做过）
 			return
 		}
 		pid = p.ID

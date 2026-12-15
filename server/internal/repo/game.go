@@ -1,7 +1,8 @@
 package repo
 
 // 游戏感批数据地基（v0.41）：连击/坚持计数器（判题回写维护，v0.100 起随排行榜快照
-// 下发）、今日挑战（v0.97.12 起登录专属 + 按账号等级个性化确定性选题，首 AC 掉落 ×2）、
+// 下发）、今日挑战（v0.97.12 起登录专属 + 按账号等级个性化确定性选题，v0.104.10 起
+// 只推荐没做过的题，首 AC 掉落 ×2）、
 // 每日复仇（错题重战掉落 ×1.5）、成就判定、知识星图、降临横幅。
 // 总原则「钩住不施压」：只记正向数据，无任何惩罚状态。
 
@@ -139,19 +140,48 @@ func EffectiveStreakDays(streakDays int, lastAcDay string, now time.Time) int {
 	return streakDays
 }
 
-// ---- 今日挑战（v0.97.12 起登录专属 + 按账号等级个性化；v0.41 全站同题落库
-// dailyProblems 的旧口径退役）----
+// ---- 今日挑战（v0.97.12 起登录专属 + 按账号等级个性化，v0.104.10 起只推荐没做过的
+// 题；v0.41 全站同题落库 dailyProblems 的旧口径退役）----
 // 选题确定性不落库：种子 = 日期|uid（同日同人恒定，人人各异的「今日挑战」），
 // 从账号等级档起逐环外扩 ±1 档，档档皆空兜底全难度池——GetDaily 与判题发玉
 // isMyDaily 共用同一函数，同日重算必同题。
+//
+// 做过的题不推荐（v0.104.10）：题池每一档（含兜底）都剔除该用户做过的题，只从没做过的
+// 里选。剔除集只认「今天之前」做过的：当天做过的仍留在池里，选题全天不变——用户通过
+// 今日挑战后重算仍是这一题（首页留在「再做一遍」、isMyDaily 同源判定成立），×2 还是
+// 一天一次。若连当天的也算做过，通过一题它就出池、下一题顶上来，当天每道首过都会被
+// 判成今日挑战。
+
+// beijingDayStart t 所在北京日零点。
+func beijingDayStart(t time.Time) time.Time {
+	d := t.In(beijingZone)
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, beijingZone)
+}
+
+// dailyDonePIDs 该用户做过的题号（今日挑战题池的剔除集）：有公开提交（published ∧ 非取消
+// 成绩）且提交时间早于 since（今日零点）的题，通过与未通过都算——与个人主页「提交总数」、
+// 错题本的公开提交同口径；取消成绩的不算做过。
+func (r *Repo) dailyDonePIDs(ctx context.Context, uid int64, since time.Time) ([]int64, error) {
+	var pids []int64
+	err := r.submissions.Distinct(ctx, "pid", bson.M{
+		"uid": uid, "published": true,
+		"status":    bson.M{"$ne": StatusCancelled},
+		"createdAt": bson.M{"$lt": since},
+	}).Decode(&pids)
+	return pids, err
+}
 
 // dailyProblemFilter 今日挑战题池（沿用原全站每日一题口径）：公开未隐藏/未标
-// 重复、有测试数据（cases.0）的传统题；d>0 限同难度档，d=0 不限（兜底全池）。
-func dailyProblemFilter(d int) bson.M {
+// 重复、有测试数据（cases.0）的传统题；d>0 限同难度档，d=0 不限（兜底全池）；
+// done 非空时剔除这些题号（用户做过的题）。
+func dailyProblemFilter(d int, done []int64) bson.M {
 	f := bson.M{
 		"hidden": bson.M{"$ne": true}, "duplicate": bson.M{"$ne": true},
 		"visibility": "public", "cases.0": bson.M{"$exists": true},
 		"$or": bson.A{bson.M{"type": bson.M{"$exists": false}}, bson.M{"type": ""}},
+	}
+	if len(done) > 0 {
+		f["_id"] = bson.M{"$nin": done}
 	}
 	if d > 0 {
 		f["difficulty"] = d
@@ -160,15 +190,15 @@ func dailyProblemFilter(d int) bson.M {
 }
 
 // dailyPickAt 难度档池内按种子确定性取一题 pid（池空/失败返回 0）。
-func (r *Repo) dailyPickAt(ctx context.Context, seed string, d int) int64 {
-	n, err := r.problems.CountDocuments(ctx, dailyProblemFilter(d))
+func (r *Repo) dailyPickAt(ctx context.Context, seed string, d int, done []int64) int64 {
+	n, err := r.problems.CountDocuments(ctx, dailyProblemFilter(d, done))
 	if err != nil || n == 0 {
 		return 0
 	}
 	h := fnv.New32a()
 	h.Write([]byte(seed))
 	skip := int64(h.Sum32() % uint32(n))
-	cur, err := r.problems.Find(ctx, dailyProblemFilter(d),
+	cur, err := r.problems.Find(ctx, dailyProblemFilter(d, done),
 		options.Find().SetProjection(bson.M{"_id": 1}).
 			SetSort(bson.D{{Key: "_id", Value: 1}}).SetSkip(skip).SetLimit(1))
 	if err != nil {
@@ -187,9 +217,15 @@ func (r *Repo) dailyPickAt(ctx context.Context, seed string, d int) int64 {
 	return p.ID
 }
 
-// PickDailyProblem 该用户今日挑战题（含标题/难度元数据；全站无可用题返回 nil）。
+// PickDailyProblem 该用户今日挑战题（含标题/难度元数据；没有没做过的可用题返回 nil）。
+// 种子与剔除集的日界取同一时刻，避免跨零点时两边各算一天。
 func (r *Repo) PickDailyProblem(ctx context.Context, uid int64) (*Problem, error) {
-	seed := beijingDay(time.Now()) + "|" + strconv.FormatInt(uid, 10)
+	now := time.Now()
+	seed := beijingDay(now) + "|" + strconv.FormatInt(uid, 10)
+	done, err := r.dailyDonePIDs(ctx, uid, beijingDayStart(now))
+	if err != nil {
+		return nil, err
+	}
 	tier := r.UserTier(ctx, uid)
 	tried := [11]bool{}
 	for ring := 0; ring < 10; ring++ {
@@ -198,12 +234,12 @@ func (r *Repo) PickDailyProblem(ctx context.Context, uid int64) (*Problem, error
 				continue
 			}
 			tried[d] = true
-			if pid := r.dailyPickAt(ctx, seed, d); pid != 0 {
+			if pid := r.dailyPickAt(ctx, seed, d, done); pid != 0 {
 				return r.GetProblemMeta(ctx, pid)
 			}
 		}
 	}
-	pid := r.dailyPickAt(ctx, seed, 0) // 全档皆空兜底全难度池
+	pid := r.dailyPickAt(ctx, seed, 0, done) // 全档皆空兜底全难度池
 	if pid == 0 {
 		return nil, nil
 	}
