@@ -7,13 +7,15 @@
 // 预览 = POST /api/render 服务端渲染（与写入口径同一把 lute 同一套消毒），
 // 「编辑器里看到的 = 发布后看到的」；断网/限频预览区降级提示，编辑与保存不受阻。
 // 图片：粘贴/拖入/工具栏直传 /api/uploads（服务端零改动，沿用 Vditor 约定信封）。
+// 题面附件（v0.104.11）：题面场景传 attachPid 才开——zip 经工具栏/粘贴/拖入上传到本题
+// 资产空间，光标处插下载链接；其余场景 zip 仍按非图片跳过。
 // Vditor 时代补丁全部退役：undo 补同步（updateListener 原生覆盖）、主题单例复位
 // （预览恒站内 .soj-md 真实排版）、全屏 overflow 兜底（自管）、MutationObserver
 // （按钮是自己的 DOM）、量高补丁（autoHeight 由 CSS overflow 自然生长）。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Bold, Code, Columns2, FileCode, Heading1, Heading2, Heading3, Image as ImageIcon, Italic,
-  Link2, List, ListOrdered, ListTodo, Maximize, Minimize, Minus, Redo2, Sigma, SquareCode,
+  Link2, List, ListOrdered, ListTodo, Maximize, Minus, Paperclip, Redo2, Sigma, SquareCode,
   SquareSigma, Strikethrough, Table as TableIcon, TextQuote, Undo2,
 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
@@ -25,7 +27,7 @@ import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 
-import { authApi, mdApi } from '@/api'
+import { authApi, mdApi, problemApi } from '@/api'
 import MdView from '@/components/MdView.vue'
 import { useListener } from '@/composables/useWindowListener'
 import { useUserStore } from '@/stores/user'
@@ -41,11 +43,14 @@ const props = withDefaults(
     variant?: 'full' | 'compact'
     /** 高度随内容自生长（v0.9.3；v0.9.5 起不设视口上限）：短内容不留空白，普通编辑随内容长高 */
     autoHeight?: boolean
+    /** 题面附件（v0.104.11）：传入题目 ID 才出「上传附件（zip）」钮——附件挂在已存在的题上 */
+    attachPid?: number
   }>(),
   {
     height: '560px',
     variant: 'full',
     autoHeight: false,
+    attachPid: undefined,
   },
 )
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
@@ -75,6 +80,7 @@ const toolbarEl = ref<HTMLDivElement>()
 const editorHost = ref<HTMLDivElement>()
 const previewPane = ref<HTMLDivElement>()
 const fileInput = ref<HTMLInputElement>()
+const attachInput = ref<HTMLInputElement>()
 
 // CM6 经静态 import 进编辑器懒 chunk（薄壳 MdEditor 异步加载，主包零增量；
 // 与 CodeEditor 共享 codemirror 公共 chunk）。类型走 any 与 CodeEditor 同口径。
@@ -274,13 +280,30 @@ const CODE_SNIPPET = '\n```\n\n```\n'
 // ---- 图片上传：粘贴/拖入/工具栏三入口，直传 /api/uploads 后插 md ----
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const IMAGE_MAX = 5 * 1024 * 1024
+// 题面附件（zip）单个上限，与服务端同口径
+const ATTACH_MAX = 32 * 1024 * 1024
 
 function pickImage() {
   fileInput.value?.click()
 }
 
+function isZipFile(f: File) {
+  return /\.zip$/i.test(f.name)
+}
+
 async function uploadFiles(files: FileList | File[]) {
-  const list = Array.from(files).filter((f) => {
+  const all = Array.from(files)
+  // zip 走题面附件（仅 attachPid 场景）；其余按图片处理
+  for (const z of all.filter((f) => isZipFile(f))) {
+    if (!props.attachPid) {
+      ElMessage.warning(`已跳过非图片文件：${z.name}`)
+    } else if (z.size > ATTACH_MAX) {
+      ElMessage.warning(`已跳过超过 32MB 的附件：${z.name}`)
+    } else {
+      void uploadAttachment(z)
+    }
+  }
+  const list = all.filter((f) => !isZipFile(f)).filter((f) => {
     if (!IMAGE_TYPES.includes(f.type)) {
       ElMessage.warning(`已跳过非图片文件：${f.name}`)
       return false
@@ -306,6 +329,39 @@ async function uploadFiles(files: FileList | File[]) {
       inner = view.state.doc.toString()
       emit('update:modelValue', inner)
     }
+  } catch {
+    // 拦截器已 toast
+  } finally {
+    uploadingCount.value--
+  }
+}
+
+// ---- 题面附件（v0.104.11）：工具栏 / 粘贴 / 拖入 zip → 上传到本题资产空间，光标处插下载链接 ----
+function pickAttachment() {
+  attachInput.value?.click()
+}
+
+function onAttachChange() {
+  const f = attachInput.value?.files?.[0]
+  if (f) {
+    if (f.size > ATTACH_MAX) {
+      ElMessage.warning(`已跳过超过 32MB 的附件：${f.name}`)
+    } else {
+      void uploadAttachment(f)
+    }
+  }
+  if (attachInput.value) attachInput.value.value = ''
+}
+
+async function uploadAttachment(file: File) {
+  if (!view || !props.attachPid) return
+  uploadingCount.value++
+  try {
+    const res = await problemApi.uploadAttachment(props.attachPid, file)
+    const pos = view.state.selection.main.to
+    view.dispatch({ changes: [{ from: pos, insert: `[${res.name}](${res.url})\n` }] })
+    inner = view.state.doc.toString()
+    emit('update:modelValue', inner)
   } catch {
     // 拦截器已 toast
   } finally {
@@ -436,6 +492,14 @@ function onFileChange() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
+// 题面附件钮：仅在 attachPid 场景挂进工具栏（题面编辑页）
+const attachmentTool: ToolItem = {
+  key: 'attachment',
+  title: '上传附件（zip，插入下载链接；也可直接粘贴/拖入）',
+  icon: Paperclip,
+  run: pickAttachment,
+}
+
 const toolbar = computed<{ items: ToolItem[]; dividerAfter?: boolean }[]>(() => {
   const group = (items: ToolItem[]): { items: ToolItem[] } => ({ items })
   const doc: { items: ToolItem[] }[] = [
@@ -464,6 +528,7 @@ const toolbar = computed<{ items: ToolItem[]; dividerAfter?: boolean }[]>(() => 
       { key: 'table', title: '表格', icon: TableIcon, run: () => insertBlock(TABLE_SNIPPET) },
       { key: 'hr', title: '分隔线', icon: Minus, run: () => insertBlock('\n---\n') },
       { key: 'image', title: '插入图片（也可直接粘贴/拖入）', icon: ImageIcon, run: pickImage },
+      ...(props.attachPid ? [attachmentTool] : []),
     ]),
     group([
       { key: 'undo', title: '撤销（Ctrl+Z）', icon: Undo2, run: () => view && undo(view) },
@@ -630,7 +695,7 @@ onBeforeUnmount(() => {
           <component :is="item.icon" v-if="item.icon" :size="15" :stroke-width="1.8" />
         </button>
       </template>
-      <span v-if="uploadingCount > 0" class="md-upload-hint">图片上传中…</span>
+      <span v-if="uploadingCount > 0" class="md-upload-hint">上传中…</span>
       <span class="md-toolbar-spacer" />
       <button
         type="button"
@@ -697,13 +762,21 @@ onBeforeUnmount(() => {
     <div v-if="autoHeight && !userSized" class="md-resize-handle" @mousedown="startResize" />
 
       <input
-      ref="fileInput"
-      type="file"
-      accept="image/png,image/jpeg,image/gif,image/webp"
-      multiple
-      hidden
-      @change="onFileChange"
-    />
+        ref="fileInput"
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        multiple
+        hidden
+        @change="onFileChange"
+      />
+      <input
+        v-if="props.attachPid"
+        ref="attachInput"
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        @change="onAttachChange"
+      />
   </div>
 </template>
 

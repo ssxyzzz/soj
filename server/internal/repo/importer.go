@@ -494,7 +494,8 @@ func (im *Importer) ImportDir(ctx context.Context, dir string) (*Problem, error)
 	}
 	meta.Difficulty = d
 
-	// 来源（2026-10-25 双树）：标题方括号线索 → 来源标签树节点匹配，匹配不上直接丢弃
+	// 来源（2026-10-25 双树）：表单节点 ID（网页建题的标签树选择器）> 标题方括号线索
+	// 匹配来源标签树节点，匹配不上直接丢弃
 	metaTagIDs, err := im.resolveMetaTags(ctx, meta.Title)
 	if err != nil {
 		return nil, err
@@ -1103,9 +1104,16 @@ func hiddenPtr(v bool) *bool {
 	return nil
 }
 
-// resolveMetaTags 来源线索归一（2026-10-25 双树）：标题方括号识别（ParseSourceHint）
-// → 来源标签树节点匹配；匹配不上的线索直接丢弃（rawTags 待认领机制随之退役）。
+// resolveMetaTags 来源标签归一为标签树节点 ID：MetaTagIDs 非空（网页建题表单的标签树
+// 选择器）时校验存在直接用；否则按标题方括号线索（ParseSourceHint）匹配节点，匹配不上
+// 的线索直接丢弃。与 resolveTags「表单 > 线索」同口径。
 func (im *Importer) resolveMetaTags(ctx context.Context, title string) ([]int64, error) {
+	if len(im.MetaTagIDs) > 0 {
+		if err := im.Repo.ValidateMetaTagRefs(ctx, im.MetaTagIDs); err != nil {
+			return nil, err
+		}
+		return im.MetaTagIDs, nil
+	}
 	return im.Repo.MatchMetaTags(ctx, ParseSourceHint(title)), nil
 }
 

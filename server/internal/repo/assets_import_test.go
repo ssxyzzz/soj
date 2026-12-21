@@ -2,10 +2,12 @@ package repo
 
 // v0.31 资产链集成测试（真 Mongo，本地不可达自动 skip 同 openTestRepo）：
 // assets 包导入 + 相对引用/外链转存改写（statementHtml 渲染前）、失败降级、
-// ReplaceData 不波及 assets、保存后异步转存的定点替换、单次张数上限。
+// ReplaceData 不波及 assets、保存后异步转存的定点替换、单次张数上限；
+// 题面附件随包导入与导出往返、建题表单的标签树标签落库（v0.104.11）。
 // 外链服务器走 httptest + NewWithCheck 注入放行回环（生产口径拒回环）。
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 	"testing"
 
 	"soj/internal/safefetch"
+	"soj/internal/testdata"
 )
 
 var testPNG = []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0}
@@ -281,5 +284,133 @@ func TestTransferImageCountBudget(t *testing.T) {
 	}
 	if strings.Contains(got.Statement, srv.URL+"/n0.png") {
 		t.Fatalf("前 20 张应已转存")
+	}
+}
+
+// importWithTitle 造一个指定标题的题包并导入（标题线索 / 表单标签的对照用）。
+func importWithTitle(t *testing.T, im *Importer, title string) (*Problem, error) {
+	t.Helper()
+	dir := t.TempDir()
+	writeAssetProblemDir(t, dir, "题面", nil)
+	yaml := "title: \"" + title + "\"\ndifficulty: 3\n"
+	if err := os.WriteFile(filepath.Join(dir, "problem.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return im.ImportDir(context.Background(), dir)
+}
+
+// 题面附件随题包导入：assets/ 下的 zip 按内容寻址 + 原名落库、题面相对引用与图片同一条链
+// 改写成站内 URL（statementHtml 渲染之前）；伪装 zip 跳过、其引用保持相对形态；
+// 导出形态（文件名与引用都带哈希前缀）再导入落到同一个库内名。
+func TestImportStatementAttachments(t *testing.T) {
+	im := newAssetImporter(t, false)
+	ctx := context.Background()
+	zipA := testZipBytes(t, "string/1.in", "3\n")
+	dir := t.TempDir()
+	writeAssetProblemDir(t, dir,
+		"[string.zip](assets/string.zip) ![图](assets/x.png) [坏](assets/lie.zip) [缺](assets/missing.zip)",
+		map[string][]byte{"x.png": testPNG, "string.zip": zipA, "lie.zip": []byte("<html/>")})
+	p, err := im.ImportDir(ctx, dir)
+	if err != nil {
+		t.Fatalf("ImportDir: %v", err)
+	}
+	got, err := im.Repo.GetProblem(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	for _, f := range assetFiles(t, im.DataDir, p.ID) {
+		if display, ok := AttachmentDisplayName(f); ok {
+			stored = f
+			if display != "string.zip" {
+				t.Fatalf("附件下载文件名 = %q", display)
+			}
+		}
+	}
+	if stored == "" {
+		t.Fatal("附件未落库")
+	}
+	onDisk, err := testdata.ReadAll(testdata.NewLocalFS(im.DataDir), p.ID, "assets/"+stored)
+	if err != nil || !bytes.Equal(onDisk, zipA) {
+		t.Fatalf("附件落盘内容不一致: err=%v", err)
+	}
+	site := "/problems/" + strconv.FormatInt(p.ID, 10) + "/assets/" + stored
+	if !strings.Contains(got.Statement, "[string.zip]("+site+")") {
+		t.Fatalf("附件引用未改写成站内 URL: %s", got.Statement)
+	}
+	if strings.Contains(got.Statement, "assets/string.zip") {
+		t.Fatalf("已落库的附件引用不应保持相对形态: %s", got.Statement)
+	}
+	if !strings.Contains(got.Statement, "[坏](assets/lie.zip)") || !strings.Contains(got.Statement, "[缺](assets/missing.zip)") {
+		t.Fatalf("未落库的引用应原样保留: %s", got.Statement)
+	}
+	if !strings.Contains(got.StatementHtml, site) {
+		t.Fatalf("statementHtml 应由改写后的题面渲染: %s", got.StatementHtml)
+	}
+
+	// 导出逆改写 → 再导入：幂等
+	rel := RewriteSiteAssetsToRelative(got.Statement, p.ID)
+	if !strings.Contains(rel, "[string.zip](assets/"+stored+")") {
+		t.Fatalf("导出应把附件引用逆改写成库内名的相对引用: %s", rel)
+	}
+	dir2 := t.TempDir()
+	writeAssetProblemDir(t, dir2, rel, map[string][]byte{stored: zipA})
+	p2, err := im.ImportDir(ctx, dir2)
+	if err != nil {
+		t.Fatalf("导出形态再导入: %v", err)
+	}
+	got2, _ := im.Repo.GetProblem(ctx, p2.ID)
+	site2 := "/problems/" + strconv.FormatInt(p2.ID, 10) + "/assets/" + stored
+	if !strings.Contains(got2.Statement, "[string.zip]("+site2+")") {
+		t.Fatalf("导出形态再导入应落到同一个库内名: %s", got2.Statement)
+	}
+	if files := assetFiles(t, im.DataDir, p2.ID); len(files) != 1 || files[0] != stored {
+		t.Fatalf("再导入应恰落 1 个同名附件，得到 %v", files)
+	}
+}
+
+// 建题表单选的标签树标签落库（表单 > 标题线索）；没选时仍按标题方括号线索匹配。
+func TestImportMetaTagIDsFromForm(t *testing.T) {
+	im := newAssetImporter(t, false)
+	ctx := context.Background()
+	if _, err := im.Repo.EnsureDefaultMetaTagTree(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := im.Repo.GetMetaTagTree(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := TagNameLookup(tree)
+	cspj, year := byName["CSP-J"], byName["2026"]
+	if cspj == 0 || year == 0 {
+		t.Fatalf("种子树缺 CSP-J / 2026 节点")
+	}
+
+	// 表单只选了「CSP-J」：标题里的 2026 线索不混入
+	im.MetaTagIDs = []int64{cspj}
+	p, err := importWithTitle(t, im, "[CSP-J 2026] 表单优先")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := im.Repo.GetProblem(ctx, p.ID)
+	if len(got.MetaTags) != 1 || got.MetaTags[0] != cspj {
+		t.Fatalf("表单选的标签未落库: %v", got.MetaTags)
+	}
+
+	// 没选：标题线索照旧
+	im.MetaTagIDs = nil
+	p2, err := importWithTitle(t, im, "[CSP-J 2026] 标题线索")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got2, _ := im.Repo.GetProblem(ctx, p2.ID)
+	if len(got2.MetaTags) != 2 {
+		t.Fatalf("标题线索应命中 CSP-J 与 2026: %v", got2.MetaTags)
+	}
+
+	// 选了树里不存在的节点：导入失败并报因
+	im.MetaTagIDs = []int64{99999999}
+	if _, err := importWithTitle(t, im, "[CSP-J 2026] 坏节点"); err == nil {
+		t.Fatal("不存在的标签树节点应导入失败")
 	}
 }

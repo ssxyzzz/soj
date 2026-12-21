@@ -498,14 +498,15 @@ function onSubmitClick() {
                   label=""
                   :tip="form.type === 'objective'
                     ? '可选；小题的题干在下方小题列表里填写'
-                    : 'Markdown 编辑，可直接粘贴/拖入图片，公式用 $$…$$'"
+                    : 'Markdown 编辑，可直接粘贴/拖入图片，公式用 $$…$$' + (pid ? '；zip 附件用工具栏回形针上传，自动插入下载链接' : '；附件（zip）保存题目后可在编辑页上传')"
                 />
               </div>
             </div>
           </div>
 
           <el-form-item>
-            <MdEditor v-model="statement" auto-height />
+            <!-- 编辑模式传题号：题面编辑器才出「上传附件」钮（v0.104.11，附件挂在已存在的题上） -->
+            <MdEditor v-model="statement" auto-height :attach-pid="pid" />
           </el-form-item>
 
           <!-- 客观题整卷（v0.9.3）：小题列表（增删/排序 + 每题题干/选项/答案/解析/分值） -->

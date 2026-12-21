@@ -382,6 +382,15 @@ export const problemApi = {
     get<SubmissionListResult>(`/problems/${id}/my-submissions`, { page, page_size: pageSize }),
   setStatement: (id: number, md: string) =>
     patch<{ id: number }>(`/problems/${id}/statement`, { md }),
+  // 题面附件（zip，v0.104.11）：上传后落本题资产空间，返回站内 URL / 下载文件名 / 字节数；
+  // 单个上限 32MB，给 2 分钟上传余量（默认 20s 不够慢网大包）
+  uploadAttachment: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return client
+      .post<ApiResponse<{ url: string; name: string; size: number }>>(`/problems/${id}/assets`, form, { timeout: 120_000 })
+      .then((r) => r.data.data)
+  },
   boards: (id: number) => get<BoardsResult>(`/problems/${id}/boards`),
   selfTest: (id: number, language: string, code: string, input: string) =>
     post<SelfTestResult>(`/problems/${id}/run`, { language, code, input }),

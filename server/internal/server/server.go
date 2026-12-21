@@ -269,6 +269,9 @@ func Run(ctx context.Context, deps *Deps) {
 			// 拆出——重测权与编辑权解耦）；按赛（组织者，round.go 注册，不受此位约束）
 			authed.POST("/problems/:id/rejudge-all", RequirePerm(repo.PermSubmissionRejudge), h.RejudgeProblem)
 			authed.POST("/problems/:id/testdata", RequirePermAny(repo.PermProblemEditAll, repo.PermProblemEditOwn), h.ReplaceProblemTestdata)
+			// 题面附件（zip，v0.104.11）：编辑页上传，落本题资产空间；公开读取在根路径
+			// /problems/:id/assets/:file（见上方 ServeProblemAsset 注释），权限与改题面同口径
+			authed.POST("/problems/:id/assets", RequirePermAny(repo.PermProblemEditAll, repo.PermProblemEditOwn), h.UploadProblemAttachment)
 			// 数据 zip 暂存上传（v0.97.15）：建题/编辑页选包即传、确认才生效；静态段
 			// 与 /problems/:id/... 参数路由同级（gin 静态优先匹配，/problems/export 同先例）
 			authed.POST("/problems/testdata/stage", RequirePermAny(repo.PermProblemCreate, repo.PermProblemEditAll, repo.PermProblemEditOwn), h.StageTestdata)

@@ -43,11 +43,14 @@ const props = withDefaults(
     variant?: 'full' | 'compact'
     /** 高度随内容自生长（v0.9.3；v0.9.5 起不设视口上限）：短内容不留大片空白 */
     autoHeight?: boolean
+    /** 题面附件（v0.104.11）：传入题目 ID 才出「上传附件（zip）」钮——附件挂在已存在的题上 */
+    attachPid?: number
   }>(),
   {
     height: '560px',
     variant: 'full',
     autoHeight: false,
+    attachPid: undefined,
   },
 )
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
@@ -59,6 +62,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
     :height="props.height"
     :variant="props.variant"
     :auto-height="props.autoHeight"
+    :attach-pid="props.attachPid"
     @update:model-value="(v: string) => emit('update:modelValue', v)"
   />
 </template>
