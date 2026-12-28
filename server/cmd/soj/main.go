@@ -56,8 +56,6 @@ func main() {
 	}
 	cleanupStaleTemp(cfg)
 
-	sb := sandbox.New(cfg.SandboxAddr)
-
 	// 题目导入模式：导入后退出（题面外链图急切转存，v0.31）
 	if *importDir != "" {
 		imp := &repo.Importer{Repo: r, DataDir: cfg.DataDir, TransferImages: true}
@@ -89,6 +87,14 @@ func main() {
 		slog.Info("备份已生成", "component", "backup", "path", path)
 		return
 	}
+
+	budget, err := cfg.SandboxBudget()
+	if err != nil {
+		fatal("boot", "沙箱内存配置错误", "error", err)
+	}
+	sb := sandbox.New(cfg.SandboxAddr)
+	sb.Budget = r.SandboxBudget(budget)
+	slog.Info("沙箱内存预算", "component", "judge", "total", cfg.SandboxMemLimit, "reserve", cfg.SandboxMemReserve, "availableBytes", budget)
 
 	// 种子题目：仅 Web 模式导入（多实例时避免重复导入竞争）
 	if !*judgeOnly && cfg.SeedDir != "" {

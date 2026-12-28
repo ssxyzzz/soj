@@ -1,9 +1,31 @@
 package sandbox
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
+
+func TestCmdStackLimitJSON(t *testing.T) {
+	const limit = 4 << 30
+	for _, stack := range []int64{0, limit} {
+		data, err := json.Marshal(Cmd{MemoryLimit: limit, StackLimit: stack})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		got, present := fields["stackLimit"]
+		if stack == 0 && present {
+			t.Errorf("默认栈应省略 stackLimit，得到 %s", data)
+		}
+		if stack != 0 && string(got) != "4294967296" {
+			t.Errorf("stackLimit 应按字节传递 4 GiB，得到 %s", data)
+		}
+	}
+}
 
 func TestStaleFileID(t *testing.T) {
 	const id = "L3HKOTZD"

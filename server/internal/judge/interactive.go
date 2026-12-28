@@ -1,11 +1,7 @@
 package judge
 
-// 交互题判题（v0.9.2）：interactor 与选手程序在同一个 go-judge 请求里双进程并行，
-// 用命名管道互连（go-judge 语义：{name,max} 为生产端写管道，{name} 为消费端读管道）：
-//
-//	interactor: stdin=消费 p-user（读选手输出）、stdout=生产 p-inter（写给选手）、
-//	            stderr=收集反馈；测试输入 copyIn 进工作目录，由 argv[1] 引用
-//	选手程序:   stdin=消费 p-inter、stdout=生产 p-user、stderr=收集
+// 交互题判题：交互器与选手程序由 go-judge 同时运行，stdin/stdout 双向直连。
+// 交互器通过 argv[1] 读取测试点输入，stderr 收集反馈。
 //
 // 判分约定（v1 明确子集）：interactor 退出码 0 = 该测试点通过、非 0 = 不通过，
 // stderr 末行作为反馈进测试点明细；选手进程异常按其自身状态（TLE/MLE/RE）计。
@@ -70,6 +66,33 @@ func (ir *interactorRunner) recompile(ctx context.Context) (string, error) {
 	return ir.ensureCompiled(ctx)
 }
 
+// runPair 执行一个交互测试点。两条命令各有独立的题目限额，stdin/stdout 由 pipeMapping 接管。
+func (ir *interactorRunner) runPair(ctx context.Context, l *lang.Language, fileID, code, irID, input string) ([]sandbox.Result, error) {
+	newPeer := func(args []string) sandbox.Cmd {
+		cmd := newRunCmd(args, ir.p.TimeLimitMS, ir.p.MemoryLimitKB)
+		cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
+		cmd.Files = []sandbox.File{sandbox.Null(), sandbox.Null(), sandbox.Pipe("stderr", maxStderr)}
+		cmd.CopyOut = []string{"stderr"}
+		return cmd
+	}
+	interCmd := newPeer([]string{"./main", "input.txt"})
+	interCmd.CopyIn = map[string]sandbox.CopyFile{
+		"main":      {FileID: irID},
+		"input.txt": sandbox.CopyContent(input),
+	}
+	userCmd := newPeer(l.RunArgs)
+	if l.NeedCompile {
+		userCmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
+	} else {
+		userCmd.CopyIn = map[string]sandbox.CopyFile{l.SourceFile: sandbox.CopyContent(code)}
+	}
+	pipes := []sandbox.PipeMap{
+		{In: sandbox.PipeIndex{Index: 1, Fd: 1}, Out: sandbox.PipeIndex{Index: 0, Fd: 0}}, // 选手 stdout → 交互器 stdin
+		{In: sandbox.PipeIndex{Index: 0, Fd: 1}, Out: sandbox.PipeIndex{Index: 1, Fd: 0}}, // 交互器 stdout → 选手 stdin
+	}
+	return ir.j.Sandbox.RunPiped(ctx, []sandbox.Cmd{interCmd, userCmd}, pipes)
+}
+
 // evaluateInteractive 交互题主判：逐测试点双进程管道执行。
 func (j *Judger) evaluateInteractive(ctx context.Context, sub *repo.Submission, l *lang.Language, fileID string, p *repo.Problem, prog *progressReporter) (status string, timeMS, memKB, score int, info string, detail []*repo.CaseResult) {
 	ir := j.interactorRunnerFor(p)
@@ -85,8 +108,6 @@ func (j *Judger) evaluateInteractive(ctx context.Context, sub *repo.Submission, 
 	passed := 0
 	sumTime, sumMem := 0, 0
 	failStatus, failInfo := "", ""
-	cpu := int64(p.TimeLimitMS) * int64(time.Millisecond)
-	mem := int64(p.MemoryLimitKB) << 10
 
 	for i, tc := range p.Cases {
 		if cancelReq, lost := j.checkStop(ctx, sub); lost {
@@ -94,57 +115,13 @@ func (j *Judger) evaluateInteractive(ctx context.Context, sub *repo.Submission, 
 		} else if cancelReq {
 			return repo.StatusCancelled, sumTime, sumMem, 0, "已取消评测", detail
 		}
-		input, err := testdata.ReadAll(j.Provider, p.ID, tc.InName)
+		data, err := testdata.ReadAll(j.Provider, p.ID, tc.InName)
 		if err != nil {
 			return repo.StatusSystemError, sumTime, sumMem, partialScore(passed, n), "读取输入文件失败: " + err.Error(), detail
 		}
 
-		// 双进程直连（pipeMapping）：go-judge 的 stdin 不吃命名管道消费端，必须走映射表：
-		//   cmd0 interactor  stdin←选手stdout  stdout→选手stdin  stderr 收集
-		//   cmd1 选手        对称；Files 槽位传 nil 表示由 pipeMapping 接管
-		interCmd := sandbox.Cmd{
-			Args: []string{"./main", "input.txt"}, // 交互器编译产物以 copyIn 名 "main" 拷入工作目录
-			Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin"},
-			Files: []sandbox.File{
-				sandbox.Null(),                    // stdin：pipeMapping 接入
-				sandbox.Null(),                    // stdout：pipeMapping 接出
-				sandbox.Pipe("stderr", maxStderr), // 反馈收集（标准名，Result.Stderr 读取）
-			},
-			CPULimit:    cpu,
-			ClockLimit:  cpu * 3,
-			MemoryLimit: mem,
-			ProcLimit:   64,
-			CopyIn: map[string]sandbox.CopyFile{
-				"main":      {FileID: irID},
-				"input.txt": sandbox.CopyContent(string(input)),
-			},
-			CopyOut: []string{"stderr"},
-		}
-		userCmd := sandbox.Cmd{
-			Args: l.RunArgs,
-			Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin"},
-			Files: []sandbox.File{
-				sandbox.Null(), // stdin：pipeMapping 接入（交互器输出）
-				sandbox.Null(), // stdout：pipeMapping 接出（选手输出）
-				sandbox.Pipe("stderr", maxStderr),
-			},
-			CPULimit:    cpu,
-			ClockLimit:  cpu * 3,
-			MemoryLimit: mem,
-			ProcLimit:   64,
-			CopyOut:     []string{"stderr"},
-		}
-		if l.NeedCompile {
-			userCmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
-		} else {
-			userCmd.CopyIn = map[string]sandbox.CopyFile{l.SourceFile: sandbox.CopyContent(sub.Code)}
-		}
-
-		pipes := []sandbox.PipeMap{
-			{In: sandbox.PipeIndex{Index: 1, Fd: 1}, Out: sandbox.PipeIndex{Index: 0, Fd: 0}}, // 选手 stdout → 交互器 stdin
-			{In: sandbox.PipeIndex{Index: 0, Fd: 1}, Out: sandbox.PipeIndex{Index: 1, Fd: 0}}, // 交互器 stdout → 选手 stdin
-		}
-		results, err := j.Sandbox.RunPiped(ctx, []sandbox.Cmd{interCmd, userCmd}, pipes)
+		input := string(data)
+		results, err := ir.runPair(ctx, l, fileID, sub.Code, irID, input)
 		if err != nil && sandbox.StaleFileID(err, irID) {
 			// 沙箱容器重建/清理/TTL 过期会让题目元数据里的 fileId 失效：清缓存重编
 			// 一次再跑，与 checker 的失效兜底同口径，避免整道交互题直接 System Error。
@@ -152,8 +129,7 @@ func (j *Judger) evaluateInteractive(ctx context.Context, sub *repo.Submission, 
 			if err != nil {
 				return repo.StatusSystemError, sumTime, sumMem, partialScore(passed, n), "交互器缓存失效且重编失败: " + err.Error(), detail
 			}
-			interCmd.CopyIn["main"] = sandbox.CopyFile{FileID: irID}
-			results, err = j.Sandbox.RunPiped(ctx, []sandbox.Cmd{interCmd, userCmd}, pipes)
+			results, err = ir.runPair(ctx, l, fileID, sub.Code, irID, input)
 		}
 		if err != nil {
 			return repo.StatusSystemError, sumTime, sumMem, partialScore(passed, n), "沙箱调用失败: " + err.Error(), detail

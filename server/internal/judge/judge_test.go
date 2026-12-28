@@ -147,9 +147,15 @@ func TestWAFileIOHint(t *testing.T) {
 	}
 }
 
-// TestCaseVerdictSignalHint RE 明细可读性：Signalled（被信号终止）按信号编号翻成成因
-// 提示（如 11 = SIGSEGV 段错误，含爆栈改非递归的指引）；自行非零退出与被信号终止
-// 文案可区分；stderr 仅在非空时拼接（不再出现裸编号与尾逗号）。
+func TestCaseVerdictMemoryLimit(t *testing.T) {
+	res := &sandbox.Result{Status: "Memory Limit Exceeded", ExitStatus: 9}
+	cs, status, msg := caseVerdict(res, "", "", outputComparer{})
+	if cs != "MLE" || status != repo.StatusMLE || !strings.Contains(msg, "栈空间上限与题目内存限制相同") || !strings.Contains(msg, "递归过深") {
+		t.Errorf("内存超限判定与提示异常：%s %s %q", cs, status, msg)
+	}
+}
+
+// 信号终止与自行非零退出应可区分，stderr 仅在非空时拼接。
 func TestCaseVerdictSignalHint(t *testing.T) {
 	cmp := outputComparer{}
 	cases := []struct {
@@ -159,10 +165,10 @@ func TestCaseVerdictSignalHint(t *testing.T) {
 		wantGone  string   // 明细不得出现的旧文案片段
 	}{
 		{
-			name:      "信号11翻段错误含爆栈指引",
+			name:      "信号11保留段错误提示",
 			res:       sandbox.Result{Status: "Signalled", ExitStatus: 11},
-			wantParts: []string{"运行时错误：段错误", "SIGSEGV", "递归过深爆栈"},
-			wantGone:  "退出状态",
+			wantParts: []string{"运行时错误：段错误", "SIGSEGV", "数组越界", "空指针"},
+			wantGone:  "递归",
 		},
 		{
 			name:      "信号8翻算术错误",

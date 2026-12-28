@@ -462,7 +462,7 @@ var signalHints = map[int]string{
 	6:  "程序主动中止（SIGABRT，常见于断言失败、double free 或内存申请失败）",
 	7:  "总线错误（SIGBUS，常见于数组越界或未对齐访问）",
 	8:  "算术错误（SIGFPE，常见于除以零或模零）",
-	11: "段错误（SIGSEGV，常见于数组越界、空指针解引用或递归过深爆栈；深度大的树/图题建议改用非递归写法）",
+	11: "段错误（SIGSEGV，请检查数组越界、空指针解引用或过大的局部数组）",
 	13: "管道破裂（SIGPIPE，读取端已关闭仍在写入）",
 	24: "超出 CPU 限额（SIGXCPU）",
 	31: "非法系统调用（SIGSYS）",
@@ -489,7 +489,7 @@ func caseVerdict(res *sandbox.Result, progOut, ans string, cmp outputComparer) (
 	case "Time Limit Exceeded":
 		return "TLE", repo.StatusTLE, "超出时间限制"
 	case "Memory Limit Exceeded":
-		return "MLE", repo.StatusMLE, "超出内存限制"
+		return "MLE", repo.StatusMLE, "超出内存限制。栈空间上限与题目内存限制相同，递归过深也可能超限"
 	case "Nonzero Exit Status", "Non Zero Exit Status", "Signalled": // 两种拼写均兼容（实测为 Nonzero）
 		var msg string
 		if res.Status == "Signalled" {
@@ -834,6 +834,21 @@ func SetCompileConcurrency(n int) {
 	}
 }
 
+// newRunCmd 统一选手程序、自测、校验器和交互器的运行限额。栈计入总内存。
+// 编译使用独立限额，由 compile 单独构造命令。
+func newRunCmd(args []string, timeMS, memoryKB int) sandbox.Cmd {
+	cpu := int64(timeMS) * int64(time.Millisecond)
+	mem := int64(memoryKB) << 10
+	return sandbox.Cmd{
+		Args:        args,
+		CPULimit:    cpu,
+		ClockLimit:  cpu * 3,
+		MemoryLimit: mem,
+		StackLimit:  mem,
+		ProcLimit:   64,
+	}
+}
+
 // runOne 执行单个测试点；input 一并返回（judgeCase 的 checker 需要输入文件，
 // 复用本函数已读内容，省一次重复读盘——快赢批⑤）。
 func (j *Judger) runOne(ctx context.Context, l *lang.Language, fileID, code string, tc repo.CaseMeta, p *repo.Problem, fio fileIOParams) (*sandbox.Result, string, error) {
@@ -841,24 +856,16 @@ func (j *Judger) runOne(ctx context.Context, l *lang.Language, fileID, code stri
 	if err != nil {
 		return nil, "", fmt.Errorf("读取输入文件: %w", err)
 	}
-	cpuLimit := int64(p.TimeLimitMS) * int64(time.Millisecond)
-	cmd := sandbox.Cmd{
-		Args: l.RunArgs,
-		Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin"},
-		Files: []sandbox.File{
-			sandbox.Stdin(string(input)),      // 文件模式下程序不读 stdin，占位保持 fd 结构
-			sandbox.Pipe("stdout", maxStdout), // 文件模式下 stdout 仅留存展示，不参与比对（NOI 惯例）
-			sandbox.Pipe("stderr", maxStderr),
-		},
-		CPULimit:    cpuLimit,
-		ClockLimit:  cpuLimit * 3, // 墙钟上限，防止 sleep 绕过 CPU 限制
-		MemoryLimit: int64(p.MemoryLimitKB) << 10,
-		ProcLimit:   64,
-		CopyOut:     []string{"stderr"},
-		// stdout 走 copyOutCached（沙箱文件缓存，按 fileID 拉取）：MB 级输出内联在
-		// /run 响应 JSON 里会撑爆响应读取上限（曾致大输出测试点误判 System Error）
-		CopyOutCached: []string{"stdout"},
+	cmd := newRunCmd(l.RunArgs, p.TimeLimitMS, p.MemoryLimitKB)
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
+	cmd.Files = []sandbox.File{
+		sandbox.Stdin(string(input)),      // 文件模式下程序不读 stdin，占位保持 fd 结构
+		sandbox.Pipe("stdout", maxStdout), // 文件模式下 stdout 仅留存展示，不参与比对
+		sandbox.Pipe("stderr", maxStderr),
 	}
+	cmd.CopyOut = []string{"stderr"}
+	// 大输出走沙箱文件缓存，避免内联结果撑爆 /run 响应读取上限。
+	cmd.CopyOutCached = []string{"stdout"}
 	if l.NeedCompile {
 		cmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
 	} else {
@@ -870,12 +877,7 @@ func (j *Judger) runOne(ctx context.Context, l *lang.Language, fileID, code stri
 		cmd.CopyIn[fio.inName] = sandbox.CopyContent(string(input))
 		cmd.CopyOutCached = append(cmd.CopyOutCached, fio.outName)
 	}
-	// 单点调用级 deadline（v0.66 批②）：墙钟上限 + 15s 沙箱调度/IO 余量——沙箱假死
-	// 不再等满 http.Client 的 120s 才报错（1s 题从最坏 120s 收紧到 ~18s），配合
-	// loop 层连续故障熔断，假死从「持续放血」变为「快速失败 + 探测恢复」
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(cpuLimit)*3+15*time.Second)
-	defer cancel()
-	results, err := j.Sandbox.Run(runCtx, []sandbox.Cmd{cmd})
+	results, err := j.Sandbox.Run(ctx, []sandbox.Cmd{cmd})
 	if err != nil || len(results) == 0 {
 		return nil, string(input), err
 	}

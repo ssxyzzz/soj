@@ -49,25 +49,15 @@ func (j *Judger) SelfTestRun(ctx context.Context, langName, code, input string, 
 		}
 		defer j.releaseBinary(fileID)
 	}
-	cpu := int64(tlMS) * int64(time.Millisecond)
-	clock := cpu * 3
-	if d := time.Duration(clock); d < selfTestClockFloor {
-		clock = int64(selfTestClockFloor)
+	cmd := newRunCmd(l.RunArgs, tlMS, memKB)
+	cmd.ClockLimit = max(cmd.ClockLimit, int64(selfTestClockFloor))
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
+	cmd.Files = []sandbox.File{
+		sandbox.Stdin(input),
+		sandbox.Pipe("stdout", selfTestStdoutMax),
+		sandbox.Pipe("stderr", selfTestStderrMax),
 	}
-	cmd := sandbox.Cmd{
-		Args: l.RunArgs,
-		Env:  []string{"PATH=/usr/local/bin:/usr/bin:/bin"},
-		Files: []sandbox.File{
-			sandbox.Stdin(input),
-			sandbox.Pipe("stdout", selfTestStdoutMax),
-			sandbox.Pipe("stderr", selfTestStderrMax),
-		},
-		CPULimit:    cpu,
-		ClockLimit:  clock,
-		MemoryLimit: int64(memKB) << 10,
-		ProcLimit:   64,
-		CopyOut:     []string{"stdout", "stderr"},
-	}
+	cmd.CopyOut = []string{"stdout", "stderr"}
 	if l.NeedCompile {
 		cmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
 	} else {

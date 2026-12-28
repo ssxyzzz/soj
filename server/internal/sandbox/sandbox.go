@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,6 +76,7 @@ type Cmd struct {
 	CPULimit      int64               `json:"cpuLimit,omitempty"`    // 纳秒
 	ClockLimit    int64               `json:"clockLimit,omitempty"`  // 墙钟时间，防 sleep 绕过 cpuLimit
 	MemoryLimit   int64               `json:"memoryLimit,omitempty"` // 字节
+	StackLimit    int64               `json:"stackLimit,omitempty"`  // 字节，运行时与 MemoryLimit 相同，编译时留零继承沙箱默认值
 	ProcLimit     int64               `json:"procLimit,omitempty"`
 	CopyIn        map[string]CopyFile `json:"copyIn,omitempty"`
 	CopyOut       []string            `json:"copyOut,omitempty"`
@@ -131,9 +133,15 @@ func (r *Result) FileID(name string) (string, bool) {
 	return id, ok
 }
 
+// MemoryBudget 为一次 /run 预留所有并行命令的内存，成功时返回释放函数。
+type MemoryBudget interface {
+	Reserve(ctx context.Context, bytes int64, runMax time.Duration) (func(), error)
+}
+
 type Client struct {
 	baseURL string
 	http    *http.Client
+	Budget  MemoryBudget
 }
 
 func New(addr string) *Client {
@@ -178,6 +186,30 @@ func (c *Client) Run(ctx context.Context, cmds []Cmd) ([]Result, error) {
 
 // RunPiped 带 pipeMapping 的执行（多 cmd 互相通信，交互题判题用）。
 func (c *Client) RunPiped(ctx context.Context, cmds []Cmd, pipes []PipeMap) ([]Result, error) {
+	// 交互器和选手必须同时取得额度，逐个申请会出现双方各占一半、互相等待。
+	// 栈已计入各自的内存限制。编译和校验器分次调用，分别预留、释放。
+	var bytesNeeded, clock int64
+	for _, cmd := range cmds {
+		if cmd.MemoryLimit <= 0 || cmd.MemoryLimit > math.MaxInt64-bytesNeeded {
+			return nil, fmt.Errorf("沙箱命令内存上限无效")
+		}
+		bytesNeeded += cmd.MemoryLimit
+		clock = max(clock, cmd.ClockLimit)
+	}
+	// 墙钟加调度和 IO 余量，排队时间不占执行时限，调用方的取消仍优先。
+	runMax := c.http.Timeout
+	if clock > 0 && time.Duration(clock) < runMax-15*time.Second {
+		runMax = time.Duration(clock) + 15*time.Second
+	}
+	if c.Budget != nil {
+		release, err := c.Budget.Reserve(ctx, bytesNeeded, runMax)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	ctx, cancel := context.WithTimeout(ctx, runMax)
+	defer cancel()
 	payload := map[string]any{"cmd": cmds}
 	if len(pipes) > 0 {
 		payload["pipeMapping"] = pipes

@@ -55,11 +55,11 @@ const statusDocMap: Record<string, StatusDoc> = {
   },
   'Memory Limit Exceeded': {
     meaning: '超出内存限制',
-    cause: '数组/递归开太大：减小规模或改用更省内存的写法',
+    cause: '栈空间上限与题目内存限制相同。栈和堆共用内存，递归过深或数组过大都可能超限',
   },
   'Runtime Error': {
     meaning: '运行时错误',
-    cause: '数组越界、除零、空指针、栈溢出（递归过深）',
+    cause: '数组越界、除零、空指针或局部数组过大',
   },
   'Compile Error': {
     meaning: '编译错误',

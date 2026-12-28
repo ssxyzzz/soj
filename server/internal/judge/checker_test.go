@@ -149,9 +149,11 @@ func TestCheckerTryRunWire(t *testing.T) {
 	}
 	var sent struct {
 		Cmd []struct {
-			Args   []string            `json:"args"`
-			Files  []*wireFile         `json:"files"`
-			CopyIn map[string]wireCopy `json:"copyIn"`
+			Args        []string            `json:"args"`
+			Files       []*wireFile         `json:"files"`
+			CopyIn      map[string]wireCopy `json:"copyIn"`
+			MemoryLimit int64               `json:"memoryLimit"`
+			StackLimit  int64               `json:"stackLimit"`
 		} `json:"cmd"`
 	}
 	reply := `[{"status":"Accepted"}]`
@@ -176,6 +178,9 @@ func TestCheckerTryRunWire(t *testing.T) {
 	}
 	if len(sent.Cmd) != 1 {
 		t.Fatalf("应恰好发送一条命令，实际 %d", len(sent.Cmd))
+	}
+	if cmd := sent.Cmd[0]; cmd.MemoryLimit != 256<<10 || cmd.StackLimit != cmd.MemoryLimit {
+		t.Errorf("校验器内存上限 %d，栈上限 %d，均应为 256 KiB", cmd.MemoryLimit, cmd.StackLimit)
 	}
 	if got, want := strings.Join(sent.Cmd[0].Args, " "), "./main input output answer"; got != want {
 		t.Fatalf("线上 Args = %q, want %q", got, want)

@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"soj/internal/lang"
 	"soj/internal/repo"
@@ -101,26 +100,20 @@ func (cr *checkerRunner) tryRun(ctx context.Context, fileID string, tc repo.Case
 // input = 测试点输入、output = 考生输出、answer = 标准答案（产物约定名 main，
 // 相对工作目录——绝对路径会 go-judge Internal Error）。资源限额取题目自身的时限 / 内存。
 func checkerCmd(p *repo.Problem, fileID, input, output, answer string) sandbox.Cmd {
-	return sandbox.Cmd{
-		Args: []string{"./main", "input", "output", "answer"},
-		// files 按位置是 [标准输入, 标准输出, 标准错误]：校验器不读标准输入，但占位必须给出，
-		// 否则后面的管道会错位到标准输入上、标准错误无人收集（testlib 把原因写到标准错误）。
-		Files: []sandbox.File{
-			sandbox.Stdin(""),
-			sandbox.Pipe("stdout", maxStderr),
-			sandbox.Pipe("stderr", maxStderr),
-		},
-		CopyIn: map[string]sandbox.CopyFile{
-			"main":   {FileID: fileID},
-			"input":  sandbox.CopyContent(input),
-			"output": sandbox.CopyContent(output),
-			"answer": sandbox.CopyContent(answer),
-		},
-		CPULimit:    int64(p.TimeLimitMS) * int64(time.Millisecond),
-		ClockLimit:  int64(p.TimeLimitMS) * int64(time.Millisecond) * 3,
-		MemoryLimit: int64(p.MemoryLimitKB) << 10,
-		ProcLimit:   64,
+	cmd := newRunCmd([]string{"./main", "input", "output", "answer"}, p.TimeLimitMS, p.MemoryLimitKB)
+	// 保留 stdin 占位，确保 testlib 的反馈由 stderr 管道收集。
+	cmd.Files = []sandbox.File{
+		sandbox.Stdin(""),
+		sandbox.Pipe("stdout", maxStderr),
+		sandbox.Pipe("stderr", maxStderr),
 	}
+	cmd.CopyIn = map[string]sandbox.CopyFile{
+		"main":   {FileID: fileID},
+		"input":  sandbox.CopyContent(input),
+		"output": sandbox.CopyContent(output),
+		"answer": sandbox.CopyContent(answer),
+	}
+	return cmd
 }
 
 // testlib 约定的两个特殊退出码；其余非零退出码一律按不通过处理。

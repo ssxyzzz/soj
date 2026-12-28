@@ -10,6 +10,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -234,6 +235,14 @@ func (h *Handlers) SelfTestRun(c *gin.Context) {
 	defer cancel()
 	res, err := h.judger.SelfTestRun(tctx, req.Language, req.Code, req.Input, p.TimeLimitMS, p.MemoryLimitKB)
 	if err != nil {
+		if errors.Is(err, repo.ErrSandboxBusy) {
+			fail(c, http.StatusServiceUnavailable, repo.ErrSandboxBusy.Error())
+			return
+		}
+		if errors.Is(err, repo.ErrSandboxCapacity) {
+			fail(c, http.StatusServiceUnavailable, err.Error())
+			return
+		}
 		if tctx.Err() != nil {
 			fail(c, http.StatusGatewayTimeout, "自测超时，请检查程序是否死循环")
 			return
