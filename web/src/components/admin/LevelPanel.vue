@@ -107,15 +107,15 @@ function diffChipClass(i: number): Record<string, boolean> {
       </div>
     </div>
 
-    <div class="section-title"><TipLabel label="升级阈值" tip="累计经验；经验不衰减，每题 = 难度分逐档翻倍（D1=1 … D10=512），默认阈值 = 每档 200 题全 AC 恰好升一级；两行五列与上方名称区对应，Lv.1 起步档恒为 0" /></div>
+    <div class="section-title"><TipLabel label="升级阈值" tip="累计经验；经验不衰减，每题 = 难度分逐档翻倍（D1=1 … D10=512），默认阈值 = 每档 200 题全 AC 恰好升一级；顺序与上方名称区对应，Lv.1 起步档恒为 0" /></div>
     <div class="thresholds-grid">
       <div class="threshold-cell">
         <span class="tier-chip" :class="chipClass(0)">Lv.1</span>
-        <el-input-number :model-value="0" disabled :controls="false" style="width: 110px" />
+        <el-input-number :model-value="0" disabled :controls="false" class="threshold-value" />
       </div>
       <div v-for="(t, i) in form.thresholds" :key="i" class="threshold-cell">
         <span class="tier-chip" :class="chipClass(i + 1)">Lv.{{ i + 2 }}</span>
-        <el-input-number v-model="form.thresholds[i]" :min="1" :step="50" :controls="false" style="width: 110px" />
+        <el-input-number v-model="form.thresholds[i]" :min="1" :step="50" :controls="false" class="threshold-value" />
       </div>
     </div>
   </el-card>
@@ -176,9 +176,10 @@ function diffChipClass(i: number): Record<string, boolean> {
   margin: var(--soj-sp-16) 0 var(--soj-sp-10);
 }
 
-.names-grid {
+.names-grid,
+.thresholds-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 174px), 1fr));
   gap: var(--soj-sp-10) var(--soj-sp-14);
 }
 
@@ -190,6 +191,9 @@ function diffChipClass(i: number): Record<string, boolean> {
 
 /* 预览 chip：v3-full 静态浅色胶囊（底/边/字由全局 ulv、diff 两族注入），仅定形制 */
 .tier-chip {
+  box-sizing: border-box;
+  max-width: 50%;
+  overflow-wrap: anywhere;
   position: relative;
   overflow: hidden;
   flex: 0 0 auto;
@@ -202,13 +206,12 @@ function diffChipClass(i: number): Record<string, boolean> {
   font-weight: var(--soj-fw-bold);
 }
 
-.thresholds-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--soj-sp-10) var(--soj-sp-14);
+.threshold-value {
+  width: auto;
+  min-width: 0;
+  flex: 1;
 }
 
-/* 与名称区 name-cell 同构：色块 chip（Lv.2–10）+ 输入框一行排布 */
 .threshold-cell {
   display: flex;
   align-items: center;

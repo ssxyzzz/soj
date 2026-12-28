@@ -72,6 +72,7 @@ function solvedPct(total: number, solved: number): number {
 
 <style scoped>
 .diff-chart {
+  max-width: 100%;
   display: flex;
   align-items: flex-end;
   gap: var(--soj-sp-14);
@@ -127,5 +128,18 @@ function solvedPct(total: number, solved: number): number {
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
   white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .diff-chart {
+    flex: 1;
+    justify-content: space-evenly;
+    gap: var(--soj-sp-4);
+    flex-wrap: wrap;
+  }
+
+  .dc-col { min-width: 0; flex: 1 1 26px; max-width: 65px; }
+  .dc-track { max-width: 80%; }
+  .dc-name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 // 用户公开主页（v0.17，plan §2.9）：/users/:id 登录可见，本人与他人统一视图。
 // 头部资料卡（昵称/等级徽章+距下一级进度/注册/学校年级/全站排名/统计）+
 // 主列按难度完成（D1–D10 计数卡 + 时间窗 seg + 分组折叠列表，首 AC 全量下发、
@@ -295,9 +296,7 @@ function openDetail(id: number) {
               </div>
               <!-- 组内翻页（v0.85）：超过一页才出，样式对齐排行榜 pager -->
               <div v-if="selItems.length > PAGE_SIZE" class="pager">
-                <el-pagination
-                  background
-                  layout="prev, pager, next"
+                <ListPager
                   :total="selItems.length"
                   :page-size="PAGE_SIZE"
                   :current-page="groupPage"
@@ -384,9 +383,8 @@ function openDetail(id: number) {
         <template #aside>
           <!-- 近期提交：published 投影，点击开评测详情弹窗（权限同详情接口） -->
           <RailCard ov="记录" class="aside-card">
-            <template #head>
-              <div class="rail-ov">记录</div>
-              <div class="rail-t"><TipLabel label="近期提交" tip="仅展示公开态提交，点击行查看评测详情" /></div>
+            <template #title>
+              <TipLabel label="近期提交" tip="仅展示公开态提交，点击行查看评测详情" />
             </template>
             <template v-if="page.recent?.length">
               <div
@@ -440,7 +438,7 @@ function openDetail(id: number) {
 </template>
 
 <style scoped>
-/* 头部资料卡：头像首字 + 昵称行 + 资料 meta + 等级进度 + 四格统计 */
+/* 头部资料卡：头像首字 + 昵称行 + 资料 meta + 等级进度 + 五项统计 */
 .hero {
   display: flex;
   gap: var(--soj-sp-20);
@@ -519,7 +517,7 @@ function openDetail(id: number) {
 .hero-stats {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(4, minmax(72px, auto));
+  grid-template-columns: repeat(5, minmax(60px, 1fr));
   gap: var(--soj-sp-8) var(--soj-sp-20);
   text-align: center;
   align-self: center;
@@ -538,6 +536,7 @@ function openDetail(id: number) {
 
 /* 按难度完成卡 */
 .done-card {
+  container: activity / inline-size;
   padding: var(--soj-sp-20) var(--soj-sp-24);
 }
 
@@ -558,6 +557,8 @@ function openDetail(id: number) {
 
 .seg {
   align-self: center;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 /* 柱状图（难度完成图，2026-10-26）：柱色走 .diff-N 的 --dc 色轴，点柱切换下方题目列表 */
@@ -777,15 +778,29 @@ function openDetail(id: number) {
   color: var(--soj-ink-3);
 }
 
-/* 窄屏：计数卡 5×2 折行、统计下沉整行 */
-@media (max-width: 992px) {
+/* 右栏展开时也需给统计单独留一行。 */
+@media (max-width: 1240px) {
   .hero {
     flex-wrap: wrap;
   }
 
   .hero-stats {
     width: 100%;
-    justify-content: space-between;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--soj-sp-12);
+  }
+}
+
+@media (max-width: 540px) {
+  .hero-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-wrap: anywhere;
+  }
+
+  .hero-stats .stat:last-child {
+    grid-column: 1 / -1;
+    padding-top: var(--soj-sp-10);
+    border-top: 1px solid var(--soj-line);
   }
 }
 </style>
@@ -1022,5 +1037,29 @@ function openDetail(id: number) {
   .ach-tile:hover {
     transform: none;
   }
+}
+
+/* 宽度不足以横排十档时分成两排，保留每个柱子的点击区域。 */
+@container activity (max-width: 736px) {
+  .dchart {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--soj-sp-16) var(--soj-sp-4);
+  }
+  .dbar { min-width: 0; padding-inline: 0; }
+  .dbar .tier-badge {
+    box-sizing: border-box;
+    max-width: 100%;
+    white-space: normal;
+    padding-inline: var(--soj-sp-4);
+    overflow-wrap: anywhere;
+  }
+}
+
+@container activity (max-width: 395px) {
+  .seg { width: 100%; }
+  .seg button { flex: 1; padding-inline: 0; }
+  .dbar .bar { max-width: 72%; }
+  .dbar .tier-badge::before { display: none; }
 }
 </style>

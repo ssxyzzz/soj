@@ -302,7 +302,7 @@ async function submitBind() {
         <div class="frow">
           <span class="fl">用户名<TipLabel tip="登录身份标识，不可自行修改；如需变更请联系管理员" /></span>
           <div class="fctrl">
-            <el-input :model-value="username" disabled style="width: 320px" autocomplete="username" />
+            <el-input :model-value="username" disabled class="setting-field" autocomplete="username" />
           </div>
         </div>
         <div class="frow">
@@ -312,7 +312,7 @@ async function submitBind() {
               v-model="nickname"
               :disabled="!editable.nickname"
               maxlength="6"
-              style="width: 320px"
+              class="setting-field"
               autocomplete="nickname"
             />
             <span v-if="!editable.nickname" class="fd-inline">当前角色不允许或管理员已锁定昵称修改，请联系管理员</span>
@@ -335,7 +335,7 @@ async function submitBind() {
         <div class="frow">
           <span class="fl">学校</span>
           <div class="fctrl-line">
-            <el-input v-model="profileForm.school" maxlength="64" placeholder="选填" :disabled="!editable.school" style="width: 320px" name="school" autocomplete="off" />
+            <el-input v-model="profileForm.school" maxlength="64" placeholder="选填" :disabled="!editable.school" class="setting-field" name="school" autocomplete="off" />
             <label class="vis-sw">
               <el-switch v-model="profileVis.school" />
               <span>{{ profileVis.school ? '对外公开' : '仅自己可见' }}</span>
@@ -346,7 +346,7 @@ async function submitBind() {
         <div class="frow">
           <span class="fl">年级<TipLabel tip="每年 9 月 1 日自动晋级（高三 → 已毕业）" /></span>
           <div class="fctrl-line">
-            <el-select v-model="profileForm.grade" clearable placeholder="未设置" :disabled="!editable.grade" style="width: 320px">
+            <el-select v-model="profileForm.grade" clearable placeholder="未设置" :disabled="!editable.grade" class="setting-field">
               <el-option v-for="g in GRADE_OPTIONS" :key="g" :value="g" :label="g" />
             </el-select>
             <label class="vis-sw">
@@ -359,7 +359,7 @@ async function submitBind() {
         <div class="frow">
           <span class="fl">地区</span>
           <div class="fctrl-line">
-            <el-input v-model="profileForm.region" maxlength="32" placeholder="选填，如：安徽合肥" :disabled="!editable.region" style="width: 320px" name="region" autocomplete="off" />
+            <el-input v-model="profileForm.region" maxlength="32" placeholder="选填，如：安徽合肥" :disabled="!editable.region" class="setting-field" name="region" autocomplete="off" />
             <label class="vis-sw">
               <el-switch v-model="profileVis.region" />
               <span>{{ profileVis.region ? '对外公开' : '仅自己可见' }}</span>
@@ -373,7 +373,7 @@ async function submitBind() {
             <!-- name/autocomplete 语义标注：浏览器（Edge/Chrome）账号自动填充的启发式
                  会跳过 disabled 的昵称框、把记住的登录用户名误填进表单里下一个可编辑
                  文本框（QQ）——显式标注让浏览器认得出字段语义，不往这里塞用户名 -->
-            <el-input v-model="profileForm.qq" maxlength="16" placeholder="选填" style="width: 320px" name="qq" autocomplete="off" />
+            <el-input v-model="profileForm.qq" maxlength="16" placeholder="选填" class="setting-field" name="qq" autocomplete="off" />
             <label class="vis-sw">
               <el-switch v-model="profileVis.qq" />
               <span>{{ profileVis.qq ? '对外公开' : '仅自己可见' }}</span>
@@ -400,7 +400,7 @@ async function submitBind() {
       <div class="fbody">
         <div class="frow">
           <span class="fl">原密码</span>
-          <el-input v-model="pwdForm.old" type="password" show-password style="width: 320px" />
+          <el-input v-model="pwdForm.old" type="password" show-password class="setting-field" />
         </div>
         <div class="frow">
           <span class="fl">新密码<TipLabel tip="8-64 位，不含弱口令" /></span>
@@ -410,7 +410,7 @@ async function submitBind() {
             show-password
             maxlength="64"
             placeholder="至少 8 位"
-            style="width: 320px"
+            class="setting-field"
           />
         </div>
         <div class="frow">
@@ -422,7 +422,7 @@ async function submitBind() {
               show-password
               maxlength="64"
               placeholder="再输入一次新密码"
-              style="width: 320px"
+              class="setting-field"
               @keyup.enter="changePassword"
             />
             <el-button type="primary" size="small" :loading="savingPwd" @click="changePassword">修改密码</el-button>
@@ -478,7 +478,7 @@ async function submitBind() {
       <div class="fbody">
         <div class="frow">
           <span class="fl">默认语言<TipLabel tip="提交弹窗与在线编程预填" /></span>
-          <el-select v-model="prefsForm.defaultLang" clearable placeholder="跟随系统默认（C++ 14）" style="width: 320px">
+          <el-select v-model="prefsForm.defaultLang" clearable placeholder="跟随系统默认（C++ 14）" class="setting-field">
             <el-option v-for="o in languageOptions" :key="o.value" :value="o.value" :label="o.label" />
           </el-select>
         </div>
@@ -585,6 +585,11 @@ async function submitBind() {
   padding: var(--soj-sp-8) var(--soj-sp-24) var(--soj-sp-14);
 }
 
+.fbody .setting-field {
+  width: min(100%, 320px);
+  min-width: 0;
+}
+
 /* frow 内边距收紧（全局 .frow 基础上适配卡体内距） */
 .fbody .frow {
   grid-template-columns: 190px minmax(0, 1fr);
@@ -643,7 +648,7 @@ async function submitBind() {
 
 @media (max-width: 640px) {
   .fbody .frow {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--soj-sp-8);
   }
 }

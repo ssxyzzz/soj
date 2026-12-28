@@ -3,6 +3,7 @@
 // 版式对齐题单/比赛列表页：page-head（kicker + 大标题）+ soj-seg 分段筛选 + 副列动作卡。
 // 纯学习导向不做水区：发帖必选类型 + 新号冷静期 + 限速（服务端闸门）。
 import { computed, onMounted, ref, watch } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 
 import { useSiteStore } from '@/stores/site'
@@ -54,6 +55,9 @@ function onPosted(id: number) {
   router.push(`/discuss/${id}`)
 }
 
+watch(q, (value) => {
+  if (!value) refreshToken.value++
+})
 watch([category], () => {
   refreshToken.value++
 })
@@ -89,18 +93,11 @@ onMounted(async () => {
             {{ label }}
           </button>
         </div>
-        <el-input
-          v-model="q"
-          placeholder="搜索标题…"
-          clearable
-          style="width: 240px"
-          @keyup.enter="refreshToken++"
-          @clear="refreshToken++"
-        >
-          <template #append>
-            <el-button @click="refreshToken++">搜索</el-button>
-          </template>
-        </el-input>
+        <form class="soj-input discussion-search" role="search" @submit.prevent="refreshToken++">
+          <el-icon><Search /></el-icon>
+          <input v-model="q" type="search" aria-label="搜索讨论标题" placeholder="搜索标题" />
+          <button type="submit">搜索</button>
+        </form>
       </div>
 
       <DiscussTopicList scope="global" :fetcher="fetcher" :refresh-token="refreshToken" sync-query @open="openTopic" />
@@ -108,13 +105,10 @@ onMounted(async () => {
 
     <template #aside>
       <RailCard v-if="canPost" ov="分享" class="aside-card">
-        <template #head>
-          <div class="rail-ov">分享</div>
-          <div class="rail-t">
-            <TipLabel label="发起讨论" tip="分享学习经验、刷题路线或知识讲解；发帖必选类型，新号有冷静期，请勿灌水" />
-          </div>
+        <template #title>
+          <TipLabel label="发起讨论" tip="分享学习经验、刷题路线或知识讲解；发帖必选类型，新号有冷静期，请勿灌水" />
         </template>
-        <el-button type="primary" style="width: 100%" :disabled="disabled" @click="postVisible = true">
+        <el-button type="primary" class="rail-action" :disabled="disabled" @click="postVisible = true">
           ✏️ 发帖
         </el-button>
       </RailCard>
@@ -135,5 +129,31 @@ onMounted(async () => {
   gap: var(--soj-sp-12);
   margin-bottom: var(--soj-sp-14);
   flex-wrap: wrap;
+}
+
+.discussion-search {
+  width: min(100%, 272px);
+  padding-right: var(--soj-sp-6);
+}
+
+.discussion-search button {
+  border: 0;
+  border-radius: var(--soj-radius-pill);
+  background: var(--soj-blue-soft);
+  color: var(--soj-blue-deep);
+  font: inherit;
+  font-size: var(--soj-fs-13);
+  font-weight: var(--soj-fw-emphasis);
+  padding: var(--soj-sp-6) var(--soj-sp-14);
+  cursor: pointer;
+}
+
+.discussion-search button:hover {
+  color: var(--soj-white);
+  background: var(--soj-blue);
+}
+
+@media (max-width: 520px) {
+  .discussion-search { width: 100%; }
 }
 </style>

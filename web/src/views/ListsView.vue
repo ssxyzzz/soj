@@ -141,7 +141,8 @@ async function create() {
                   <el-tag v-if="l.hidden" size="small" type="danger" effect="plain">隐藏</el-tag>
                 </div>
                 <div class="lmeta">
-                  {{ l.problem_count }} 题 · {{ l.chapter_count }} 章 · {{ l.participants }} 人参与 · {{ fmtDay(l.created_at) }}
+                  <span>{{ l.problem_count }} 题</span> · <span>{{ l.chapter_count }} 章</span> ·
+                  <span>{{ l.participants }} 人参与</span> · <span>{{ fmtDay(l.created_at) }}</span>
                 </div>
               </div>
             </div>
@@ -163,7 +164,7 @@ async function create() {
               <div class="lbar-track">
                 <div class="lbar" :style="{ height: `${b.pct}%`, background: DIFF_COLORS[b.d - 1] }" />
               </div>
-              <span class="lbar-name">{{ diffName(b.d) }}</span>
+              <span class="lbar-name" :title="diffName(b.d)">{{ diffName(b.d) }}</span>
             </div>
           </div>
         </div>
@@ -172,16 +173,13 @@ async function create() {
     <template #aside>
       <!-- 管理卡（2026-10-26 用户拍板：主副列两列，新建题单挪右列） -->
       <RailCard ov="管理" class="aside-card">
-        <template #head>
-          <div class="rail-ov">管理</div>
-          <div class="rail-t">
-            <TipLabel
-              label="题单管理"
-              tip="创建后进编辑器按章节组织题目；编辑与删除仅限创建者。题单由老师创建维护，有权限位的账号可在角色管理中开通「题单管理」"
-            />
-          </div>
+        <template #title>
+          <TipLabel
+            label="题单管理"
+            tip="创建后进编辑器按章节组织题目；编辑与删除仅限创建者。题单由老师创建维护，有权限位的账号可在角色管理中开通「题单管理」"
+          />
         </template>
-        <el-button v-if="canCreate" type="primary" style="width: 100%" @click="create">新建题单</el-button>
+        <el-button v-if="canCreate" type="primary" class="rail-action" @click="create">新建题单</el-button>
         <p v-else class="hint">你暂无「题单管理」权限位。</p>
       </RailCard>
       <RailCard ov="说明" title="口径" class="aside-card">
@@ -214,6 +212,7 @@ async function create() {
 }
 
 .lcard {
+  flex-wrap: wrap;
   padding: var(--soj-sp-20) var(--soj-sp-24);
   cursor: pointer;
   display: flex;
@@ -229,7 +228,7 @@ async function create() {
 
 /* 左信息块 */
 .lmain {
-  flex: 1 1 auto;
+  flex: 1 1 320px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -238,6 +237,8 @@ async function create() {
 
 /* 右难度分布柱状图：只画有题的档，底对齐 */
 .lchart {
+  box-sizing: border-box;
+  max-width: 100%;
   flex: none;
   display: flex;
   align-items: flex-end;
@@ -247,6 +248,7 @@ async function create() {
 }
 
 .lbar-col {
+  max-width: 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -273,6 +275,9 @@ async function create() {
 }
 
 .lbar-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
   white-space: nowrap;
@@ -322,6 +327,8 @@ async function create() {
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
 }
+
+.lmeta span { white-space: nowrap; }
 
 .lintro {
   margin: 0;
@@ -387,5 +394,35 @@ async function create() {
   margin: var(--soj-sp-10) 0 0;
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
+}
+
+/* 图表实际可用宽度取决于右栏和卡内边距。小屏优先留足题名与完成进度。 */
+.cards { container-type: inline-size; }
+
+@container (max-width: 760px) {
+  .lcard { padding: var(--soj-sp-16); gap: var(--soj-sp-16); }
+  .lmain { flex-basis: 100%; }
+  .lchart {
+    width: 100%;
+    justify-content: space-evenly;
+    gap: var(--soj-sp-4);
+    padding: 0;
+  }
+
+  .lbar-col {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  .lbar-track { max-width: 80%; }
+  .lbar-count { font-variant-numeric: tabular-nums; }
+  .ltitle-row h3 { white-space: normal; overflow-wrap: anywhere; }
+  .lmeta { line-height: 1.6; }
+  .lintro:empty { display: none; }
+}
+
+@container (max-width: 355px) {
+  .lchart { gap: var(--soj-sp-2); flex-wrap: wrap; }
+  .lbar-col { flex-basis: 26px; }
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { TableInstance } from 'element-plus'
@@ -218,9 +219,8 @@ onMounted(() => {
       </el-table>
       <!-- 超过一页才出翻页器；翻页换的是表格内容，领奖台只在第一页出现 -->
       <div v-if="total > pageSize" class="pager">
-        <el-pagination
-          background
-          layout="prev, pager, next, total"
+        <ListPager
+          with-total
           :total="total"
           :page-size="pageSize"
           :current-page="page"
@@ -228,10 +228,6 @@ onMounted(() => {
         />
       </div>
     </el-card>
-
-    <div class="rank-footer">
-      <span>SOJ · 在线判题系统</span>
-    </div>
   </div>
 </template>
 
@@ -394,18 +390,6 @@ onMounted(() => {
   margin-bottom: var(--soj-sp-10);
   font-size: var(--soj-fs-14);
   color: var(--el-text-color-secondary);
-}
-
-.rank-footer {
-  display: flex;
-  justify-content: center;
-  gap: var(--soj-sp-16);
-  flex-wrap: wrap;
-  margin-top: var(--soj-sp-20);
-  padding-top: var(--soj-sp-20);
-  border-top: 1px solid var(--soj-line);
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
 }
 
 /* 表格内分页器（与其他列表页一致：右对齐） */

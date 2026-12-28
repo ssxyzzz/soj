@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 // 我的玉（v0.33-①，v0.41 改两列）：主列余额 + 流水分页；右列玩法介绍 + 实物兑换
 // （v0.41 调整：兑换不再占导航栏，入口并入本页右列——「钩住不施压」，浏览流水时
 // 顺手看到兑换目录）。URL 即状态：页码进 query，返回不丢页。
@@ -176,9 +177,7 @@ onMounted(async () => {
           </el-table-column>
         </el-table>
         <div v-if="total > pageSize" class="jade-pager">
-          <el-pagination
-            background
-            layout="prev, pager, next"
+          <ListPager
             :total="total"
             :page-size="pageSize"
             :current-page="page"

@@ -306,16 +306,13 @@ watch(
              mini 卡（题库同款卡片语言，点行开弹窗），榜单改比赛结束后全员可见（原所有代码
              仅 admin 恒显，赛时不下开防作弊） -->
         <RailCard ov="提交" class="aside-card">
-          <template #head>
-            <div class="rail-ov">提交</div>
-            <div class="rail-t">
-              <TipLabel
-                label="本题操作"
-                :tip="!revealed
-                  ? 'OI 赛制：赛时只记录提交次数不出分；「我的提交」卡仅显示已记录，可点开查看自己的代码'
-                  : undefined"
-              />
-            </div>
+          <template #title>
+            <TipLabel
+              label="本题操作"
+              :tip="!revealed
+                ? 'OI 赛制：赛时只记录提交次数不出分；「我的提交」卡仅显示已记录，可点开查看自己的代码'
+                : undefined"
+            />
           </template>
           <div class="entry-actions">
             <template v-if="showSubmitWays && !isObjective">

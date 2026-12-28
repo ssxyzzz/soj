@@ -193,7 +193,7 @@ html {
   --soj-heading: #0b1f45; /* 标题·藏蓝：标题 / 表头 / 卡头字色（角色名，深色下为近白） */
   --soj-ink: #10233b;
   --soj-ink-2: #48607f; /* v3-full 墨色第二层：副文/表单标签 */
-  --soj-ink-3: #8da2bc; /* v3-full 墨色第三层：占位/微文字 */
+  --soj-ink-3: #596e89; /* v3-full 墨色第三层：占位/微文字 */
   --soj-blue: #007bff;
   --soj-blue-deep: #0069d9;
   --soj-blue-hi: #3395ff;
@@ -291,10 +291,11 @@ html {
   /* 深文字档（v0.57）：浅底小字用，基色（--soj-warning 等）供大字/底色。
      取代全站野生 amber/red/green/teal 散值（#b45309/#dc2626/#059669/#0f766e 等）；
      半透明场景用 color-mix(in srgb, var(--soj-*) N%, transparent) 派生，随主题换血 */
-  --soj-warning-deep: #b45309;
-  --soj-danger-deep: #dc2626;
-  --soj-success-deep: #059669;
+  --soj-warning-deep: #964807;
+  --soj-danger-deep: #bc3038;
+  --soj-success-deep: #08734c;
   --soj-teal-deep: #0f766e;
+  --soj-contest-running-text: var(--soj-blue-deeper);
 
   /* 品牌渐变三停（MainLayout 装饰条 + LoginView 标题渐变共用，v0.57 收口）：
      默认浅色 = teal→deep→primary 三 token 派生（2026-11-02 用户拍板随主题换色）；
@@ -560,11 +561,11 @@ html[data-theme='dark'] {
   --soj-shade: #ffffff;
   --soj-shadow-ink: #000000;
 
-  /* 文字层级（对卡底 15.0 / 13.4 / 8.0 / 5.2 / 6.3） */
+  /* 文字层级（对卡底 15.0 / 13.4 / 8.0 / 6.6 / 6.3） */
   --soj-heading: #f0f4f9;
   --soj-ink: #e3e8f0;
   --soj-ink-2: #acb5c4;
-  --soj-ink-3: #8891a1;
+  --soj-ink-3: #99a5b7;
   --soj-mut: #96a0b3;
   --soj-mut-bg: color-mix(in srgb, var(--soj-mut) 14%, transparent);
 
@@ -589,11 +590,12 @@ html[data-theme='dark'] {
   --soj-danger-deep: #f98e8b;
   --soj-teal-deep: #66dbc9;
 
-  /* 状态胶囊：定值浅底 → 基色 15% 色染（字色 4.8–5.6:1） */
+  /* 评测胶囊的圆点、状态和分数同色，深色底采用对应基色的 15% 色染。 */
   --soj-ac-bg: color-mix(in srgb, var(--soj-ac) 15%, transparent);
   --soj-wa-bg: color-mix(in srgb, var(--soj-wa) 15%, transparent);
   --soj-tle-bg: color-mix(in srgb, var(--soj-tle) 15%, transparent);
   --soj-run: #5ca0f6;
+  --soj-contest-running-text: #85baff;
   --soj-run-bg: color-mix(in srgb, var(--soj-run) 15%, transparent);
 
   /* 影：深底上靠「更黑」拉开层次 */
@@ -769,14 +771,14 @@ body::after {
 }
 
 /* 全站氛围特效态（AmbientGrid 于 MainLayout 挂载时注入，2026-10-25 修复⑯）：
-   静态青网格与双光晕全站撤下（冷白渐变保留），画布改为「网格在鼠标处显影」——
+   静态青网格与双光晕全站撤下（主题渐变保留），画布改为「网格在鼠标处显影」——
    无光晕、无涟漪；组件卸载即移除本类；reduced-motion 不注入，静态画布保留 */
 body.ambient-on {
   background: var(--soj-bg-bottom); /* 兜底纯色（v0.65 与 body 渐变同改造） */
 }
 
 body.ambient-on::before {
-  background: linear-gradient(#fbfdff, #f1f6fd);
+  background: linear-gradient(var(--soj-bg-top), var(--soj-bg-bottom));
 }
 
 body.ambient-on::after {
@@ -1042,7 +1044,8 @@ body.ambient-on::after {
 }
 
 /* 副列动作组：全宽 40px 高（v3 rail 按钮体量；原 EP 默认 32px 偏小） */
-.entry-actions .el-button {
+.entry-actions .el-button,
+.rail-card .el-button.rail-action {
   width: 100%;
   height: 40px;
 }
@@ -1098,6 +1101,43 @@ strong {
 
 .dot.gray {
   background: var(--soj-mut);
+}
+
+/* 迷你状态点标（v3 mini-tag）：圆点 + 文字浅胶囊 */
+.contest-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--soj-sp-6);
+  font-size: var(--soj-fs-12);
+  font-weight: var(--soj-fw-bold);
+  padding: var(--soj-sp-4) var(--soj-sp-12);
+  border-radius: 999px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.contest-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.contest-state.running {
+  background: var(--soj-run-bg);
+  color: var(--soj-contest-running-text);
+}
+
+.contest-state.scheduled {
+  background: var(--soj-tle-bg);
+  color: var(--soj-warning-deep);
+}
+
+.contest-state.ended {
+  background: var(--soj-mut-bg);
+  color: var(--soj-mut);
 }
 
 .sub-status {
@@ -1189,7 +1229,8 @@ strong {
   gap: 8px;
 }
 
-.entry-actions .el-button + .el-button {
+.entry-actions .el-button + .el-button,
+:is(.button-row, .toolbar, .panel-h .acts) > .el-button + .el-button {
   margin-left: 0;
 }
 
@@ -1360,6 +1401,41 @@ strong {
   --el-button-active-bg-color: var(--soj-wa-bg);
   --el-button-active-border-color: var(--soj-danger-line-hi);
   --el-button-active-text-color: var(--soj-wa);
+}
+
+/* 列表共用紧凑翻页。题库外层单独负责吸底。 */
+.el-pagination.list-pager,
+.el-pagination.list-pager .el-pager {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: var(--soj-sp-4);
+}
+
+@media (max-width: 600px) {
+  .el-pagination.list-pager {
+    --el-pagination-button-width: 24px;
+    --el-pagination-button-height: 28px;
+    --el-pagination-item-gap: var(--soj-sp-4);
+    --el-pagination-font-size: var(--soj-fs-12);
+  }
+
+  .el-pagination.list-pager.is-background :is(.btn-prev, .btn-next, .el-pager li) {
+    margin-inline: var(--soj-sp-2);
+  }
+
+  .el-pagination.list-pager .el-pagination__total {
+    order: -1;
+    flex-basis: 100%;
+    text-align: center;
+    margin: 0;
+  }
+}
+
+@media (max-width: 370px) {
+  .el-pagination.list-pager.is-background :is(.btn-prev, .btn-next, .el-pager li) {
+    margin-inline: 0;
+  }
 }
 
 /* 分页：页钮圆角方块 + 当前页实心主蓝 */
@@ -1548,6 +1624,15 @@ strong {
 .soj-md .vditor-reset strong,
 .soj-md .vditor-reset b {
   font-weight: var(--soj-fw-emphasis);
+}
+
+/* 长链接和连续字符在段内断行，代码与公式保留自身排版。 */
+.soj-md .vditor-reset :is(p, li, a) {
+  overflow-wrap: anywhere;
+}
+
+.soj-md .vditor-reset :is(pre, .katex) {
+  overflow-wrap: normal;
 }
 
 .soj-md .vditor-reset p {
@@ -2321,8 +2406,16 @@ samp {
   --el-alert-description-font-size: var(--soj-fs-alert-desc);
 }
 
-.el-dialog {
+.el-dialog.el-dialog {
   --el-dialog-title-font-size: var(--soj-fs-dialog-title);
+}
+
+/* 标题插槽直接使用 TipLabel 时也沿用默认弹窗标题。 */
+.el-dialog .el-dialog__header > .label-with-tip {
+  font-size: var(--el-dialog-title-font-size);
+  line-height: var(--el-dialog-font-line-height);
+  color: var(--el-text-color-primary);
+  vertical-align: top;
 }
 
 .el-message-box {
@@ -2936,6 +3029,8 @@ samp {
 
 /* ---- 胶囊搜索 .soj-input（v3 .input：h44 白底胶囊 + 前置图标 + 聚焦环） ---- */
 .soj-input {
+  box-sizing: border-box;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -2948,6 +3043,23 @@ samp {
   transition: all 0.18s;
 }
 
+.soj-input.compact {
+  height: 36px;
+  padding-inline: var(--soj-sp-14);
+}
+
+.el-select.soj-filter-select .el-select__wrapper {
+  min-height: 36px;
+  border-radius: var(--soj-radius-pill);
+  padding-inline: var(--soj-sp-14);
+  font-size: var(--soj-fs-13);
+}
+
+.el-select.soj-filter-select .el-select__wrapper:not(.is-focused) {
+  box-shadow: 0 0 0 1px var(--soj-line-2) inset;
+}
+
+.el-select.soj-filter-select .el-select__wrapper.is-focused,
 .soj-input:focus-within {
   border-color: var(--soj-blue);
   box-shadow: 0 0 0 4px var(--soj-blue-soft);
@@ -2974,8 +3086,14 @@ samp {
   color: var(--soj-ink-3);
 }
 
+.soj-input .el-icon {
+  flex: none;
+  font-size: var(--soj-fs-16);
+}
+
 /* ---- 筛选 chip .soj-sel（v3 .sel：h36 白底描边胶囊，激活蓝底白字） ---- */
 .soj-sel {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -3012,6 +3130,33 @@ samp {
   border-radius: 999px;
   padding: 4px;
   gap: 2px;
+}
+
+/* 分组内允许折行，避免最后一项被主列裁掉。 */
+.soj-seg.page-seg {
+  box-sizing: border-box;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 520px) {
+  .soj-seg.page-seg {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+    padding: var(--soj-sp-6);
+    border-radius: var(--soj-radius-card);
+    gap: var(--soj-sp-4);
+  }
+
+  .soj-seg.page-seg:has(> button:nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .soj-seg.page-seg button {
+    min-width: 0;
+    padding-inline: var(--soj-sp-2);
+  }
 }
 
 .soj-seg button {
@@ -3088,7 +3233,7 @@ samp {
   color: #fff;
 }
 
-/* ---- 表格链接 .tlink（v3：藏蓝 600，hover 主蓝） ---- */
+/* ---- 表格文字操作 .tlink。原生链接与文字按钮的颜色见下方共用规则。 ---- */
 .tlink {
   color: var(--soj-heading);
   font-weight: var(--soj-fw-emphasis);
@@ -3349,15 +3494,15 @@ button.soj-inv-chip.is-clickable:focus-visible {
   color: var(--soj-code-cm);
 }
 
-/* ---- 题面空心题号 .soj-big-no（v3 .big-no：96px mono 描边空心，绝对定位右上） ---- */
+/* ---- 题面空心题号 .soj-big-no（v3 .big-no：96px mono 描边空心，题头右列） ---- */
 .soj-big-no {
-  position: absolute;
-  right: 0;
-  top: -14px;
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  height: 0;
   font-family: var(--font-mono);
   font-size: 96px;
   font-weight: var(--soj-fw-emphasis);
-  line-height: 1;
+  line-height: 0;
   color: transparent;
   -webkit-text-stroke: 1.5px rgb(var(--soj-blue-rgb) / 0.14);
   user-select: none;
@@ -3421,17 +3566,26 @@ a.clink {
   text-decoration: none;
 }
 
-a.clink:hover {
+a.clink:hover,
+a.clink:focus-visible {
   color: var(--el-color-primary);
 }
 
-/* ---- 数据表标题链接（a.tlink，2026-11-05 随题库维护面板表格化批）：站点链接色常显 +
-   hover 下划线，与 clink（卡片标题、hover 才显色）区分——表格行内多链接、需一眼可点 ---- */
-a.tlink {
+/* 表格中的跳转和详情按钮常显链接色，悬停和键盘聚焦时加下划线。 */
+button.tlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+a.tlink,
+button.tlink {
   color: var(--el-color-primary);
   text-decoration: none;
 }
 
-a.tlink:hover {
+:is(a, button).tlink:is(:hover, :focus-visible) {
   text-decoration: underline;
 }

@@ -13,6 +13,7 @@ import { importApi } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
 import { useListener } from '@/composables/useWindowListener'
+import RailCard from '@/components/RailCard.vue'
 import PageShell from '@/components/PageShell.vue'
 import type { BatchImportStatus, TaskPushEvent } from '@/types'
 
@@ -20,12 +21,9 @@ type Source = 'soj' | 'hydro'
 
 const source = ref<Source>('soj')
 
-// 来源卡片：SOJ/Hydro 本期实做；QDUOJ/HOJ 占位置灰（下期支持）
-const sources: { id: Source | 'qduoj' | 'hoj'; label: string; hint: string; soon?: boolean }[] = [
+const sources: { id: Source; label: string; hint: string }[] = [
   { id: 'soj', label: '从 SOJ 导入', hint: '站内统一格式：problem.md 题面 + problem.yaml + data/（config.yaml + 数据对原名 + 附属文件）' },
   { id: 'hydro', label: '从 Hydro 导入', hint: 'HydroOJ 题库导出包：problem_zh.md 题面 + problem.yaml（title/tag）+ testdata/（config.yaml + 数据 + gen.py 等）' },
-  { id: 'qduoj', label: '从 QDUOJ 导入', hint: '下期支持', soon: true },
-  { id: 'hoj', label: '从 HOJ 导入', hint: '下期支持', soon: true },
 ]
 
 const fileList = ref<UploadUserFile[]>([])
@@ -254,21 +252,23 @@ const finishedIssues = computed(() =>
       </template>
 
       <!-- 第一步：选来源（每来源独立适配器，不做混合嗅探；v0.18.2 表单常驻：终态后直接换包再导） -->
-      <div v-if="!running" class="source-grid">
-        <div
-          v-for="s in sources"
-          :key="s.id"
-          class="source-card"
-          :class="{ active: source === s.id, soon: s.soon }"
-          @click="!s.soon && (source = s.id as Source)"
-        >
-          <div class="source-title">
-            {{ s.label }}
-            <el-tag v-if="s.soon" size="small" type="info">下期支持</el-tag>
-          </div>
-          <div class="source-hint dim">{{ s.hint }}</div>
+      <template v-if="!running">
+        <div class="source-grid">
+          <button
+            v-for="s in sources"
+            :key="s.id"
+            type="button"
+            class="source-card"
+            :class="{ active: source === s.id }"
+            :aria-pressed="source === s.id"
+            @click="source = s.id"
+          >
+            <span class="source-title">{{ s.label }}</span>
+            <span class="source-hint dim">{{ s.hint }}</span>
+          </button>
         </div>
-      </div>
+        <div class="source-hint dim">暂未支持 QDUOJ、HOJ 格式。</div>
+      </template>
 
       <div class="panel-h phase-two">
         <span class="pt-sm">第二步 · 上传与导入</span>
@@ -372,14 +372,13 @@ const finishedIssues = computed(() =>
     </el-card>
 
     <template #aside>
-      <el-card class="aside-card">
-        <template #header><span>格式速查</span></template>
+      <RailCard ov="说明" title="格式速查" class="aside-card">
         <div class="dim fmt">
           <p><b>SOJ 单题包</b>：一个目录 = problem.md（题面）+ problem.yaml（title/type/difficulty/tag/来源）+ data/（config.yaml、数据对原名、gen.py 等附属文件）。</p>
           <p><b>多题包</b>：zip 根下每目录一题；客观题另带 answer.yaml（答案）与 answer.md（解析），无 data/。</p>
           <p><b>Hydro 导出包</b>：原样上传即可（problem_zh.md 题面、testdata/、config.yaml 自动识别）。</p>
         </div>
-      </el-card>
+      </RailCard>
     </template>
   </PageShell>
 </template>
@@ -387,7 +386,7 @@ const finishedIssues = computed(() =>
 <style scoped>
 .source-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--soj-sp-12);
   margin-bottom: var(--soj-sp-14);
 }
@@ -400,6 +399,9 @@ const finishedIssues = computed(() =>
 
 /* v3 源卡片：14px 圆角、主蓝选中态（浅底 + 蓝边），标题藏蓝 700 */
 .source-card {
+  text-align: left;
+  font: inherit;
+  overflow-wrap: anywhere;
   border: 1px solid var(--soj-line-2);
   border-radius: 14px;
   padding: var(--soj-sp-14) var(--soj-sp-16);
@@ -418,11 +420,6 @@ const finishedIssues = computed(() =>
   box-shadow: 0 4px 14px rgb(var(--soj-blue-rgb) / 0.12);
 }
 
-.source-card.soon {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
 .source-title {
   font-weight: var(--soj-fw-bold);
   color: var(--soj-heading);
@@ -432,6 +429,7 @@ const finishedIssues = computed(() =>
 }
 
 .source-hint {
+  display: block;
   margin-top: var(--soj-sp-6);
   line-height: 1.6;
   font-size: var(--soj-fs-small);

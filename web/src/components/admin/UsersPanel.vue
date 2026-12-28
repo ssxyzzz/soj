@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 // 用户管理面板（v3-full 重制）：panel-h（标题 + 搜索胶囊 + 新建）+ 按角色分组的用户表
 //（2026-10-27 拍板：普通用户组默认收起，其余展开；组头点击折叠）。
 // 数据一次拉全量（循环分页，page_size 100）后本地分组/过滤——搜索零请求、组不会被分页切碎。
@@ -581,8 +582,8 @@ defineExpose({ refresh: () => load() })
         <template v-if="hiddenByCap > 0">匹配 {{ filtered.length }} 人，仅显示前 {{ SEARCH_CAP }}（请把关键词打长一点）</template>
         <template v-else>共 {{ filtered.length }} 人</template>
       </span>
-      <div class="acts">
-        <label class="soj-input head-search">
+      <div class="acts user-actions button-row">
+        <label class="soj-input compact head-search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input v-model="keyword" placeholder="搜索用户（用户名 / 昵称）" />
         </label>
@@ -630,10 +631,7 @@ defineExpose({ refresh: () => load() })
       </el-table>
       <!-- 组内分页（v0.63）：大组 50/页，防无界渲染 -->
       <div v-if="expanded(g.role) && g.users.length > GROUP_PAGE" class="group-pager">
-        <el-pagination
-          small
-          background
-          layout="prev, pager, next"
+        <ListPager
           :total="g.users.length"
           :page-size="GROUP_PAGE"
           :current-page="groupPage[g.role] ?? 1"
@@ -971,13 +969,34 @@ defineExpose({ refresh: () => load() })
 <style scoped>
 /* v3 panel-h 头部：标题 + 计数 + 右侧动作（搜索胶囊 + 新建） */
 .panel-head {
-  padding: var(--soj-sp-16) var(--soj-sp-20);
+  padding: var(--soj-sp-16) 0;
+  flex-wrap: wrap;
+}
+
+.panel-head .pt {
+  flex: none;
+}
+
+.panel-head .user-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .head-search {
-  height: 36px;
   width: 260px;
-  padding: 0 var(--soj-sp-14);
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .panel-head .user-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .head-search {
+    width: 100%;
+  }
 }
 
 .count {

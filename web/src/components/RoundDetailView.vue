@@ -166,18 +166,16 @@ const progressHint = computed(() => {
 //   考试题被主题库比赛收录（隐藏期）→ 引导进比赛做题页；
 //   考试彻底结束（已发布，锁已解除）→ 学生入口回题库题目页，组织者留在考试上下文看本场明细；
 //   其余（考试进行中/隐藏期内）→ 考试做题页
-function problemRoute(row: { id?: number; contest_id?: number }) {
-  const pid = row?.id
-  if (!pid || !round.value) return
+function problemHref(row: { id: number; contest_id?: number }) {
+  const pid = row.id
+  if (!round.value) return roundBase.value
   if (props.kind === 'exam' && row.contest_id) {
-    router.push(`/contests/${row.contest_id}/problems/${pid}`)
-    return
+    return `/contests/${row.contest_id}/problems/${pid}`
   }
   if (props.kind === 'exam' && round.value.published && !round.value.is_organizer) {
-    router.push(`/problems/${pid}`)
-    return
+    return `/problems/${pid}`
   }
-  router.push(`${roundBase.value}/${round.value.id}/problems/${pid}`)
+  return `${roundBase.value}/${round.value.id}/problems/${pid}`
 }
 const boardVisible = computed(() => {
   const c = round.value
@@ -334,7 +332,8 @@ onMounted(() => {
           numbering="T"
           :show-status="!!userStore.token"
           clickable
-          @row-click="problemRoute"
+          :title-to="problemHref"
+          @row-click="row => router.push(problemHref(row))"
         />
         <el-alert
           v-else
@@ -367,9 +366,8 @@ onMounted(() => {
 
         <!-- 讨论入口（v0.24）：仅主题库比赛配讨论区（考试不配，考试题走题内讨论赛时锁定） -->
         <RailCard v-if="kind === 'contest' && site.discussContestEnabled" ov="互动" class="aside-card">
-          <template #head>
-            <div class="rail-ov">互动</div>
-            <div class="rail-t"><TipLabel label="比赛讨论" tip="赛时提问仅组织者可见，可被升格公开答复；赛后转公开复盘" /></div>
+          <template #title>
+            <TipLabel label="比赛讨论" tip="赛时提问仅组织者可见，可被升格公开答复；赛后转公开复盘" />
           </template>
           <div class="entry-actions">
             <el-button type="primary" plain style="width: 100%" @click="showDiscuss = true">

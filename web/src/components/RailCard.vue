@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 副列卡（v3-full .card + card-h 结构统一件）：ov eyebrow（11px teal 大写小标）
+// 副列卡（v3-full .card + card-h 结构统一件）：ov eyebrow（12px teal 大写小标）
 // + card-t 标题（15/700 藏蓝）+ 卡体（14px 20px 18px）。
 // 全站副列卡（题库/详情/比赛/班级/作业 rail）统一换用，替换 el-card 默认头。
 withDefaults(
@@ -13,11 +13,11 @@ withDefaults(
 
 <template>
   <el-card shadow="never" class="rail-card">
-    <template v-if="ov || title || $slots.head" #header>
-      <slot name="head">
-        <div class="rail-ov">{{ ov }}</div>
-        <div class="rail-t">{{ title }}</div>
-      </slot>
+    <template v-if="ov || title || $slots.title" #header>
+      <div v-if="ov" class="rail-ov">{{ ov }}</div>
+      <div v-if="title || $slots.title" class="rail-t">
+        <slot name="title">{{ title }}</slot>
+      </div>
     </template>
     <slot />
   </el-card>
@@ -31,12 +31,12 @@ withDefaults(
   gap: var(--soj-sp-2);
 }
 
-/* v3 .ov：11px/700 teal 大写 eyebrow */
+/* v3 .ov：12px/700 teal 大写 eyebrow */
 .rail-ov {
   font-size: var(--soj-fs-12);
   font-weight: var(--soj-fw-bold);
   letter-spacing: 0.16em;
-  color: var(--soj-teal);
+  color: var(--soj-teal-deep);
   text-transform: uppercase;
 }
 

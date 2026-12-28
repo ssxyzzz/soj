@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { contestDisplay } from '@/utils/contestDisplay'
 import { useRouter } from 'vue-router'
 import HomeAmbient from '@/components/HomeAmbient.vue'
 import MdView from '@/components/MdView.vue'
@@ -36,12 +37,6 @@ const today = computed(() => {
   const n = new Date()
   return `${n.getMonth() + 1} 月 ${n.getDate()} 日`
 })
-
-const contestLabel: Record<ContestListItem['status'], string> = {
-  scheduled: '报名中',
-  running: '进行中',
-  ended: '已结束',
-}
 
 function submitSearch() {
   const kw = q.value.trim()
@@ -143,18 +138,18 @@ onMounted(async () => {
     <!-- v0.19 三期 hero：kicker + 大标题渐变点睛 + 搜索胶囊（orb 渐变圆钮）+ 胶囊按钮组 -->
     <section class="hero">
       <div class="kicker hero-kicker">SANDBOX JUDGED · INSTANT SCORED</div>
-      <h1 class="title">每一次提交，<br />都是一次<em>成长</em>。</h1>
+      <h1 class="title">每一次提交，<br />都是一次<span class="emphasis"><em>成长</em>。</span></h1>
       <p class="subtitle">面向班级与社团的顶级轻量 Online Judge：提交代码，沙箱判题，实时出分。</p>
       <div class="hero-search">
         <label class="searchbar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input v-model="q" placeholder="搜索题号、关键词或知识点，回车直达" @keyup.enter="submitSearch" />
+          <input v-model="q" aria-label="搜索题号、关键词或知识点" placeholder="题号、关键词或知识点" @keyup.enter="submitSearch" />
         </label>
         <button class="orb" title="搜索" @click="submitSearch">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
         </button>
       </div>
-      <div class="actions">
+      <div class="actions button-row">
         <el-button size="large" @click="router.push('/rank')">查看排名</el-button>
         <el-button size="large" @click="router.push('/classes')">进入班级</el-button>
       </div>
@@ -217,11 +212,11 @@ onMounted(async () => {
       <div class="sec-head"><h2>最近赛事</h2><a @click="router.push('/contests')">全部赛事 →</a></div>
       <div class="cgrid">
         <div v-for="c in contests" :key="c.id" class="card ccard">
-          <span class="mini-tag" :class="c.status">{{ contestLabel[c.status] }}</span>
+          <span class="contest-state" :class="c.status">{{ contestDisplay[c.status].label }}</span>
           <h3>{{ c.title }}</h3>
           <div class="meta">{{ fmtShort(c.start) }} ~ {{ fmtShort(c.end) }}<br />{{ c.problem_count }} 题</div>
-          <el-button type="primary" size="small" style="align-self: flex-start" @click="router.push(`/contests/${c.id}`)">
-            进入赛场
+          <el-button :type="contestDisplay[c.status].type" size="small" style="align-self: flex-start" @click="router.push(`/contests/${c.id}`)">
+            {{ contestDisplay[c.status].action }}
           </el-button>
         </div>
       </div>
@@ -316,6 +311,8 @@ onMounted(async () => {
   line-height: 1.16;
   color: var(--soj-heading);
 }
+
+.title .emphasis { white-space: nowrap; }
 
 .title em {
   font-style: normal;
@@ -630,6 +627,7 @@ onMounted(async () => {
 }
 
 .sec-head h2 {
+  margin: 0;
   font-size: var(--soj-fs-22);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.5px;
@@ -650,7 +648,7 @@ onMounted(async () => {
 
 .cgrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--soj-sp-16);
 }
 
@@ -664,12 +662,16 @@ onMounted(async () => {
     box-shadow 0.18s;
 }
 
+.ccard .contest-state { align-self: flex-start; }
+
 .ccard:hover {
   transform: translateY(-3px);
   box-shadow: var(--soj-shadow-card-hover);
 }
 
 .ccard h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
   color: var(--soj-heading);
@@ -678,7 +680,6 @@ onMounted(async () => {
 
 .ccard .clname-row h3 {
   cursor: pointer;
-  margin: 0;
 }
 
 .ccard .clname-row h3:hover {
@@ -724,7 +725,7 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-/* 迷你状态点标（赛事状态 / 班级私密、已加入）：圆点 + 文字浅胶囊 */
+/* 迷你状态点标（班级私密、已加入）：圆点 + 文字浅胶囊 */
 .mini-tag {
   display: inline-flex;
   align-items: center;
@@ -746,30 +747,15 @@ onMounted(async () => {
   flex: none;
 }
 
-.mini-tag.running {
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
-}
-
-.mini-tag.scheduled {
-  background: var(--el-color-warning-light-9);
-  color: var(--el-color-warning);
-}
-
-.mini-tag.ended {
-  background: var(--soj-mut-bg);
-  color: var(--soj-mut);
-}
-
 /* v3 .joined / .lock：班级卡「已加入」绿胶囊、「私密」橙锁胶囊 */
 .mini-tag.joined {
   background: var(--soj-ac-bg);
-  color: var(--soj-ac);
+  color: var(--soj-success-deep);
 }
 
 .mini-tag.lock {
   background: var(--soj-tle-bg);
-  color: var(--soj-tle);
+  color: var(--soj-warning-deep);
 }
 
 @media (max-width: 900px) {
@@ -794,5 +780,26 @@ onMounted(async () => {
   .gcard :deep(.el-button) {
     margin-left: 0 !important;
   }
+}
+
+@media (max-width: 520px) {
+  .hero {
+    --soj-fs-hero: clamp(var(--soj-fs-32), 10.8vw, var(--soj-fs-56));
+    padding-top: var(--soj-sp-20);
+  }
+
+  .hero-kicker { letter-spacing: 0.08em; }
+  .title { letter-spacing: -1px; }
+  .statline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .actions { flex-wrap: wrap; }
+  .searchbar { min-width: 0; padding-inline: var(--soj-sp-12); }
+}
+
+@media (max-width: 365px) {
+  .hero-kicker::before, .hero-kicker::after { display: none; }
 }
 </style>

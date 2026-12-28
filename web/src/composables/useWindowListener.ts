@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 
 /**
  * window/document 级监听唯一入口（v0.64 病根②收口，useEventListener 模式）：
@@ -12,7 +12,7 @@ import { getCurrentScope, onScopeDispose } from 'vue'
  *   卸载兜底摘除（如 TagsPanel 长按拖拽、MdEditorInner 高度拖拽）。
  */
 export function useListener<E extends Event = Event>(
-  target: Window | Document | HTMLElement,
+  target: Window | Document | HTMLElement | MediaQueryList,
   type: string,
   listener: (ev: E) => void,
   options?: boolean | AddEventListenerOptions,
@@ -27,4 +27,12 @@ export function useListener<E extends Event = Event>(
   }
   if (getCurrentScope()) onScopeDispose(stop)
   return stop
+}
+
+/** 只在媒体查询结果发生变化时更新，随当前组件自动解除监听。 */
+export function useMediaQuery(query: string) {
+  const media = window.matchMedia(query)
+  const matches = ref(media.matches)
+  useListener(media, 'change', () => { matches.value = media.matches })
+  return matches
 }

@@ -10,7 +10,7 @@ import { discussApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { fmtRel } from '@/utils/format'
 import type { DiscussReply, DiscussTopic } from '@/types'
-import { discussKindLabel } from './discussMeta'
+import { discussKind, discussKindLabel } from './discussMeta'
 import DiscussPostDialog from './DiscussPostDialog.vue'
 
 const props = defineProps<{
@@ -247,7 +247,7 @@ onMounted(load)
             <el-tag v-if="topic.pinned" type="danger" size="small" effect="dark" round>置顶</el-tag>
             <el-tag v-if="topic.featured" type="warning" size="small" effect="plain" round>精华</el-tag>
             <el-tag v-if="topic.private" type="info" size="small" effect="plain" round>仅组织者可见</el-tag>
-            <el-tag :type="topic.kind ? 'primary' : 'info'" size="small" effect="plain" round>
+            <el-tag :type="discussKind(topic.scope, topic.kind).tag" size="small" effect="plain" round>
               {{ discussKindLabel(topic.scope, topic.kind) }}
             </el-tag>
             <el-tag v-if="topic.official" type="success" size="small" effect="plain" round>已官方解答</el-tag>
@@ -275,7 +275,7 @@ onMounted(load)
             class="dtd-content"
           />
           <div v-else class="dtd-deleted-hint">内容已删除，以下回复保留</div>
-          <div class="dtd-actions">
+          <div class="dtd-actions button-row">
             <el-button
               size="small"
               :type="topic.liked ? 'primary' : 'default'"
@@ -334,7 +334,7 @@ onMounted(load)
           </div>
           <el-empty v-if="!topLevel.length" description="还没有回复" :image-size="60" />
           <div v-for="r in topLevel" :key="r.id" class="dtd-reply">
-            <div class="dtd-reply-head">
+            <div class="dtd-reply-head button-row">
               <span class="author">{{ r.nickname || `用户${r.uid}` }}</span>
               <el-tag v-if="r.accepted" type="success" size="small" effect="dark" round>✓ 采纳</el-tag>
               <span class="time">{{ fmtRel(r.created_at) }}</span>
@@ -344,7 +344,7 @@ onMounted(load)
             </div>
             <MdView v-if="!r.deleted" :html="r.content_html || ''" variant="compact" auto-height class="dtd-reply-content" />
             <div v-else class="dtd-deleted-hint sm">该回复已删除</div>
-            <div class="dtd-reply-actions">
+            <div class="dtd-reply-actions button-row">
               <el-button text size="small" :type="r.liked ? 'primary' : ''" @click="toggleLikeReply(r)">
                 👍 {{ r.like_count }}
               </el-button>
@@ -364,7 +364,7 @@ onMounted(load)
             <!-- 楼中楼 -->
             <div v-if="childrenOf(r.id).length" class="dtd-nested">
               <div v-for="c in childrenOf(r.id)" :key="c.id" class="dtd-nested-item">
-                <div class="dtd-reply-head">
+                <div class="dtd-reply-head button-row">
                   <span class="author">{{ c.nickname || `用户${c.uid}` }}</span>
                   <el-tag v-if="c.accepted" type="success" size="small" effect="dark" round>✓</el-tag>
                   <span class="time">{{ fmtRel(c.created_at) }}</span>

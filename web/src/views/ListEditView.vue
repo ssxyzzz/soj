@@ -552,11 +552,13 @@ async function removeList() {
 
 /* ---- 章节大纲 ---- */
 .outline-card {
+  container-type: inline-size;
   padding: var(--soj-sp-16) var(--soj-sp-20);
 }
 
 .outline-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-10);
   margin-bottom: var(--soj-sp-12);
@@ -667,7 +669,8 @@ async function removeList() {
   transition: opacity 0.15s;
 }
 
-.ol-row:hover .ol-acts {
+.ol-row:hover .ol-acts,
+.ol-row:focus-within .ol-acts {
   opacity: 1;
 }
 
@@ -763,5 +766,24 @@ async function removeList() {
 .toc-stat {
   flex: none;
   color: var(--el-text-color-placeholder);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ol-acts { opacity: 1; }
+}
+
+@container (max-width: 640px) {
+  .ol-row {
+    flex-wrap: wrap;
+    gap: var(--soj-sp-8);
+    padding: var(--soj-sp-10) var(--soj-sp-8);
+  }
+
+  .ol-row.sec-row { margin-left: var(--soj-sp-12); }
+  .ol-title { flex: 1 1 50%; min-width: 0; max-width: none; }
+  .ol-desc { flex-basis: 100%; min-width: 0; }
+  .ol-acts { margin-left: auto; opacity: 1; }
+  .ol-acts .el-button { min-height: 34px; }
+  .no { width: auto; }
 }
 </style>

@@ -59,14 +59,12 @@ const labelTags = computed(() =>
   (props.problem.meta_tags ?? []).map((id) => ({ id, name: metaStore.nameOf(id) })),
 )
 
-// 空心大题号取后四位（P1024 → 1024；三位以内原样）
-const bigNo = computed(() => String(props.problem.id))
 </script>
 
 <template>
   <div class="statement">
     <div class="prob-head">
-      <span class="soj-big-no">{{ bigNo }}</span>
+      <span class="soj-big-no" aria-hidden="true">{{ problem.id }}</span>
       <div class="kicker">PROBLEM</div>
       <h1 class="prob-title">
         <span class="pid mono">P{{ problem.id }}</span>
@@ -76,7 +74,7 @@ const bigNo = computed(() => String(props.problem.id))
     </div>
 
     <!-- v3 prob-meta 分格条：时限/内存/通过数/难度/知识点/标签（难度在知识点左）。
-         知识点/标签格只露 label 保整条一行不换行，悬停立即浮层平铺全量 chips
+         知识点/标签格只露 label，窄屏按主列宽度分行，悬停立即浮层平铺全量 chips
          （2026-11-01：原格内平铺/展开随名字变长把分格条挤成两行，撤） -->
     <div class="soj-prob-meta">
       <template v-if="!isObjective">
@@ -118,7 +116,7 @@ const bigNo = computed(() => String(props.problem.id))
           <span class="tag-brief">标签</span>
         </el-tooltip>
       </div>
-          <button
+      <button
         type="button"
         class="focus-btn"
         :title="stmtFocus ? '退出专注模式 (Esc)' : '专注模式：铺满显示题面'"
@@ -186,10 +184,14 @@ const bigNo = computed(() => String(props.problem.id))
   background: var(--soj-blue-soft);
 }
 
-/* v3 .prob-head：kicker + 大标题 + 右上空心题号（绝对定位锚点） */
+.statement { container: statement / inline-size; }
+
+/* 题号单占一列，标题换行时也不会压到描边。 */
 .prob-head {
-  position: relative;
-  padding: 6px 0 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--soj-sp-16);
+  padding: var(--soj-sp-6) 0 var(--soj-sp-16);
 }
 
 .prob-title {
@@ -201,7 +203,7 @@ const bigNo = computed(() => String(props.problem.id))
   color: var(--soj-heading);
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--soj-sp-14);
   flex-wrap: wrap;
 }
 
@@ -219,17 +221,44 @@ const bigNo = computed(() => String(props.problem.id))
 .prob-title .t {
   min-width: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .kind-tag {
   flex: 0 0 auto;
 }
 
-/* 窄屏收起空心题号（v3 640px 断点同款） */
-@media (max-width: 640px) {
-  .soj-big-no {
-    display: none;
+@container statement (max-width: 840px) {
+  .prob-head { grid-template-columns: minmax(0, 1fr); }
+  .soj-big-no { display: none; }
+
+  .soj-prob-meta .cell,
+  .soj-prob-meta .focus-btn {
+    min-height: 44px;
+    box-sizing: border-box;
+    justify-content: center;
+    padding: var(--soj-sp-8) var(--soj-sp-6);
+    border: 0;
+    box-shadow: 1px 0 var(--soj-line), 0 1px var(--soj-line);
   }
+
+  .soj-prob-meta .cell { flex: 1 0 140px; }
+  .soj-prob-meta .focus-btn { flex: 1 0 64px; width: auto; }
+}
+
+@container statement (max-width: 520px) {
+  .prob-title {
+    gap: var(--soj-sp-8);
+    font-size: var(--soj-fs-22);
+    letter-spacing: normal;
+  }
+
+  .pid { font-size: var(--soj-fs-14); }
+  .prob-title .t { flex: 1 1 180px; }
+  .soj-prob-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .soj-prob-meta .focus-btn { width: 100%; }
+  .soj-prob-meta .cell { gap: var(--soj-sp-4); flex-wrap: wrap; }
+  .soj-prob-meta > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 .fileio-alert {
@@ -252,7 +281,7 @@ const bigNo = computed(() => String(props.problem.id))
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: 360px;
+  max-width: min(360px, 80vw);
 }
 
 /* 浮层 chip 提到 13px 档（全局 soj-tagchip 12px 偏小，2026-11-01 反馈；只提浮层，

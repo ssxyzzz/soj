@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ArrowDown } from '@element-plus/icons-vue'
 
 import { submissionApi, userApi } from '@/api'
@@ -15,7 +16,6 @@ import { fmtMem, fmtRel, fmtSec, isQueueStatus, statusDescFor, statusMap } from 
 import type { LookupUser, Submission, SubPushEvent } from '@/types'
 
 const route = useRoute()
-const router = useRouter()
 const pageSize = 20
 
 // 状态悬停说明（v0.63 原生 title 化）：含义 + 常见原因拼两行；取消成绩行改口径
@@ -216,7 +216,7 @@ onMounted(() => {
 
     <!-- v3 filterbar：搜索胶囊 + 状态/语言/仅看自己 chips -->
     <div class="filterbar">
-      <label class="soj-input search-pill" @keyup.enter="search">
+      <label class="soj-input compact search-pill" @keyup.enter="search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input v-model="kw" placeholder="按题目或提交号搜索" />
       </label>
@@ -231,7 +231,7 @@ onMounted(() => {
       <!-- 选手筛选（2026-10-25 用户需求「选定账号查找」）：远程模糊搜账号 -->
       <el-select
         v-model="userFilter"
-        class="user-sel"
+        class="user-sel soj-filter-select"
         filterable
         remote
         clearable
@@ -277,25 +277,26 @@ onMounted(() => {
       <el-table stripe v-loading="loading" :data="list" row-key="id">
         <el-table-column label="状态" width="140">
           <template #default="{ row }">
-            <span
+            <button
+              type="button"
               class="status-tag clickable"
               :title="statusTitle(row)"
               @click.stop="openDetail(row.id)"
             >
               <SubStatus :status="row.status" :score="row.score" />
-            </span>
+            </button>
           </template>
         </el-table-column>
         <el-table-column label="提交号" width="92">
           <template #default="{ row }">
-            <span class="tlink mono" @click="openDetail(row.id)">#{{ row.id }}</span>
+            <button type="button" class="tlink mono" @click="openDetail(row.id)">#{{ row.id }}</button>
           </template>
         </el-table-column>
         <el-table-column label="题目" min-width="220">
           <template #default="{ row }">
-            <span class="tlink" @click="router.push(`/problems/${row.problem_id}`)">
+            <router-link class="tlink" :to="`/problems/${row.problem_id}`">
               P{{ row.problem_id }} {{ row.problem_title }}
-            </span>
+            </router-link>
             <el-tag v-if="row.contest_id" size="small" class="ml8">{{ row.contest_title || `比赛#${row.contest_id}` }}</el-tag>
             <el-tag v-else-if="row.exam_id" size="small" class="ml8">{{ row.exam_title || `考试#${row.exam_id}` }}</el-tag>
           </template>
@@ -327,9 +328,8 @@ onMounted(() => {
         </el-table-column>
       </el-table>
       <div class="pager">
-        <el-pagination
-          background
-          layout="prev, pager, next, total"
+        <ListPager
+          with-total
           :total="total"
           :page-size="pageSize"
           :current-page="page"
@@ -337,10 +337,6 @@ onMounted(() => {
         />
       </div>
     </el-card>
-
-    <div class="sub-footer">
-      <span>SOJ · 在线判题系统</span>
-    </div>
 
     <SubmissionDetailDialog v-model="showDetail" :submission-id="detailId" />
   </PageShell>
@@ -389,10 +385,13 @@ onMounted(() => {
 /* 选手筛选下拉：与 chips 同高的紧凑档 */
 .user-sel {
   width: 150px;
-  --el-component-size: 30px;
 }
 
 .status-tag.clickable {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
   cursor: pointer;
 }
 
@@ -403,15 +402,11 @@ onMounted(() => {
   padding-bottom: var(--soj-sp-2);
 }
 
-.sub-footer {
-  display: flex;
-  justify-content: center;
-  gap: var(--soj-sp-16);
-  flex-wrap: wrap;
-  margin-top: var(--soj-sp-20);
-  padding-top: var(--soj-sp-20);
-  border-top: 1px solid var(--soj-line);
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
+@media (max-width: 600px) {
+  .filterbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-pill { grid-column: 1 / -1; width: 100%; }
+  .filterbar > .soj-sel { justify-content: center; padding-inline: var(--soj-sp-8); }
+  .user-sel { width: 100%; }
+  .pager { justify-content: center; }
 }
 </style>

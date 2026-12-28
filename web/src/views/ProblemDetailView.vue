@@ -23,6 +23,7 @@ import MySubmissionsDialog from '@/components/problem/MySubmissionsDialog.vue'
 import SubmissionDetailDialog from '@/components/SubmissionDetailDialog.vue'
 import AllCodesDialog from '@/components/problem/AllCodesDialog.vue'
 import ProblemStatement from '@/components/problem/ProblemStatement.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import ProblemHeadCard from '@/components/problem/cards/ProblemHeadCard.vue'
 import ProblemMaintainCard from '@/components/problem/cards/ProblemMaintainCard.vue'
 import ProblemVideoDialog from '@/components/problem/cards/ProblemVideoDialog.vue'
@@ -405,10 +406,11 @@ onUnmounted(stopPolling)
           :current-pid="Number(route.params.id)"
           @select="goAssignProblem"
         />
-        <div v-else-if="!stmtFocus" class="crumbs">
-          <router-link to="/problems">题库</router-link>
-          ／ <span class="mono">P{{ problem.id }}</span>
-        </div>
+        <PageCrumbs
+          v-else-if="!stmtFocus"
+          class="crumbs"
+          :items="[{ label: '题库', to: '/problems' }, { label: 'P' + problem.id }]"
+        />
 
         <ProblemStatement :problem="problem" />
 
@@ -460,21 +462,18 @@ onUnmounted(stopPolling)
 
         <!-- 答案解析（v0.23 验收调整）：视频讲解默认可看（不设 AC 门槛），文字题解满分∨老师门槛；
              玉解锁（v0.33-②）：未达门槛的学生可花玉解锁文字题解（难度 × 系数定价，解锁永久）。
-             四按钮方案（2026-10-30 草案）：AI 启用时卡标题让位——小玉组带自有头行，
+             入口布局（2026-10-30 草案）：AI 启用时卡标题让位——小玉组带自有头行，
              解析组以「答案解析」小节标题分组；四钮统一大胶囊 -->
         <RailCard
           v-if="!problem.locked && (problem.solution_video_url || problem.can_view_solutions || canUnlockSolutions || aiEnabled)"
           ov="解析"
           :class="['aside-card', { 'ai-headless': aiEnabled }]"
         >
-          <template #head>
-            <div class="rail-ov">解析</div>
-            <div v-if="!aiEnabled" class="rail-t">
-              <TipLabel
-                label="答案解析"
-                tip="文字题解满分（或老师）可见；未达标可花玉解锁，首次通过后免费，解锁即时生效、永久可见"
-              />
-            </div>
+          <template v-if="!aiEnabled" #title>
+            <TipLabel
+              label="答案解析"
+              tip="文字题解满分（或老师）可见；未达标可花玉解锁，首次通过后免费，解锁即时生效、永久可见"
+            />
           </template>
           <AiTutorPanel v-if="userStore.token" :pid="problem.id" class="ai-in-solution" @enabled="aiEnabled = $event" />
           <template v-if="problem.solution_video_url || problem.can_view_solutions || canUnlockSolutions">
@@ -491,9 +490,8 @@ onUnmounted(stopPolling)
 
         <!-- 讨论入口（v0.24）：题内思路讨论弹窗；赛时整题锁定（服务端闸门，弹窗内提示） -->
         <RailCard v-if="!problem.locked && site.discussProblemEnabled" ov="互助" class="aside-card">
-          <template #head>
-            <div class="rail-ov">互助</div>
-            <div class="rail-t"><TipLabel label="本题讨论" tip="交流思路、求助与纠错；代码块按讨论门槛展示" /></div>
+          <template #title>
+            <TipLabel label="本题讨论" tip="交流思路、求助与纠错；代码块按讨论门槛展示" />
           </template>
           <div class="entry-actions">
             <el-button type="primary" plain @click="showDiscuss = true">讨论本题</el-button>
@@ -554,20 +552,8 @@ onUnmounted(stopPolling)
 </template>
 
 <style scoped>
-/* v3 .crumbs */
 .crumbs {
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-3);
   margin-bottom: var(--soj-sp-14);
-}
-
-.crumbs a {
-  color: var(--soj-ink-3);
-  text-decoration: none;
-}
-
-.crumbs a:hover {
-  color: var(--soj-blue);
 }
 
 .hint {
@@ -639,7 +625,6 @@ onUnmounted(stopPolling)
 
 .entry-actions.pill-btns .el-button {
   width: 100%;
-  height: 46px;
   margin: 0;
   border-radius: 999px;
   font-size: var(--soj-fs-body);

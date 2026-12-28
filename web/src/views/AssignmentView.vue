@@ -24,7 +24,7 @@ import UserSubmissionsDialog from '@/components/score/UserSubmissionsDialog.vue'
 import { useTagTreeStore } from '@/stores/tagtree'
 import { useUserStore } from '@/stores/user'
 import { MAX_CONTENT_BYTES, contentBytes } from '@/utils/md'
-import type { AssignmentDetail, AssignmentProblem, PickedProblem, ProgressRow, Submission } from '@/types'
+import type { AssignmentDetail, PickedProblem, ProgressRow, Submission } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -177,14 +177,14 @@ async function onToggleFavorite(row: { id: number }) {
   }
 }
 
-function problemRoute(row: { id: number; contest_id?: number; exam_id?: number }) {
+function problemHref(row: { id: number; contest_id?: number; exam_id?: number }) {
   if (row.exam_id) {
-    router.push(`/exams/${row.exam_id}/problems/${row.id}`)
+    return `/exams/${row.exam_id}/problems/${row.id}`
   } else if (row.contest_id) {
-    router.push(`/contests/${row.contest_id}/problems/${row.id}`)
+    return `/contests/${row.contest_id}/problems/${row.id}`
   } else {
     // v0.77 作业做题专属路由：面包屑 + 切题（与比赛/考试做题页形态统一）
-    router.push(`/assignments/${route.params.id}/problems/${row.id}`)
+    return `/assignments/${route.params.id}/problems/${row.id}`
   }
 }
 
@@ -294,7 +294,8 @@ onMounted(() => {
           :show-status="!!userStore.token"
           favorite
           clickable
-          @row-click="(row) => problemRoute(row as AssignmentProblem)"
+          :title-to="problemHref"
+          @row-click="row => router.push(problemHref(row))"
           @toggle-favorite="onToggleFavorite"
         />
         <el-empty v-else description="作业里还没有题目" :image-size="60" />

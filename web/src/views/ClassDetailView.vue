@@ -590,7 +590,7 @@ onMounted(load)
         </el-card>
 
         <div class="section-switch">
-          <div class="soj-seg">
+          <div class="soj-seg page-seg">
             <button type="button" :class="{ on: section === 'assignments' }" @click="section = 'assignments'">作业</button>
             <button type="button" :class="{ on: section === 'exams' }" @click="section = 'exams'">考试</button>
             <button type="button" :class="{ on: section === 'pk' }" @click="section = 'pk'">课堂 PK</button>
@@ -1358,6 +1358,7 @@ onMounted(load)
 /* 作业卡日期行（2026-10-27 拍板草图）：日期大字｜竖线｜说明/题数纵排 */
 .a-body {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-16);
   margin-top: var(--soj-sp-4);
@@ -1383,6 +1384,7 @@ onMounted(load)
 }
 
 .a-info {
+  flex: 1 1 120px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1396,7 +1398,8 @@ onMounted(load)
 
 /* 完成进度条（样式对齐题单章节条/lpct：渐变胶囊 + mono 计数） */
 .a-pct {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: var(--soj-sp-10);
@@ -1479,5 +1482,13 @@ onMounted(load)
   margin-top: var(--soj-sp-2);
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
+}
+
+.a-card .strip-main { container-type: inline-size; }
+@container (max-width: 510px) {
+  .a-body { gap: var(--soj-sp-10); }
+  .a-info { flex-basis: 70px; }
+  .a-pct { flex-basis: 100%; }
+  .a-pct-bar { flex: 1; width: auto; }
 }
 </style>

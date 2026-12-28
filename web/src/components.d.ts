@@ -88,6 +88,7 @@ declare module 'vue' {
     LazySelectCell: typeof import('./components/LazySelectCell.vue')['default']
     LevelPanel: typeof import('./components/admin/LevelPanel.vue')['default']
     ListOrganizeDialog: typeof import('./components/ListOrganizeDialog.vue')['default']
+    ListPager: typeof import('./components/ListPager.vue')['default']
     ManualTidyPanel: typeof import('./components/admin/ManualTidyPanel.vue')['default']
     MdEditor: typeof import('./components/MdEditor.vue')['default']
     MdEditorInner: typeof import('./components/MdEditorInner.vue')['default']

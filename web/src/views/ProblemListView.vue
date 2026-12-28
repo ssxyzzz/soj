@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowDown, CircleClose } from '@element-plus/icons-vue'
@@ -310,15 +311,18 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
       <!-- v3 toolbar：胶囊搜索（flex 自适应）+ 筛选 chips（难度/知识点/标签，激活蓝底白字）
            2026-10-25：去掉「高级筛选」名目，第三位改名「标签」（即标签树：地区/赛事/题库/年份/来源） -->
       <div class="toolbar">
-        <label class="soj-input search-pill">
+        <div class="soj-input search-pill">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input
             v-model="keyword"
+            aria-label="搜索题库"
             placeholder="搜索标题、题号、知识点或标签"
             @keyup.enter="search"
           />
-        </label>
-        <el-icon v-if="keyword" class="clear-btn" title="清空" @click="resetSearch"><CircleClose /></el-icon>
+          <button v-if="keyword" type="button" class="clear-btn" aria-label="清空搜索" @click="resetSearch">
+            <el-icon><CircleClose /></el-icon>
+          </button>
+        </div>
         <button
           class="soj-sel"
           :class="{ on: diffOpen || diffSel.length }"
@@ -424,9 +428,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
              吸附态（pagerStuck）换浮起的胶囊底 -->
         <div ref="pagerEl" class="table-pager" :class="{ 'is-stuck': pagerStuck }">
           <div class="table-pager-pill">
-            <el-pagination
-              background
-              layout="prev, pager, next"
+            <ListPager
               :total="total"
               :page-size="pageSize"
               :current-page="page"
@@ -440,14 +442,11 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 
     <template #aside>
       <RailCard v-if="userStore.can('problem.create') || userStore.can('problem.import') || canExport" ov="管理" class="aside-card">
-        <template #head>
-          <div class="rail-ov">管理</div>
-          <div class="rail-t">
-            <TipLabel
-              label="题目管理"
-              tip="新增题在表单里写题面、zip 只收数据/配置；题包（含题面）批量导入走「导入题目」。打包导出：勾选跨翻页/筛选保留，导出目录 = 题号_标题，受每周限额约束"
-            />
-          </div>
+        <template #title>
+          <TipLabel
+            label="题目管理"
+            tip="新增题在表单里写题面、zip 只收数据/配置；题包（含题面）批量导入走「导入题目」。打包导出：勾选跨翻页/筛选保留，导出目录 = 题号_标题，受每周限额约束"
+          />
         </template>
         <div class="entry-actions">
           <el-button v-if="userStore.can('problem.create')" type="primary" style="width: 100%" @click="router.push('/problems/create')">新增题目</el-button>
@@ -551,6 +550,10 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
 }
 
 .clear-btn {
+  display: inline-flex;
+  background: transparent;
+  border: 0;
+  padding: 0;
   cursor: pointer;
   color: var(--soj-ink-3);
   flex: none;
@@ -711,41 +714,13 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   box-shadow: 0 10px 28px color-mix(in srgb, var(--soj-shadow-ink) 14%, transparent);
 }
 
-/* 手机宽：页钮收一档（24px 方钮、外边距收窄），十个页钮一行装进胶囊；胶囊两头各借
-   16px 卡体内边距——一行要 276px，360 宽的卡体内容区只有 263px。负外边距抵掉借来的
-   两头，外层照常居中
-   （页面私有特例，不上收 main.css：全站只有这一处分页器装在胶囊里） */
+/* 手机宽的吸底胶囊可用两侧卡内留白，页钮由 list-pager 控制。 */
 @media (max-width: 520px) {
   .table-pager-pill {
     max-width: calc(100% + var(--soj-sp-32));
     margin-inline: calc(-1 * var(--soj-sp-16));
     padding: var(--soj-sp-4);
   }
-
-  .table-pager :deep(.el-pagination) {
-    --el-pagination-button-width: 24px;
-    --el-pagination-button-height: 24px;
-    --el-pagination-item-gap: var(--soj-sp-4);
-    --el-pagination-font-size: var(--soj-fs-12);
-  }
-
-  .table-pager :deep(.el-pagination.is-background .btn-prev),
-  .table-pager :deep(.el-pagination.is-background .btn-next),
-  .table-pager :deep(.el-pagination.is-background .el-pager li) {
-    margin: 0 var(--soj-sp-2);
-  }
-}
-
-/* 仍装不进一行时（更窄 / 三位数页码）在胶囊内折行兜底：EP 默认不换行，会溢出到胶囊外 */
-.table-pager :deep(.el-pagination) {
-  flex-wrap: wrap;
-  justify-content: center;
-  row-gap: var(--soj-sp-4);
-}
-
-.table-pager :deep(.el-pager) {
-  flex-wrap: wrap;
-  justify-content: center;
 }
 
 /* v3 .hint：副列卡说明文字 */
@@ -821,5 +796,10 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   color: var(--soj-white);
   background: var(--soj-blue);
   border-color: var(--soj-blue);
+}
+
+@media (max-width: 540px) {
+  .toolbar .search-pill { flex-basis: 100%; min-width: 0; }
+  .toolbar > .soj-sel { flex: 1; justify-content: center; padding-inline: var(--soj-sp-8); }
 }
 </style>

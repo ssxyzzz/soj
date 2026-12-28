@@ -89,7 +89,7 @@ onMounted(() => load(props.syncQuery ? lq.num('page') : 1))
         <el-tag v-if="t.locked" type="info" size="small" effect="plain" round>已锁定</el-tag>
       </div>
       <div class="dt-title">
-        <RouterLink v-if="syncQuery" :to="`/discuss/${t.id}`" class="t" @click.stop>{{ t.title }}</RouterLink>
+        <RouterLink v-if="syncQuery" :to="`/discuss/${t.id}`" class="t clink" @click.stop>{{ t.title }}</RouterLink>
         <span v-else class="t">{{ t.title }}</span>
         <span v-if="t.accepted_reply_id" class="solved" title="楼主已采纳答案">✓已解决</span>
       </div>

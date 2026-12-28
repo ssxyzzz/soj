@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useListener, useMediaQuery } from '@/composables/useWindowListener'
 import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -53,6 +54,29 @@ function navActive(to: string): boolean {
   return to === '/' ? active.value === '/' : active.value === to || active.value.startsWith(to + '/')
 }
 const adminActive = computed(() => route.path.startsWith('/admin'))
+const menuOpen = ref(false)
+const menuButton = ref<HTMLButtonElement>()
+const navigation = ref<HTMLElement>()
+const compactNav = useMediaQuery('(max-width: 1000px)')
+const touchMenu = useMediaQuery('(hover: none)')
+const menuTrigger = computed(() => compactNav.value || touchMenu.value ? 'click' : 'hover')
+watch(compactNav, () => { menuOpen.value = false })
+
+function closeOutside(event: Event) {
+  if (menuOpen.value && event.target instanceof Node && !navigation.value?.contains(event.target)) {
+    menuOpen.value = false
+  }
+}
+
+function dismissMenu() {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  menuButton.value?.focus()
+}
+
+useListener(document, 'pointerdown', closeOutside, true)
+useListener(document, 'focusin', closeOutside)
+watch(() => route.fullPath, () => { menuOpen.value = false })
 
 // 站内通知铃铛（v0.24）：未读角标 60s 轮询 + 下拉最近 10 条；点条目跳深链并标已读
 const unread = ref(0)
@@ -273,9 +297,9 @@ function onCommand(command: string) {
     <el-header v-show="!immersive" class="header">
       <div class="header-inner">
         <!-- 品牌：渐变闪电标志（与 /favicon.svg 同源）+ 流彩渐变字 -->
-        <div class="brand" @click="router.push('/')">
-          <img class="brand-mark" src="/favicon.svg" alt="SOJ" /><span class="brand-word">SOJ</span>
-        </div>
+        <RouterLink class="brand" to="/" aria-label="SOJ 首页">
+          <img class="brand-mark" src="/favicon.svg" alt="" /><span class="brand-word">SOJ</span>
+        </RouterLink>
         <button
           v-if="userStore.token"
           class="mute-btn"
@@ -284,24 +308,39 @@ function onCommand(command: string) {
         >
           {{ soundOff ? '🔇' : '🔊' }}
         </button>
-        <nav class="menu nav-links" aria-label="主导航">
-          <RouterLink
-            v-for="item in navItems"
-            :key="item.to"
-            :to="item.to"
-            class="nav-a"
-            :class="{ on: navActive(item.to) }"
-            :aria-current="navActive(item.to) ? 'page' : undefined"
+        <nav ref="navigation" class="menu" aria-label="主导航" @keydown.esc="dismissMenu">
+          <button
+            ref="menuButton"
+            type="button"
+            class="menu-toggle"
+            aria-controls="site-navigation"
+            :aria-expanded="menuOpen"
+            @click="menuOpen = !menuOpen"
           >
-            {{ item.label }}
-          </RouterLink>
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            导航
+          </button>
+          <div id="site-navigation" class="nav-links" :class="{ expanded: menuOpen }" @click="menuOpen = false">
+            <RouterLink
+              v-for="item in navItems"
+              :key="item.to"
+              :to="item.to"
+              class="nav-a"
+              :class="{ on: navActive(item.to) }"
+              :aria-current="navActive(item.to) ? 'page' : undefined"
+            >
+              {{ item.label }}
+            </RouterLink>
+            <RouterLink v-if="userStore.canAdmin" to="/admin" class="admin-link" :class="{ on: adminActive }">
+              管理后台
+            </RouterLink>
+          </div>
         </nav>
-        <router-link v-if="userStore.canAdmin" to="/admin" class="admin-link" :class="{ on: adminActive }">
-          管理后台
-        </router-link>
         <template v-if="userStore.token">
-          <!-- 通知铃铛（v0.24）：hover 下拉最近 10 条 + 全部已读 + 消息中心入口 -->
-          <el-popover placement="bottom-end" :width="360" trigger="hover" @show="onBellVisible">
+          <!-- 通知铃铛展示最近 10 条，窄屏和触屏点击展开。 -->
+          <el-popover placement="bottom-end" width="min(360px, 92vw)" :trigger="menuTrigger" @show="onBellVisible">
             <template #reference>
               <button type="button" class="bell" :class="{ ringing: unread > 0 }" title="消息中心">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -345,8 +384,8 @@ function onCommand(command: string) {
           </el-popover>
           <!-- 玉余额挪入用户菜单（2026-10-30 拍板）：顶栏 chip 退役，余额在悬停菜单「我的主页」上方，
                点击进独立流水页 /jade；货币名后台可配 -->
-          <el-dropdown class="user-dropdown" @command="onCommand">
-            <span class="user-chip">
+          <el-dropdown class="user-dropdown" :trigger="menuTrigger" @command="onCommand">
+            <span class="user-chip" role="button" aria-label="账号菜单">
               <UserAvatar class="avatar" :src="userStore.avatarUrl" :name="userStore.nickname || '我'" />
               <span class="uname">{{ userStore.nickname || '已登录' }}</span>
               <TierBadge
@@ -355,7 +394,8 @@ function onCommand(command: string) {
                 kind="level"
                 size="sm"
               />
-            </span>            <template #dropdown>
+            </span>
+            <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="jade" class="jade-item">
                 <span class="jade-glyph" aria-hidden="true">◈</span>
@@ -429,22 +469,23 @@ function onCommand(command: string) {
   backdrop-filter: blur(12px) saturate(1.5);
   border-bottom: 1px solid var(--soj-line);
   padding: 0;
-  height: 64px;
+  height: var(--soj-nav-h);
+  padding-inline: var(--soj-sp-20);
 }
 
-/* v3-full：内容 1440 + 左右 24（2026-10-25 容器回调 1280→1440，与 page-shell 同步） */
+/* 与正文共用外边距，容器在内边距以内居中。 */
 .header-inner {
   box-sizing: border-box;
-  max-width: 1440px;
+  max-width: var(--soj-container);
   margin: 0 auto;
   display: flex;
   align-items: center;
   height: 100%;
-  padding: 0 var(--soj-sp-24);
   gap: var(--soj-sp-6);
 }
 
 .brand {
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: var(--soj-sp-10);
@@ -501,13 +542,21 @@ function onCommand(command: string) {
 
 .menu {
   flex: 1;
+  display: flex;
+  align-items: center;
   border-bottom: none;
   background: transparent;
   height: 100%;
 }
 
 /* v3-full 菜单胶囊（.nav-links a：--soj-sp-8/--soj-sp-16、--soj-fs-body 字号，hover/on 浅蓝底）：项高自适应居中 */
+.menu-toggle {
+  display: none;
+}
+
 .nav-links {
+  flex: 1;
+  white-space: nowrap;
   display: flex;
   align-items: center;
 }
@@ -538,27 +587,10 @@ function onCommand(command: string) {
   font-weight: var(--soj-fw-bold);
 }
 
-/* v0.78 右簇轻量化（用户反馈顶栏右侧太挤，参考左侧导航重设计）：描边全部退役——
-   左侧导航是「无描边胶囊 + hover 浅蓝底」的轻语言，右侧三件（管理后台/铃铛/用户
-   chip）旧为描边件挤在 header gap 6px 里，三条边框视觉连成一团；改无描边胶囊与
-   左侧同语言，簇内间距 margin 补至 10px */
-.admin-link {
-  flex: 0 0 auto;
-  margin-left: var(--soj-sp-4);
-  font-size: var(--soj-fs-body);
+.nav-links .admin-link {
+  margin-left: auto;
   font-weight: var(--soj-fw-emphasis);
   color: var(--soj-ink-2);
-  padding: var(--soj-sp-8) var(--soj-sp-16);
-  border-radius: 999px;
-  text-decoration: none;
-  transition: all 0.18s;
-  white-space: nowrap;
-}
-
-.admin-link:hover,
-.admin-link.on {
-  color: var(--soj-blue);
-  background: var(--soj-blue-soft);
 }
 
 /* v0.24 通知铃铛：圆钮 + 未读角标；hover 下拉面板列表。v0.78 去描边对齐右簇轻语言，
@@ -603,6 +635,9 @@ function onCommand(command: string) {
 }
 
 .bell-panel {
+  max-height: calc(100dvh - var(--soj-nav-h) - var(--soj-sp-48));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: -6px;
 }
 
@@ -749,6 +784,9 @@ function onCommand(command: string) {
 }
 
 .uname {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   /* v0.78 对齐左侧导航字号（15px）：14px 粗体贴等级徽章是「挤」的第二根因 */
   font-weight: var(--soj-fw-bold);
   font-size: var(--soj-fs-body);
@@ -896,5 +934,71 @@ function onCommand(command: string) {
   .herald-slide-leave-active {
     transition: opacity 0.3s;
   }
+}
+
+@media (max-width: 1230px) {
+  .brand { margin-right: 0; }
+  .nav-links a { padding-inline: var(--soj-sp-8); }
+  .uname { max-width: 5em; }
+}
+
+@media (max-width: 1000px) {
+  .menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--soj-sp-6);
+    min-height: 38px;
+    padding: 0 var(--soj-sp-10);
+    border: 0;
+    border-radius: var(--soj-radius-pill);
+    color: var(--soj-heading);
+    background: transparent;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .menu-toggle:hover, .menu-toggle[aria-expanded='true'] {
+    background: var(--soj-blue-soft);
+    color: var(--soj-blue-deep);
+  }
+
+  .nav-links {
+    display: none;
+    position: absolute;
+    top: 100%;
+    inset-inline: var(--soj-sp-12);
+    max-height: calc(100dvh - var(--soj-nav-h) - var(--soj-sp-16));
+    overflow: auto;
+    box-sizing: border-box;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: var(--soj-sp-4);
+    padding: var(--soj-sp-12);
+    background: var(--soj-card);
+    border: 1px solid var(--soj-line);
+    border-radius: var(--soj-radius-card);
+    box-shadow: var(--soj-shadow-card);
+  }
+
+  .nav-links.expanded { display: grid; }
+
+  .nav-links a, .nav-links .admin-link {
+    margin: 0;
+    text-align: center;
+    padding-block: var(--soj-sp-12);
+  }
+}
+
+@media (max-width: 600px) {
+  .user-chip > :not(.avatar) { display: none; }
+  .user-chip { padding: var(--soj-sp-4); }
+  .brand { gap: var(--soj-sp-4); }
+  .header-inner { gap: var(--soj-sp-4); }
+  .bell { margin-left: 0; }
+}
+
+@media (max-width: 370px) {
+  .header { padding-inline: var(--soj-sp-12); }
+  .brand-word { display: none; }
 }
 </style>

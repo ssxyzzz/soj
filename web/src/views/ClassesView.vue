@@ -248,11 +248,10 @@ onMounted(load)
 
     <template #aside>
       <RailCard v-if="canCreate()" ov="管理" class="aside-card">
-        <template #head>
-          <div class="rail-ov">管理</div>
-          <div class="rail-t"><TipLabel label="班级管理" tip="创建后生成 4 位邀请码，学生凭码入班；可见性口径见下方「可见性」说明卡" /></div>
+        <template #title>
+          <TipLabel label="班级管理" tip="创建后生成 4 位邀请码，学生凭码入班；可见性口径见下方「可见性」说明卡" />
         </template>
-        <el-button type="primary" style="width: 100%" @click="showCreate = true">创建班级</el-button>
+        <el-button type="primary" class="rail-action" @click="showCreate = true">创建班级</el-button>
       </RailCard>
 
       <RailCard ov="入口" title="邀请码加入" class="aside-card">
@@ -263,7 +262,7 @@ onMounted(load)
             maxlength="4"
             @keyup.enter="joinByCode"
           />
-          <el-button :loading="joining" style="width: 100%" @click="joinByCode">加入班级</el-button>
+          <el-button :loading="joining" class="rail-action" @click="joinByCode">加入班级</el-button>
         </div>
       </RailCard>
 

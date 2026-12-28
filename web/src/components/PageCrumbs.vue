@@ -23,7 +23,7 @@ defineProps<{ items: CrumbItem[] }>()
 .soj-crumbs {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--soj-sp-10);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -33,7 +33,7 @@ defineProps<{ items: CrumbItem[] }>()
   font-size: var(--soj-fs-body);
   color: var(--soj-blue);
   text-decoration: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .c-link:hover {
@@ -43,7 +43,7 @@ defineProps<{ items: CrumbItem[] }>()
 .c-cur {
   font-size: var(--soj-fs-body);
   color: var(--soj-ink-2);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* 分隔符「>」比正文略高（fs-16）、浅灰（参考用户示例图） */

@@ -66,8 +66,8 @@ const props = withDefaults(
     loading?: boolean
     /** 锁题行冻结纯文本不可点（题单语义；题库锁题行照常引导进赛事） */
     lockedFrozen?: boolean
-    /** 题目链接目标（不传 = 纯文本标题，点击语义走 title-click / row-click） */
-    titleTo?: (row: ProblemTableRow) => string
+    /** 题目链接与整行点击共用跳转目标 */
+    titleTo: (row: ProblemTableRow) => string
   }>(),
   {
     numbering: 'P',
@@ -80,13 +80,11 @@ const props = withDefaults(
     clickable: false,
     loading: false,
     lockedFrozen: false,
-    titleTo: undefined,
   },
 )
 
 const emit = defineEmits<{
   (e: 'row-click', row: ProblemTableRow): void
-  (e: 'title-click', row: ProblemTableRow): void
   (e: 'selection-change', rows: ProblemTableRow[]): void
   (e: 'toggle-favorite', row: ProblemTableRow): void
   (e: 'toggle-tag-tree'): void
@@ -127,6 +125,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 
 <template>
   <el-table
+    class="problem-table"
     stripe
     v-loading="loading"
     :data="rows"
@@ -137,7 +136,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
     @selection-change="(rows: ProblemTableRow[]) => emit('selection-change', rows)"
   >
     <el-table-column v-if="selection" type="selection" width="48" reserve-selection :selectable="() => true" />
-    <el-table-column v-if="showStatus" label="状态" width="140">
+    <el-table-column v-if="showStatus" class-name="pt-status" label="状态" width="140">
       <template #default="{ row }">
         <template v-if="row.result_hidden">
           <el-tag v-if="row.submitted" size="small" type="info">已提交</el-tag>
@@ -148,7 +147,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
         <span v-else class="dim">—</span>
       </template>
     </el-table-column>
-    <el-table-column label="题号" width="96">
+    <el-table-column class-name="pt-number" label="题号" width="96">
       <template #default="{ row, $index }">
         <!-- 收藏星标（v0.86；v0.89 铺开题单/作业）：仅登录视角渲染（游客列内纯题号），
              P/T 两种题号形态都在星后；点击拦截冒泡防触发整行跳转 -->
@@ -165,18 +164,13 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
         <span v-else class="mono dim">T{{ $index + 1 }}</span>
       </template>
     </el-table-column>
-    <el-table-column label="题目" min-width="320">
+    <el-table-column class-name="pt-title" label="题目" min-width="190">
       <template #default="{ row }">
         <!-- 题单锁题冻结：纯文本 + 赛事 tag，不可点；题库锁题行照常链接（跳转目标页面定） -->
         <template v-if="lockedFrozen && row.locked">
           <span class="locked-title"><b>{{ row.title }}</b></span>
         </template>
-        <template v-else-if="titleTo">
-          <RouterLink :to="titleTo(row as ProblemTableRow)" class="tlink" @click.stop>{{ row.title }}</RouterLink>
-        </template>
-        <template v-else>
-          <span class="tlink" @click="emit('title-click', row as ProblemTableRow)">{{ row.title }}</span>
-        </template>
+        <RouterLink v-else :to="titleTo(row as ProblemTableRow)" class="tlink" @click.stop>{{ row.title }}</RouterLink>
         <el-tag v-if="typeBadge(row)" size="small" class="ml8 ptype-tag">
           {{ typeBadge(row) }}
         </el-tag>
@@ -189,14 +183,14 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
         </el-tag>
       </template>
     </el-table-column>
-    <el-table-column label="难度" width="104">
+    <el-table-column class-name="pt-difficulty" label="难度" width="104">
       <template #default="{ row }">
         <!-- 难度空值横杠（赛时 hideMeta 服务端不下发 / 作业缺省），不按 D3 兜底 -->
         <TierBadge v-if="row.difficulty != null" :tier="row.difficulty" kind="difficulty" />
         <span v-else class="dim">—</span>
       </template>
     </el-table-column>
-    <el-table-column min-width="180">
+    <el-table-column class-name="pt-tags" min-width="156">
       <template #header>
         <!-- 知识点/标签切换列头（题库双树）：默认静态「知识点」，题库传 tagSwitch 得到切换按钮 -->
         <button v-if="tagSwitch" class="tag-col-toggle" title="点击切换知识点 / 标签" @click="emit('toggle-tag-tree')">
@@ -211,7 +205,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
         <span v-else class="dim">—</span>
       </template>
     </el-table-column>
-    <el-table-column v-if="showRate" label="通过率" width="88">
+    <el-table-column v-if="showRate" class-name="pt-rate" label="通过率" width="88">
       <template #default="{ row }">
         <!-- 原生 title（v0.62 挂载冻结口径）：50 行 × el-tooltip 实例是列表刷新卡的同构成分 -->
         <span
@@ -291,12 +285,12 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 }
 
 .tag-col-toggle span:not(.slash) {
-  opacity: 0.5;
-  transition: opacity 0.15s;
+  color: var(--soj-ink-2);
+  transition: color 0.15s;
 }
 
 .tag-col-toggle span.cur {
-  opacity: 1;
+  color: var(--soj-blue-deep);
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-thickness: 1.5px;
@@ -308,5 +302,86 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 
 .tag-col-toggle:hover span.cur {
   opacity: 1;
+}
+
+/* 同一份表格按实际列宽换行，保留跨页选择、行事件和标签测量。
+   仅本表有这六列及可选勾选列，重排规则限定在组件内。 */
+.problem-table {
+  container: problems / inline-size;
+}
+
+@container problems (max-width: 823px) {
+  .problem-table :deep(.el-table__body-wrapper .el-scrollbar__view) { width: 100%; }
+
+  .problem-table :deep(:is(.el-table__header, .el-table__body)) {
+    display: block;
+    width: 100% !important; /* EP 在 table 上内联写入桌面列宽总和 */
+  }
+
+  .problem-table :deep(:is(thead, tbody)) { display: block; }
+  .problem-table :deep(colgroup) { display: none; }
+
+  .problem-table :deep(tr) {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check number title status"
+      "difficulty difficulty tags rate";
+    align-items: center;
+    gap: var(--soj-sp-8) 0;
+    padding: var(--soj-sp-12) var(--soj-sp-8);
+    border-bottom: 1px solid var(--el-table-border-color);
+  }
+
+  .problem-table :deep(thead tr) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "check title tags";
+    background: var(--el-table-header-bg-color);
+  }
+
+  .problem-table :deep(thead tr > th:is(.pt-status, .pt-number, .pt-difficulty, .pt-rate)) { display: none; }
+  .problem-table :deep(.el-table__row--striped) { background: var(--el-fill-color-lighter); }
+  .problem-table :deep(.el-table__row:hover) { background: var(--el-table-row-hover-bg-color); }
+
+  /* 斑马纹需要覆盖整行，不能只涂到分散的网格单元格。 */
+  .problem-table :deep(tbody tr.el-table__row td.el-table__cell) { background: transparent !important; }
+  .problem-table :deep(.el-table-column--selection) { grid-area: check; }
+  .problem-table :deep(.pt-status) { grid-area: status; text-align: right; }
+  .problem-table :deep(.pt-number) { grid-area: number; }
+  .problem-table :deep(.pt-title) { grid-area: title; }
+  .problem-table :deep(.pt-difficulty) { grid-area: difficulty; }
+  .problem-table :deep(.pt-tags) { grid-area: tags; }
+  .problem-table :deep(.pt-rate) { grid-area: rate; text-align: right; }
+
+  .problem-table :deep(tr > .el-table__cell) {
+    display: block;
+    padding: 0;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .problem-table :deep(.el-table__cell > .cell) {
+    padding-inline: var(--soj-sp-4);
+    overflow-wrap: anywhere;
+  }
+
+  .problem-table :deep(.pt-rate > .cell::before) {
+    content: '通过率 ';
+    color: var(--soj-ink-3);
+    font-size: var(--soj-fs-12);
+  }
+}
+
+@container problems (max-width: 490px) {
+  .problem-table :deep(tbody tr) {
+    grid-template-areas:
+      "check number . status"
+      "title title title title"
+      "difficulty difficulty tags rate";
+  }
+
+  .problem-table :deep(.pt-rate > .cell::before) { content: none; }
+  .problem-table :deep(tbody tr:not(:has(.el-table-column--selection)) .pt-number) { grid-column: 1 / 3; }
 }
 </style>

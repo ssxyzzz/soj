@@ -291,12 +291,13 @@ async function submitForgot() {
 }
 
 .login-card {
-  width: 400px;
+  box-sizing: border-box;
+  width: 466px;
   max-width: 100%;
   background: var(--soj-card);
   border: 1px solid var(--soj-line);
   border-radius: var(--soj-radius-dialog); /* 登录卡 = 弹窗档圆角 20 */
-  padding: var(--soj-sp-32) var(--soj-sp-32) var(--soj-sp-32);
+  padding: var(--soj-sp-32);
   box-shadow:
     0 1px 2px rgba(11, 31, 69, 0.04),
     0 18px 48px rgba(11, 31, 69, 0.1);
@@ -419,5 +420,9 @@ async function submitForgot() {
   display: flex;
   gap: var(--soj-sp-8);
   width: 100%;
+}
+
+@media (max-width: 480px) {
+  .login-card { padding: var(--soj-sp-24) var(--soj-sp-20); }
 }
 </style>

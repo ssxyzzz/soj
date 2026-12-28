@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { contestDisplay } from '@/utils/contestDisplay'
 import { usePolling } from '@/composables/usePolling'
 import { RouterLink, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -47,12 +48,6 @@ const filtered = computed(() =>
   seg.value === 'all' ? list.value : list.value.filter((c) => c.status === seg.value),
 )
 
-const contestLabel: Record<ContestListItem['status'], string> = {
-  scheduled: '报名中',
-  running: '进行中',
-  ended: '已结束',
-}
-
 // v3 副列「我的赛程 · 下一场」：最近一场未开赛比赛的倒计时（每秒刷新；无待开赛事不渲染卡）
 // usePolling（v0.29）：后台标签页自动暂停、卸载自清
 const now = ref(Date.now())
@@ -79,13 +74,6 @@ onMounted(() => {
   clock.start()
 })
 
-
-// 行右时间：running 显示结束时间、scheduled 显示开赛时间、ended 显示结束时间
-function whenLine(c: ContestListItem): { main: string; sub: string } {
-  if (c.status === 'running') return { main: `${fmtShort(c.end)} 结束`, sub: '进行中' }
-  if (c.status === 'scheduled') return { main: `${fmtShort(c.start)} 开赛`, sub: '待开赛' }
-  return { main: `${fmtShort(c.end)} 结束`, sub: '已结束' }
-}
 
 async function load() {
   loading.value = true
@@ -157,21 +145,17 @@ function openContest(c: ContestListItem) {
         <el-empty v-if="!filtered.length" description="这里还没有比赛" :image-size="60" />
         <div v-else class="crowd">
           <div v-for="c in filtered" :key="c.id" class="card crow" @click="openContest(c)">
-            <span class="mini-tag" :class="c.status">{{ contestLabel[c.status] }}</span>
+            <span class="contest-state" :class="c.status">{{ contestDisplay[c.status].label }}</span>
             <div class="grow">
               <h3><RouterLink :to="`/contests/${c.id}`" class="clink" @click.stop>{{ c.title }}</RouterLink></h3>
               <div class="meta">{{ fmtShort(c.start) }} ~ {{ fmtShort(c.end) }} · {{ c.problem_count }} 题</div>
             </div>
-            <div class="when">
-              <b>{{ whenLine(c).main }}</b>
-              <span>{{ whenLine(c).sub }}</span>
-            </div>
             <el-button
-              :type="c.status === 'running' ? 'primary' : 'default'"
+              :type="contestDisplay[c.status].type"
               style="flex: none"
               @click.stop="openContest(c)"
             >
-              {{ c.status === 'ended' ? '查看榜单' : c.status === 'scheduled' ? '查看详情' : '进入赛场' }}
+              {{ contestDisplay[c.status].action }}
             </el-button>
           </div>
         </div>
@@ -179,11 +163,10 @@ function openContest(c: ContestListItem) {
 
     <template #aside>
       <RailCard v-if="userStore.can('contest.bank.create')" ov="管理" class="aside-card">
-        <template #head>
-          <div class="rail-ov">管理</div>
-          <div class="rail-t"><TipLabel label="赛事管理" tip="从题库挑选赛题成场；创建后可在详情页调整题目与各项设置" /></div>
+        <template #title>
+          <TipLabel label="赛事管理" tip="从题库挑选赛题成场；创建后可在详情页调整题目与各项设置" />
         </template>
-        <el-button type="primary" style="width: 100%" @click="showCreate = true">新建比赛</el-button>
+        <el-button type="primary" class="rail-action" @click="showCreate = true">新建比赛</el-button>
       </RailCard>
 
       <RailCard v-if="nextContest" ov="我的赛程" :title="`下一场 · ${nextContest.title}`" class="aside-card">
@@ -294,6 +277,8 @@ function openContest(c: ContestListItem) {
 }
 
 .crow h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--soj-fs-16);
   font-weight: var(--soj-fw-heavy);
   color: var(--soj-heading);
@@ -309,57 +294,6 @@ function openContest(c: ContestListItem) {
 .crow .grow {
   flex: 1;
   min-width: 0;
-}
-
-.crow .when {
-  text-align: right;
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-  flex: none;
-}
-
-.crow .when b {
-  display: block;
-  font-size: var(--soj-fs-14);
-  color: var(--soj-heading);
-  font-weight: var(--soj-fw-bold);
-}
-
-/* 迷你状态点标（v3 mini-tag）：圆点 + 文字浅胶囊 */
-.mini-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-6);
-  font-size: var(--soj-fs-12);
-  font-weight: var(--soj-fw-bold);
-  padding: var(--soj-sp-4) var(--soj-sp-12);
-  border-radius: 999px;
-  white-space: nowrap;
-  flex: none;
-}
-
-.mini-tag::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-}
-
-.mini-tag.running {
-  background: var(--soj-run-bg);
-  color: var(--soj-run);
-}
-
-.mini-tag.scheduled {
-  background: var(--soj-tle-bg);
-  color: var(--soj-tle);
-}
-
-.mini-tag.ended {
-  background: var(--soj-mut-bg);
-  color: var(--soj-mut);
 }
 
 .hint {
@@ -384,9 +318,12 @@ function openContest(c: ContestListItem) {
     flex-wrap: wrap;
   }
 
-  .crow .when {
-    text-align: left;
-    width: 100%;
+  .crow .grow {
+    flex: 1 0 65%;
+  }
+
+  .crow > .el-button {
+    margin-left: auto;
   }
 }
 </style>

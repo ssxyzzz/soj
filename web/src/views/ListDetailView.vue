@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListPager from '@/components/ListPager.vue'
 // 题单详情页（v0.18.3，plan §2.12；2026-10-26 参照题库/比赛界面重设计）：
 // 名称卡（比赛详情同款：26px 大标题 + 隐藏标 + meta + 简介 + 进度条 + 难度堆叠柱）；
 // Tab「题目」= 章节折叠（组头 = 自动编号 + 标题 + x/y 渐变小进度条）+ 组内 el-table
@@ -408,9 +409,8 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
             </el-table-column>
           </el-table>
           <div class="pager">
-            <el-pagination
-              background
-              layout="prev, pager, next, total"
+            <ListPager
+              with-total
               :total="rankTotal"
               :page-size="rank?.page_size ?? 100"
               :current-page="rankPage"
@@ -478,6 +478,7 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
 }
 
 .big-title {
+  overflow-wrap: anywhere;
   font-size: var(--soj-fs-entity-detail);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.5px;
@@ -503,12 +504,13 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
 /* 名称卡左右双列：左 = 名字/说明/进度，右 = 难度堆叠柱（淡竖线分隔） */
 .name-cols {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--soj-sp-24);
   align-items: center;
 }
 
 .name-left {
-  flex: 1 1 auto;
+  flex: 1 1 300px;
   min-width: 0;
 }
 
@@ -1009,5 +1011,15 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
   margin: var(--soj-sp-10) 0 0;
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
+}
+
+@media (max-width: 900px) {
+  .name-cols { flex-direction: column; align-items: stretch; gap: var(--soj-sp-16); }
+  .name-left { flex-basis: auto; }
+  .diff-block {
+    padding: var(--soj-sp-16) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--soj-line);
+  }
 }
 </style>
