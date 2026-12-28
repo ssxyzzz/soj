@@ -45,14 +45,11 @@ const totalRows = computed(() => props.board?.rows.length ?? 0)
 </script>
 
 <template>
-  <RailCard class="score-summary">
-    <template #head>
+  <RailCard class="score-summary" ov="榜单">
+    <template #title>
       <div class="head">
-        <div>
-          <div class="rail-ov-inherit">榜单</div>
-          <div class="rail-t-inherit">{{ title }}</div>
-        </div>
-        <span class="actions">
+        <span>{{ title }}</span>
+        <span class="actions button-row">
           <el-button
             v-if="canRefresh"
             link
@@ -143,21 +140,6 @@ const totalRows = computed(() => props.board?.rows.length ?? 0)
 
 .row.me {
   background: var(--soj-blue-soft);
-}
-
-/* RailCard 头插槽里的 ov/title 沿用 RailCard 同款视觉 */
-.rail-ov-inherit {
-  font-size: var(--soj-fs-12);
-  font-weight: var(--soj-fw-bold);
-  letter-spacing: 0.16em;
-  color: var(--soj-teal);
-  text-transform: uppercase;
-}
-
-.rail-t-inherit {
-  font-size: var(--soj-fs-body);
-  font-weight: var(--soj-fw-bold);
-  color: var(--soj-heading);
 }
 
 .rank {

@@ -213,22 +213,23 @@ html {
   --soj-surface-2: #f5f9ff;
   --soj-surface-3: #f0f5fc;
 
-  /* v3-full 状态定值浅底（.sub-status 用；替 color-mix 派生）。
-     2026-10-26 浅色（默认）：AC #3cb371 / WA #ff6b6b / TLE #ff8c00，teal 挪绿；
-     语义主色收进 --soj-success/-warning/-danger，藏蓝主题由 data-theme 块整组覆写 */
+  /* 状态色由各主题提供，文字、分数与圆点共用。 */
   --soj-success: #3cb371;
   --soj-warning: #ff8c00;
   --soj-danger: #ff6b6b;
   --soj-ac: var(--soj-success);
-  --soj-ac-bg: #ebf7f1;
   --soj-wa: var(--soj-danger);
-  --soj-wa-bg: #ffefef;
   --soj-tle: var(--soj-warning);
-  --soj-tle-bg: #fff4e6;
   --soj-run: var(--soj-blue);
-  --soj-run-bg: #e8f2ff;
   --soj-mut: #7a8ca6;
-  --soj-mut-bg: #f0f4fa;
+
+  /* 浅色和藏蓝按卡片底色混合，避免斑马纹和悬停底色透进状态胶囊。 */
+  --soj-status-light-mix: 10%;
+  --soj-ac-bg: color-mix(in srgb, var(--soj-ac) var(--soj-status-light-mix), var(--soj-card));
+  --soj-wa-bg: color-mix(in srgb, var(--soj-wa) var(--soj-status-light-mix), var(--soj-card));
+  --soj-tle-bg: color-mix(in srgb, var(--soj-tle) var(--soj-status-light-mix), var(--soj-card));
+  --soj-run-bg: color-mix(in srgb, var(--soj-run) var(--soj-status-light-mix), var(--soj-card));
+  --soj-mut-bg: color-mix(in srgb, var(--soj-mut) var(--soj-status-light-mix), var(--soj-card));
 
   /* v3-full 深色代码面（工作台/提交窗/评测详情代码窗/导入日志窗） */
   --soj-code-bg: #0d1e3c;
@@ -527,10 +528,6 @@ html {
   --soj-success: #0e9f6e;
   --soj-warning: #d98207;
   --soj-danger: #e02d3c;
-  --soj-ac-bg: #e7f7ef;
-  --soj-wa-bg: #fdecea;
-  --soj-tle-bg: #fcf3e3;
-  --soj-run-bg: #eaf0fe;
   --soj-run: var(--soj-blue-lo);
   /* 品牌渐变三停：藏蓝保留初版复古定值（浅色在 :root 走 token 派生） */
   --soj-brand-a: #16a7d2;
@@ -1072,8 +1069,8 @@ strong {
 }
 
 /* ---- 提交状态小圆灯（CSS 圆点而非 emoji：跨平台尺寸/颜色一致）----
-   v3-full .st 同款：6px 圆点 + 英文简称 + 同色分数（SubStatus 三件套）外包浅色胶囊底，
-   浅底为 v3 定值（非 color-mix 派生）；色语义：绿=通过 红=答案/运行错 黄=超限类
+   SubStatus 的 6px 圆点、英文简称和分数同色，背景由主题派生。
+   绿=通过 红=答案/运行错 黄=超限类
    灰=编译错·排队·系统错 蓝=评测中（蓝点带 pulse 脉冲） */
 .dot {
   display: inline-block;
