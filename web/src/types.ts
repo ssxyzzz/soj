@@ -318,12 +318,148 @@ export interface RacePushEvent {
   sid?: number
 }
 
-// task 主题：后台任务进度（import/backup/tidy/organize）
+// task 主题：后台任务进度（import/backup/tidy/organize/similarity）
 export interface TaskPushEvent {
-  job: 'import' | 'backup' | 'tidy' | 'organize'
+  job: 'import' | 'backup' | 'tidy' | 'organize' | 'similarity'
   state: string // running | done | failed | cancelled
   done?: number
   total?: number
+}
+
+// ---- 代码查重 + AI 代写线索（v0.104.12）：范围 = 作业 | 比赛 / 考试 ----
+
+export type SimScopeKind = 'assignment' | 'round'
+
+// 范围参数（各接口共用：GET 走 query、POST 启动扫描走请求体）
+export interface SimScopeQuery {
+  kind: SimScopeKind
+  round?: 'contest' | 'exam' // kind=round 时必带
+  id: number
+}
+
+// 范围摘要（GET /similarity/scope）：标题、人数、题数、提交数、是否已有结果
+export interface SimScopeInfo extends SimScopeQuery {
+  title: string
+  students: number
+  problems: number
+  submissions: number
+  start?: string | null // 场次开考时间
+  cached: boolean
+}
+
+// 扫描状态（GET /similarity/scan/status）
+export interface SimStatus {
+  state: 'idle' | 'running' | 'done' | 'cancelled' | 'failed'
+  phase?: 'fetch' | 'scan' // running 时：取数 / 比对
+  done?: number
+  total?: number
+  error?: string
+  by?: string // 发起人
+  cached?: boolean // done 且来自缓存
+  started_at?: string
+  ended_at?: string | null
+}
+
+// 一份代表提交（每生每题：最早一次 AC，否则最后一次）；被相似对 / 组 / 线索行按下标引用
+export interface SimRep {
+  sid: number
+  uid: number
+  uname: string
+  pid: number
+  lang: string
+  status: string
+  at: string
+  prev_sid?: number // 同题上一份提交（提交突变线索对比用）
+  lines: number
+  tokens: number
+  short?: boolean // 过短 / 语言不支持，未比对
+}
+
+// 比对结果：sim = 较短一份被相同片段覆盖的比例；verbatim = 原文（变量名不归一）同口径
+export interface SimMatch {
+  sim: number
+  sim_a: number
+  sim_b: number
+  verbatim: number
+  longest: number // 最长相同片段（词法单元）
+  longest_lines: number
+  chains: number // 相同片段数
+  pivot_only: boolean // 大组里只与枢轴比过
+}
+
+export interface SimPair extends SimMatch {
+  a: number // SimResult.reps 下标
+  b: number
+}
+
+export interface SimGroup {
+  pid: number
+  members: number[] // SimResult.reps 下标
+  max_sim: number
+}
+
+export type SimHintCode = 'markers' | 'style' | 'jump' | 'early' | 'streak' | 'group'
+
+export interface SimHint {
+  code: SimHintCode
+  title: string
+  detail: string
+  evidence?: string[]
+}
+
+export interface SimSignalRow {
+  rep: number // SimResult.reps 下标
+  hints: SimHint[]
+}
+
+export interface SimStats {
+  submissions: number // 本次扫描的候选提交数，与缓存结果同时取得
+  reps: number // 满足长度要求的代表提交，包含单独一份的情况
+  short: number
+  unavailable: number
+  comparable: number // 同题、同语言家族内存在比对对象的代码份数
+  max_sim: number // 调整最低相似度前保留的最大值
+  students: number
+  problems: number
+  pairs: number
+  groups: number
+  signals: number
+  truncated: boolean
+  dropped?: string[] // 被按课堂模板剔除的惯用语类别
+}
+
+export interface SimResult {
+  reps: SimRep[]
+  pairs: SimPair[]
+  groups: SimGroup[]
+  signals: SimSignalRow[]
+  stats: SimStats
+  threshold: number
+}
+
+// 对照弹窗一侧（GET /similarity/pair）
+export interface SimPairSide {
+  sid: number
+  uid: number
+  uname: string
+  lang: string
+  status: string
+  at: string
+  code: string
+  renamed: string // 变量名归一文本（v1、v2…，标准库名保留）
+  lines: number
+  score_cancelled: boolean // 已取消成绩（回库取的最新态；对照弹窗的取消钮据此显隐）
+}
+
+export interface SimPairData {
+  a: SimPairSide
+  b: SimPairSide
+  match: SimMatch
+}
+
+// 只取一份代码（线索弹窗）：同一接口不带 b
+export interface SimCodeResp {
+  a: SimPairSide
 }
 
 // 单个测试点结果（与后端 CaseResult 对应）

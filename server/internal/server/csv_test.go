@@ -25,7 +25,7 @@ func TestRenderCSV(t *testing.T) {
 func TestRenderCSVNeutralizesFormulas(t *testing.T) {
 	dangerous := []string{"=1+1", "+8613800138000", "-2+3", "@SUM(A1:A9)", "\t=cmd", "\r=cmd",
 		"=HYPERLINK(\"http://example.com\",\"点我\")", `-1' | od -d`, "@小王"}
-	plain := []string{"张三", "a=b", "1-2", "user@host", "100", "0", "", `张三,"a"`}
+	plain := []string{"张三", "a=b", "1-2", "user@host", "100", "0", "", "中文=1", "＝1", "'=1", `张三,"a"`}
 	rows := [][]string{{"排名", "用户名", "答案"}}
 	for i := range dangerous {
 		rows = append(rows, []string{dangerous[i], plain[i%len(plain)], dangerous[len(dangerous)-1-i]})

@@ -27,7 +27,7 @@ const (
 	dupSigRows      = 64   // MinHash 行数（一致率 = 命中行数 / 64）
 	dupLSHBands     = 16   // LSH 分带数（× 每带 4 行 = 64 行全用）
 	dupLSHRows      = 4
-	dupGram         = 5  // 字符 n-gram 窗口（中文长 gram，压样板共现误撞）
+	dupGram         = 5   // 字符 n-gram 窗口（中文长 gram，压样板共现误撞）
 	dupMaxBucket    = 100 // 单桶超员护栏：大桶多为全库共用样板文本，只保留签名全等对
 )
 
@@ -167,8 +167,7 @@ func dupCluster(docs []dupDoc) []DuplicateProblemGroup {
 		parent[i] = int32(i)
 		minSim[i] = 1
 	}
-	var find func(int32) int32
-	find = func(x int32) int32 {
+	find := func(x int32) int32 {
 		for parent[x] != x {
 			parent[x] = parent[parent[x]] // 路径压缩半折
 			x = parent[x]

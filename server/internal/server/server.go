@@ -264,6 +264,14 @@ func Run(ctx context.Context, deps *Deps) {
 			authed.POST("/import", RequirePerm(repo.PermProblemImport), h.StartImport)
 			authed.GET("/import/status", RequirePerm(repo.PermProblemImport), h.ImportStatus)
 			authed.POST("/import/cancel", RequirePerm(repo.PermProblemImport), h.ImportCancel)
+			// 代码查重（v0.104.12）：作业 / 场次范围的相似度扫描 + AI 代写线索——单任务骨架
+			// （与导入 / 整理同款，进行中 409），范围权限在 handler 内按「班级管理权 / 组织者」校验
+			authed.GET("/similarity/scope", h.SimScope)
+			authed.POST("/similarity/scan", h.SimScan)
+			authed.GET("/similarity/scan/status", h.SimScanStatus)
+			authed.GET("/similarity/scan/result", h.SimScanResult)
+			authed.POST("/similarity/scan/cancel", h.SimScanCancel)
+			authed.GET("/similarity/pair", h.SimPair)
 			authed.PATCH("/problems/:id/meta", RequirePermAny(repo.PermProblemEditAll, repo.PermProblemEditOwn), h.UpdateProblemMeta)
 			// 批量重测（v0.7.1）：按题（v0.97.29 起挂 submission.rejudge 位，自题目编辑权
 			// 拆出——重测权与编辑权解耦）；按赛（组织者，round.go 注册，不受此位约束）

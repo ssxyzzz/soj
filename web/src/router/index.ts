@@ -197,6 +197,14 @@ const router = createRouter({
           meta: { title: '代码对比', requiresAuth: true },
         },
         {
+          path: 'similarity',
+          name: 'similarity',
+          // 代码查重 + AI 代写线索（v0.104.12）：按作业 / 比赛·考试范围扫描，入口在作业页与
+          // 场次详情的管理卡（带 ?kind=&round=&id=）；范围权限在接口层校验，无参进页落空态引导
+          component: () => import('@/views/CodeSimilarityView.vue'),
+          meta: { title: '代码查重', requiresAuth: true },
+        },
+        {
           path: 'draw',
           name: 'draw',
           // 手绘画板（v0.60）：自研 roughjs 手绘引擎（懒加载独立 chunk），页脚入口；

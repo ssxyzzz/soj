@@ -93,18 +93,23 @@ func (c *sseClient) waitClosed(t *testing.T, timeout time.Duration) bool {
 	}
 }
 
-func newSSEServer(h *Handlers) *httptest.Server {
+// maxAge 为零时走正式端点，其余测试只覆盖当前路由的连接寿命。
+func newSSEServer(h *Handlers, maxAge time.Duration) *httptest.Server {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api")
-	api.GET("/events", AuthRequired(h), h.Events)
+	events := h.Events
+	if maxAge > 0 {
+		events = func(c *gin.Context) { h.serveEvents(c, maxAge) }
+	}
+	api.GET("/events", AuthRequired(h), events)
 	return httptest.NewServer(r)
 }
 
 func TestSSERequiresAuth(t *testing.T) {
 	f := baseFake()
 	h := newTestHandlers(f)
-	ts := newSSEServer(h)
+	ts := newSSEServer(h, 0)
 	t.Cleanup(ts.Close)
 
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/events", nil)
@@ -122,7 +127,7 @@ func TestSSEStreamContract(t *testing.T) {
 	f := baseFake()
 	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
 	h := newTestHandlers(f)
-	ts := newSSEServer(h)
+	ts := newSSEServer(h, 0)
 	t.Cleanup(ts.Close)
 	tok := f.addUser(h, 11, "stu", repo.RoleDefault, 1)
 
@@ -172,31 +177,42 @@ func TestSSEStreamContract(t *testing.T) {
 }
 
 func TestSSEByeRotation(t *testing.T) {
-	// 寿命轮转：短 maxAge 下应收到 event: bye 后被服务端关流（客户端随即重连——
-	// 这里只验证服务端侧的「有界寿命 + bye 帧序」）
-	oldAge := sseMaxAge
-	sseMaxAge = 150 * time.Millisecond
-	t.Cleanup(func() { sseMaxAge = oldAge })
-
 	f := baseFake()
 	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
 	h := newTestHandlers(f)
-	ts := newSSEServer(h)
+	ts := newSSEServer(h, 150*time.Millisecond)
 	t.Cleanup(ts.Close)
 	tok := f.addUser(h, 12, "stu2", repo.RoleDefault, 1)
 
 	c, _ := openSSE(t, ts, tok)
-	sawBye := false
-	for l := c.nextLine(t); !sawBye; l = c.nextLine(t) {
-		if l == "event: bye" {
-			sawBye = true
-		}
-	}
-	if !sawBye {
-		t.Fatal("寿命上限应发 bye 帧")
+	for c.nextLine(t) != "event: bye" {
 	}
 	if !c.waitClosed(t, time.Second) {
 		t.Fatal("bye 后服务端应关闭连接")
+	}
+}
+
+// 同一用户同时订阅两个端点，短连接轮转后，正式端点仍应收到发给该用户的事件。
+func TestSSELifetimeIsolation(t *testing.T) {
+	f := baseFake()
+	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	h := newTestHandlers(f)
+	tok := f.addUser(h, 13, "listener", repo.RoleDefault, 1)
+	normal := newSSEServer(h, 0)
+	t.Cleanup(normal.Close)
+	short := newSSEServer(h, 150*time.Millisecond)
+	t.Cleanup(short.Close)
+
+	long, _ := openSSE(t, normal, tok)
+	long.nextLine(t) // hello
+	long.nextLine(t) // 空行
+	brief, _ := openSSE(t, short, tok)
+	if !brief.waitClosed(t, 3*time.Second) {
+		t.Fatal("短寿命连接未按时关闭")
+	}
+	push.ToUser(13, push.TopicSub, subEvent{SID: 17, Kind: "status"})
+	if got := long.nextLine(t); got != "event: sub" {
+		t.Fatalf("其他连接轮转后应继续收到事件，实际 %q", got)
 	}
 }
 
@@ -208,7 +224,7 @@ func TestSSEConnectionCap(t *testing.T) {
 	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
 	h := newTestHandlers(f)
 	h.hub = push.NewHub(2, 3)
-	ts := newSSEServer(h)
+	ts := newSSEServer(h, 0)
 	t.Cleanup(ts.Close)
 	tokA := f.addUser(h, 31, "capA", repo.RoleDefault, 1)
 	tokB := f.addUser(h, 32, "capB", repo.RoleDefault, 1)
@@ -264,24 +280,23 @@ func TestSSEConnectionCap(t *testing.T) {
 	}
 
 	// 寿命轮转：每人上限 1 条，bye 之后立即重连必须接得上
-	oldAge := sseMaxAge
-	sseMaxAge = 150 * time.Millisecond
-	t.Cleanup(func() { sseMaxAge = oldAge })
 	f2 := baseFake()
 	f2.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
 	h2 := newTestHandlers(f2)
 	h2.hub = push.NewHub(1, 5)
-	ts2 := newSSEServer(h2)
+	ts2 := newSSEServer(h2, 150*time.Millisecond)
 	t.Cleanup(ts2.Close)
 	tokD := f2.addUser(h2, 41, "capD", repo.RoleDefault, 1)
-	for i := 0; i < 3; i++ {
-		c, _ := openSSE(t, ts2, tokD)
-		for l := c.nextLine(t); l != "event: bye"; l = c.nextLine(t) { // 读到 bye 即重连
+	c, _ := openSSE(t, ts2, tokD)
+	for range 3 {
+		for c.nextLine(t) != "event: bye" {
 		}
-		if !c.waitClosed(t, time.Second) {
+		// 收到 bye 立即重连，不能先等旧请求退出，否则无法验证名额已提前释放。
+		prev := c
+		c, _ = openSSE(t, ts2, tokD)
+		if !prev.waitClosed(t, time.Second) {
 			t.Fatal("bye 后服务端应关闭连接")
 		}
-		// openSSE 非 200 即 Fatal：旧连接若还占着名额，这里就是 429
 	}
 }
 

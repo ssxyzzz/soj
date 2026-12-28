@@ -1188,16 +1188,6 @@ func matchTagNames(lookup map[string]int64, names []string) (ids []int64, unmatc
 	return ids, unmatched
 }
 
-// pickNonEmpty 返回第一个非空值。
-func pickNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // RenderProblemYAML 权威导出根 problem.yaml（按 db 当前值；客观题小题定义不带答案）。
 func (im *Importer) RenderProblemYAML(ctx context.Context, p *Problem) []byte {
 	yb, err := renderProblemYAML(p, im.tagNamesOf(ctx, p.Tags))

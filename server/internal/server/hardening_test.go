@@ -92,37 +92,46 @@ func TestDiscussEditGate(t *testing.T) {
 	}
 	withPerm := []string{repo.PermDiscussCreate}
 
+	assertNoWrite := func(hf *hardFake) {
+		t.Helper()
+		if len(hf.topicWrites) != 0 {
+			t.Fatalf("被拒的编辑不得写入，实际 %v", hf.topicWrites)
+		}
+	}
+
 	// 禁言作者
 	r, hf, tok := mk(t, globalTopic(), withPerm, true)
 	if code, body := doJSON(r, "PATCH", "/api/discuss/5", tok, body); code != http.StatusForbidden || !strings.Contains(body["message"].(string), "禁言") {
 		t.Fatalf("禁言作者编辑 = %d %v，期望 403 你已被禁言", code, body)
 	}
+	assertNoWrite(hf)
 	// 无发帖权限位的作者
 	r, hf, tok = mk(t, globalTopic(), nil, false)
 	if code, _ := doJSON(r, "PATCH", "/api/discuss/5", tok, body); code != http.StatusForbidden {
 		t.Fatalf("无发帖权限位编辑 = %d，期望 403", code)
 	}
+	assertNoWrite(hf)
 	// 导航栏讨论区临时锁定 / 关闭
 	r, hf, tok = mk(t, globalTopic(), withPerm, false)
 	hf.settings.DiscussGlobalLocked = true
 	if code, body := doJSON(r, "PATCH", "/api/discuss/5", tok, body); code != http.StatusForbidden || !strings.Contains(body["message"].(string), "锁定") {
 		t.Fatalf("讨论区锁定期间编辑 = %d %v，期望 403 临时锁定", code, body)
 	}
+	assertNoWrite(hf)
 	off := false
 	hf.settings.DiscussGlobalLocked = false
 	hf.settings.DiscussGlobalEnabled = &off
 	if code, _ := doJSON(r, "PATCH", "/api/discuss/5", tok, body); code != http.StatusForbidden {
 		t.Fatalf("讨论区关闭期间编辑 = %d，期望 403", code)
 	}
+	assertNoWrite(hf)
 	// 题内话题：题目已隐藏，与详情同口径 404
 	r, hf, tok = mk(t, &repo.DiscussTopic{ID: 6, Scope: repo.DiscussScopeProblem, ScopeID: 9, UID: 100,
 		Kind: repo.DiscussKindHelp, Title: "旧", Content: "旧"}, withPerm, false)
 	if code, _ := doJSON(r, "PATCH", "/api/discuss/6", tok, `{"title":"改","kind":"`+repo.DiscussKindHelp+`","content":"改"}`); code != http.StatusNotFound {
 		t.Fatalf("隐藏题内话题编辑 = %d，期望 404", code)
 	}
-	if len(hf.topicWrites) != 0 {
-		t.Fatalf("被拒的编辑不得写入，实际 %v", hf.topicWrites)
-	}
+	assertNoWrite(hf)
 	// 正常作者照常可编辑
 	r, hf, tok = mk(t, globalTopic(), withPerm, false)
 	if code, body := doJSON(r, "PATCH", "/api/discuss/5", tok, body); code != http.StatusOK || len(hf.topicWrites) != 1 {

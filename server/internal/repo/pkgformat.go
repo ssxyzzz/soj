@@ -23,12 +23,12 @@ import (
 
 // problemYAML 根 problem.yaml（字段顺序即导出顺序）。
 type problemYAML struct {
-	Title      string            `yaml:"title"`
-	Type       string            `yaml:"type,omitempty"`      // default·objective·function·interactive
-	Difficulty int               `yaml:"difficulty,omitempty"` // 1–10，缺省 D3
-	Tag        []string          `yaml:"tag,omitempty"`        // 知识点名（匹配知识树）
-	Hidden     *bool             `yaml:"hidden,omitempty"` // 指针区分「未声明」（取 DefaultHidden）与显式 true/false
-	Questions  []objQuestionDef  `yaml:"questions,omitempty"` // 客观题小题定义（不含答案）
+	Title      string           `yaml:"title"`
+	Type       string           `yaml:"type,omitempty"`       // default·objective·function·interactive
+	Difficulty int              `yaml:"difficulty,omitempty"` // 1–10，缺省 D3
+	Tag        []string         `yaml:"tag,omitempty"`        // 知识点名（匹配知识树）
+	Hidden     *bool            `yaml:"hidden,omitempty"`     // 指针区分「未声明」（取 DefaultHidden）与显式 true/false
+	Questions  []objQuestionDef `yaml:"questions,omitempty"`  // 客观题小题定义（不含答案）
 }
 
 // objQuestionDef 客观题小题公开定义（problem.yaml；答案与解析在 answer.yaml / answer.md）。
@@ -95,7 +95,7 @@ func parseZhQuestionNo(title string) int {
 	if i < 0 || j <= i+1 {
 		return 0
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(title[i+len("第"):j]))
+	n, err := strconv.Atoi(strings.TrimSpace(title[i+len("第") : j]))
 	if err != nil {
 		return 0
 	}
@@ -293,7 +293,7 @@ func answerBlanks(v any) ([]ObjectiveBlank, error) {
 			if len(def.Accept) == 0 {
 				return nil, fmt.Errorf("空答案对象需含 accept 列表")
 			}
-			out = append(out, ObjectiveBlank{Accept: def.Accept, CaseSensitive: def.CaseSensitive})
+			out = append(out, ObjectiveBlank(def))
 		default:
 			// 单字符串 = 该空唯一可接受答案
 			out = append(out, ObjectiveBlank{Accept: []string{fmt.Sprintf("%v", b)}})

@@ -352,6 +352,8 @@ onMounted(() => {
             <el-button style="width: 100%" @click="openEdit('problems')">调整题目</el-button>
             <el-button v-if="kind === 'exam'" style="width: 100%" @click="showSummary = true">AI 生成总结</el-button>
             <el-button style="width: 100%" :loading="rejudgeAllRunning" @click="rejudgeAll">重测本场提交</el-button>
+            <!-- 代码查重（v0.104.12）：本场全部提交（含未公开），范围权限同本卡（组织者 / root） -->
+            <el-button style="width: 100%" @click="router.push(`/similarity?kind=round&round=${kind}&id=${round.id}`)">代码查重</el-button>
             <el-button v-if="round.deletable" type="danger" style="width: 100%" @click="remove">删除{{ name }}</el-button>
           </div>
         </RailCard>

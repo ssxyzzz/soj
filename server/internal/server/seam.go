@@ -42,6 +42,9 @@ type RepoAPI interface {
 	ClassMemberIDs(ctx context.Context, classID int64) ([]int64, error)
 	ClassMemberRole(ctx context.Context, classID, uid int64) (string, error)
 	ClearLoginFailures(ctx context.Context, uid int64) error
+	CodeSimCodes(ctx context.Context, ids []int64) ([]*repo.Submission, error)
+	CodeSimHistory(ctx context.Context, uid int64, langs []string, before time.Time) ([]*repo.Submission, error)
+	CodeSimStubs(ctx context.Context, f repo.CodeSimFilter) ([]*repo.Submission, error)
 	ConsumeVerifyCode(ctx context.Context, id int64) error
 	CountAllUsers(ctx context.Context) (int64, error)
 	CountBroadcastsToday(ctx context.Context) (int64, error)

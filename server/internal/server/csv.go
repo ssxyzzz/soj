@@ -34,12 +34,11 @@ func renderCSV(rows [][]string) []byte {
 // csvCell 公式注入中和：以 = + - @、制表符、回车开头的单元格前置一个单引号，
 // 表格软件（Excel / WPS / Libre Office）把单引号当文本标记、按原文显示、不求值。
 func csvCell(s string) string {
-	for _, r := range s {
-		switch r {
+	if s != "" {
+		switch s[0] {
 		case '=', '+', '-', '@', '\t', '\r':
 			return "'" + s
 		}
-		break
 	}
 	return s
 }

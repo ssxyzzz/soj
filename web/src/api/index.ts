@@ -77,6 +77,12 @@ import type {
   DiscussTopicDetail,
   NotificationItem,
   NotifyPrefsResult,
+  SimPairData,
+  SimCodeResp,
+  SimResult,
+  SimScopeInfo,
+  SimScopeQuery,
+  SimStatus,
 } from '@/types'
 
 const client = axios.create({ baseURL: '/api', timeout: 20000 })
@@ -1005,4 +1011,51 @@ export const discussAdminApi = {
   addMute: (body: { uid: number; days: number; reason: string }) => post<{ muted: number }>('/admin/discuss/mutes', body),
   liftMute: (id: number) => del<{ lifted: number }>(`/admin/discuss/mutes/${id}`),
   broadcast: (title: string, body: string) => post<{ count: number }>('/admin/broadcast', { title, body }),
+}
+
+// ---------- 代码查重 + AI 代写线索（v0.104.12）：范围 = 作业 | 比赛 / 考试 ----------
+// 单任务骨架同导入 / 备份 / 整理：启动即返回、进度走 status（轮询 + SSE task 信号）；
+// 结果只在服务端进程内存里保留 30 分钟，过期 / 重启后重扫即可。
+
+// 范围参数 → query（round 缺省时 axios 自动省略 undefined）
+function simParams(q: SimScopeQuery, extra?: Record<string, unknown>): Record<string, unknown> {
+  return { kind: q.kind, round: q.round, id: q.id, ...extra }
+}
+
+export const simApi = {
+  // 范围摘要（标题 / 人数 / 题数 / 提交数 / 是否已有结果）；无权限 403、不存在 404
+  // ——页面自带错误态（无权限 / 不存在各落一块说明），_silent 不再叠一条全局提示
+  scope: (q: SimScopeQuery) =>
+    client
+      .get<ApiResponse<SimScopeInfo>>('/similarity/scope', { params: simParams(q), _silent: true } as never)
+      .then((r) => r.data.data),
+  // 启动扫描（全站单任务：已有任务进行中 409）；threshold 0.3–0.9，缺省 0.5
+  scan: (q: SimScopeQuery, threshold = 0.5) =>
+    post<{ started: boolean }>('/similarity/scan', { kind: q.kind, round: q.round, id: q.id, threshold }),
+  status: (q: SimScopeQuery) =>
+    client
+      .get<ApiResponse<SimStatus>>('/similarity/scan/status', { params: simParams(q), _silent: true } as never)
+      .then((r) => r.data.data),
+  // 最近一次结果按 min 过滤。空集合在接口边界归一，零相似组也可能有独立线索。
+  // 404 已过期，其他错误由页面提供重试入口。
+  result: (q: SimScopeQuery, min?: number) =>
+    client
+      .get<ApiResponse<SimResult>>('/similarity/scan/result', { params: simParams(q, { min }), _silent: true } as never)
+      .then(({ data }) => {
+        const result = data.data
+        if (!result?.stats) throw new Error('查重结果缺少统计信息')
+        return {
+          ...result,
+          reps: result.reps ?? [],
+          groups: result.groups ?? [],
+          pairs: result.pairs ?? [],
+          signals: result.signals ?? [],
+        }
+      }),
+  cancel: (q: SimScopeQuery) => post<{ cancel_requested: boolean }>('/similarity/scan/cancel', simParams(q)),
+  // 对照弹窗：两份代码（原文 + 变量名归一文本）与比对结果；只认本次结果池内的提交号
+  pair: (q: SimScopeQuery, a: number, b: number) =>
+    get<SimPairData>('/similarity/pair', simParams(q, { a, b })),
+  // 只取一份代码（线索弹窗看代码用）：同一接口不带 b
+  code: (q: SimScopeQuery, sid: number) => get<SimCodeResp>('/similarity/pair', simParams(q, { a: sid })),
 }

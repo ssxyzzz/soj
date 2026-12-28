@@ -240,13 +240,9 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 	now := time.Now()
 	// 普通题状态按题库口径（仅公开态提交）；轮次来源题用本场次原始提交，
 	// 以便关闭「赛时隐藏成绩」时显示实时状态。
-	allPids := make([]int64, 0, len(a.Problems))
-	for _, pid := range a.Problems {
-		allPids = append(allPids, pid)
-	}
 	bestPub := map[int64]repo.UserBestStatus{}
 	if logged {
-		if best, err := h.repo.UserBestStatuses(ctx, uid, allPids); err == nil {
+		if best, err := h.repo.UserBestStatuses(ctx, uid, a.Problems); err == nil {
 			bestPub = best
 		}
 	}
@@ -276,7 +272,7 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 	}
 	// 题目摘要一次批量取（v0.37：原逐题 GetProblem 读整文档——题面 statement 双份
 	// 256KB × 题数，20 题作业 MB 级 DB 传输；摘要投影只要 title/difficulty/hidden/tags）
-	summaries, sumErr := h.repo.ProblemSummariesByIDs(ctx, allPids)
+	summaries, sumErr := h.repo.ProblemSummariesByIDs(ctx, a.Problems)
 	if sumErr != nil {
 		summaries = map[int64]*repo.ProblemSummary{} // 批量失败按「全部缺项」处理（与原逐题失败跳过同级）
 	}
@@ -326,7 +322,7 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 		}
 		problems = append(problems, item)
 	}
-	if stats, err := h.repo.ListProblemStats(ctx, allPids); err == nil {
+	if stats, err := h.repo.ListProblemStats(ctx, a.Problems); err == nil {
 		for _, it := range problems {
 			if it["result_hidden"] == true {
 				continue
@@ -338,7 +334,7 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 	}
 	// 收藏星（v0.89 收藏铺开）：观察者个人行为，赛时遮罩不影响照常下发
 	if logged {
-		if favs, err := h.repo.FavoritePIDs(ctx, uid, allPids); err == nil {
+		if favs, err := h.repo.FavoritePIDs(ctx, uid, a.Problems); err == nil {
 			for _, it := range problems {
 				if favs[it["id"].(int64)] {
 					it["favorite"] = true

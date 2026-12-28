@@ -20,7 +20,7 @@ func TestListProblemsPage(t *testing.T) {
 			t.Fatalf("UpsertProblem #%d: %v", id, err)
 		}
 	}
-	seed(101, "贪心基础", []int64{1}, []int64{10}, 0)  // difficulty 未设置 → 生效 D3
+	seed(101, "贪心基础", []int64{1}, []int64{10}, 0) // difficulty 未设置 → 生效 D3
 	seed(102, "动态规划入门", []int64{2}, nil, 5)
 	seed(103, "二分查找", []int64{1, 2}, []int64{20}, 3)
 	seed(104, "线段树进阶", []int64{3}, nil, 7)
@@ -37,12 +37,12 @@ func TestListProblemsPage(t *testing.T) {
 
 	// 题号精确：纯数字且与格式化结果一致才按 ID 匹配（"0102" 不算 #102）
 	list, total, err = r.ListProblemsPage(ctx, ProblemListFilter{Q: "102"}, 1, 20)
-	if err != nil || total != 1 || list[0].ID != 102 {
+	if err != nil || total != 1 || len(list) != 1 || list[0].ID != 102 {
 		t.Fatalf("Q=102: total=%d err=%v", total, err)
 	}
 	list, total, err = r.ListProblemsPage(ctx, ProblemListFilter{Q: "0102"}, 1, 20)
-	if err != nil || total != 0 {
-		t.Fatalf("Q=0102（应不命中）: total=%d err=%v", total, err)
+	if err != nil || total != 0 || len(list) != 0 {
+		t.Fatalf("Q=0102 应无命中，total=%d list=%v err=%v", total, list, err)
 	}
 
 	// 标签并集：tags=1 命中 101/103；tags=1,2 命中 101/102/103

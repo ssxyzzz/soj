@@ -102,11 +102,11 @@ func (h *Handlers) queueAdmit(c *gin.Context, uid int64) (release func(), ok boo
 	}, true
 }
 
-// provider 惰性构造本地存储实现（DataDir 不变，可复用）。
+// provider 在首次访问数据卷时初始化，所有并发请求共享同一实例。
 func (h *Handlers) provider() testdata.Provider {
-	if h.store == nil {
+	h.storeOnce.Do(func() {
 		h.store = testdata.NewLocalFS(h.cfg.DataDir)
-	}
+	})
 	return h.store
 }
 

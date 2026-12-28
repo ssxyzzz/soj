@@ -78,9 +78,8 @@ type fakeRepo struct {
 	lists       map[int64]*repo.ProblemList // 题单 AI 一键整理（v0.71）：题单种子（GetProblemList 用）
 	aiCfg       *ai.Config                  // AI 供应商配置种子（GetAIConfig 用；无启用档 = 未配置）
 
-	// 题库三视角：捕获 server 传给 repo 的过滤契约 + 回放列表
+	// 题库三视角：捕获 server 传给 repo 的过滤条件。
 	lastFilter *repo.ProblemListFilter
-	listPage   func(f repo.ProblemListFilter) ([]*repo.Problem, int64)
 
 	createSubmissions int
 	bestScores        map[int64]int // pid → 该用户本题最高分（讨论门槛视角）

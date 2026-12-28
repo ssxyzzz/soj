@@ -59,9 +59,14 @@ func TestChallengeSessionFlow(t *testing.T) {
 	uid, pid := int64(9101), int64(9102)
 	p := &Problem{ID: pid, Title: "挑战测试题", Difficulty: 3}
 
+	before := time.Now()
 	c1, err := r.StartChallenge(ctx, uid, p)
 	if err != nil {
 		t.Fatalf("StartChallenge: %v", err)
+	}
+	// 用调用前后的时间夹住倒计时起点，避免把数据库耗时算进 3 秒前摇。
+	if countdown := c1.StartedAt.Add(-3 * time.Second); countdown.Before(before) || countdown.After(time.Now()) {
+		t.Fatalf("挑战应在倒计时 3 秒后开始，实际开始时间 %v", c1.StartedAt)
 	}
 	if c1.Status != ChallengeRunning || c1.DeadlineAt.Sub(c1.StartedAt) != 15*time.Minute {
 		t.Fatalf("会话初始态/时长不符: %+v", c1)

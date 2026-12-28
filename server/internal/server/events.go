@@ -27,8 +27,8 @@ import (
 	"soj/internal/repo"
 )
 
-// SSE 时序参数（包级 var：单测可注入毫秒级）。
-var (
+// 对外端点的心跳和连接寿命固定，测试可向独立的流传入更短的寿命。
+const (
 	sseHeartbeat = 25 * time.Second
 	sseMaxAge    = 8 * time.Minute
 )
@@ -36,6 +36,10 @@ var (
 // Events GET /api/events —— SSE 事件流（登录态）：单连接推该用户有权看到的全部
 // 主题，服务端按 uid/权限过滤，前端按载荷自行认领（无需按 sid 动态订阅）。
 func (h *Handlers) Events(c *gin.Context) {
+	h.serveEvents(c, sseMaxAge)
+}
+
+func (h *Handlers) serveEvents(c *gin.Context, maxAge time.Duration) {
 	uid, uname, _, ok := currentUser(c)
 	if !ok {
 		fail(c, http.StatusUnauthorized, "未登录")
@@ -78,7 +82,7 @@ func (h *Handlers) Events(c *gin.Context) {
 
 	heartbeat := time.NewTicker(sseHeartbeat)
 	defer heartbeat.Stop()
-	ageLimit := time.NewTimer(sseMaxAge)
+	ageLimit := time.NewTimer(maxAge)
 	defer ageLimit.Stop()
 	for {
 		select {
@@ -191,9 +195,9 @@ func (h *Handlers) roundHidesSubmissions(s repo.SubSignal) bool {
 	return false // 不在未发布底表 = 已发布
 }
 
-// taskEvent 后台任务进度事件（import/backup/tidy/organize 单任务骨架共用出口）。
+// taskEvent 后台任务进度事件（import/backup/tidy/organize/similarity 单任务骨架共用出口）。
 type taskEvent struct {
-	Job   string `json:"job"`   // import | backup | tidy | organize
+	Job   string `json:"job"`   // import | backup | tidy | organize | similarity
 	State string `json:"state"` // running | done | failed | cancelled
 	Done  int    `json:"done,omitempty"`
 	Total int    `json:"total,omitempty"`

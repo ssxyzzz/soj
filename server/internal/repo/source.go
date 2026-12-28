@@ -85,7 +85,7 @@ func ParseSourceHint(title string) SourceHint {
 		hint.Region = rm
 		content = strings.TrimSpace(strings.Replace(content, rm, "", 1))
 	}
-	content = strings.Trim(content, " \t·•-_—-、，,。")
+	content = strings.Trim(content, " \t·•-_—、，,。")
 	content = strings.Join(strings.Fields(content), " ") // 剥离年份/地区后的多空格归一
 	if content == "" && hint.Year == 0 && hint.Region == "" {
 		return SourceHint{}

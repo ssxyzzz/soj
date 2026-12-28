@@ -56,14 +56,14 @@ func TestValidateObjective(t *testing.T) {
 func TestNormalizeHydroDir(t *testing.T) {
 	t.Run("官方导出形态", func(t *testing.T) {
 		dir := mkDir(t, map[string]string{
-			"problem.yaml":          "owner: 1\ntitle: 玉屏索道(way)\ntag:\n  - 语法基础\n  - 神秘标签Q\n",
-			"problem_zh.md":         "## 题目描述\n",
-			"testdata/config.yaml":  "type: default\ntime: 1s\nmemory: 256m\nfilename: way\n",
-			"testdata/test1.in":     "x",
-			"testdata/test1.out":    "y",
-			"testdata/gen.py":       "print(1)",
-			"testdata/std.cpp":      "int main(){}",
-			"导入指南.txt":            "hydro 自带说明",
+			"problem.yaml":         "owner: 1\ntitle: 玉屏索道(way)\ntag:\n  - 语法基础\n  - 神秘标签Q\n",
+			"problem_zh.md":        "## 题目描述\n",
+			"testdata/config.yaml": "type: default\ntime: 1s\nmemory: 256m\nfilename: way\n",
+			"testdata/test1.in":    "x",
+			"testdata/test1.out":   "y",
+			"testdata/gen.py":      "print(1)",
+			"testdata/std.cpp":     "int main(){}",
+			"导入指南.txt":             "hydro 自带说明",
 		})
 		if err := NormalizeHydroDir(dir); err != nil {
 			t.Fatal(err)
@@ -92,10 +92,10 @@ func TestNormalizeHydroDir(t *testing.T) {
 
 	t.Run("题面命名优先级 zh > en", func(t *testing.T) {
 		dir := mkDir(t, map[string]string{
-			"problem.yaml":        "title: T\n",
-			"problem_en.md":       "EN",
-			"testdata/1.in":       "x",
-			"testdata/1.out":      "y",
+			"problem.yaml":         "title: T\n",
+			"problem_en.md":        "EN",
+			"testdata/1.in":        "x",
+			"testdata/1.out":       "y",
 			"testdata/config.yaml": "time: 1s\n",
 		})
 		if err := NormalizeHydroDir(dir); err != nil {
@@ -109,8 +109,11 @@ func TestNormalizeHydroDir(t *testing.T) {
 
 	t.Run("缺题面与缺 testdata 报错", func(t *testing.T) {
 		dir := mkDir(t, map[string]string{"problem.yaml": "title: T\n", "testdata/1.in": "x", "testdata/1.out": "y"})
-		if err := NormalizeHydroDir(dir); err == nil || !strings.Contains(err.Error(), "题面") {
-			t.Fatalf("缺题面应报错: %v", err)
+		err := NormalizeHydroDir(dir)
+		for _, want := range []string{"Hydro", "题面", "problem_zh.md", "problem.md", "problem_en.md"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("缺题面报错应包含 %q，实际 %v", want, err)
+			}
 		}
 		dir2 := mkDir(t, map[string]string{"problem.md": "x"})
 		if err := NormalizeHydroDir(dir2); err == nil || !strings.Contains(err.Error(), "testdata") {
@@ -143,7 +146,7 @@ func TestMergeObjective(t *testing.T) {
 3: 0
 4:
   - ["42", "042"]
-  - accept: ["hello"]
+  - accept: ["Hello", "HELLO"]
     case_sensitive: true
 `))
 	if err != nil {
@@ -163,7 +166,9 @@ func TestMergeObjective(t *testing.T) {
 	if len(qs[1].Answer) != 2 || qs[1].Answer[1] != 2 {
 		t.Fatalf("多选合并不符: %+v", qs[1])
 	}
-	if len(qs[3].Blanks) != 2 || !qs[3].Blanks[1].CaseSensitive {
+	blanks := qs[3].Blanks
+	if len(blanks) != 2 || blanks[0].CaseSensitive || !blanks[1].CaseSensitive ||
+		strings.Join(blanks[1].Accept, "|") != "Hello|HELLO" {
 		t.Fatalf("填空合并不符: %+v", qs[3])
 	}
 

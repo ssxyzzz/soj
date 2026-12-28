@@ -31,10 +31,13 @@ type Handlers struct {
 	cfg     *config.Config
 	repo    RepoAPI // 依赖缝（v0.32）：生产恒 *repo.Repo（seam.go 断言），httptest 注 fake
 	sandbox *sandbox.Client
-	store    testdata.Provider // 测试数据读取（题目样例展示用）
-	waker    *judge.Waker      // 提交即时唤醒（v0.7.1）：判题同进程时空闲 worker 近零延迟领取
-	judger   *judge.Judger     // 自测直跑（v0.23）：复用判题器的编译串行闸与沙箱客户端
-	hub      *push.Hub         // SSE 事件扇出（v0.98）：/api/events 订阅 + change stream 消费
+
+	storeOnce sync.Once
+	store     testdata.Provider // 各请求共用，由 provider 负责初始化
+
+	waker    *judge.Waker  // 提交即时唤醒（v0.7.1）：判题同进程时空闲 worker 近零延迟领取
+	judger   *judge.Judger // 自测直跑（v0.23）：复用判题器的编译串行闸与沙箱客户端
+	hub      *push.Hub     // SSE 事件扇出（v0.98）：/api/events 订阅 + change stream 消费
 	rank     *rankCache
 	limiter  *rateLimiter
 	runLimit *rateLimiter // 自测每 人限流（v0.23，独立于提交限流窗口）
@@ -83,6 +86,12 @@ type Handlers struct {
 	// 任务只产建议（按叶分组），预览勾选后由前端写编辑草稿（整体 PATCH 保存）
 	organizeMu   sync.Mutex
 	organizeTask *listOrganizeJob
+
+	// 代码查重（v0.104.12）：教师手动触发，与导入 / 备份 / 整理同款单任务骨架——
+	// 全站单槽进行中 409；结果只存进程内存（simCache：最近若干个范围、限时过期），不落库
+	simMu    sync.Mutex
+	simTask  *simJob
+	simCache map[string]*simJob
 }
 
 // wakeJudge 提交/重测入队后唤醒判题 worker（多进程部署收不到，靠 1s 轮询兜底）。

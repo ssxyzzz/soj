@@ -44,7 +44,7 @@ func NormalizeHydroDir(dir string) error {
 		}
 	}
 	if statement == "" {
-		return fmt.Errorf("Hydro 题包缺题面（problem_zh.md / problem.md / problem_en.md 均不存在）")
+		return fmt.Errorf("缺少 Hydro 题包的题面，请提供 problem_zh.md、problem.md 或 problem_en.md")
 	}
 
 	var hyd hydroProblemYAML

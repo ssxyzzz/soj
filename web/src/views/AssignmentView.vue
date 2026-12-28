@@ -307,6 +307,8 @@ onMounted(() => {
             <el-button type="primary" style="width: 100%" @click="openEdit">编辑作业</el-button>
             <el-button style="width: 100%" @click="openAdjust">调整题目</el-button>
             <el-button style="width: 100%" @click="showSummary = true">AI 生成总结</el-button>
+            <!-- 代码查重（v0.104.12）：本班成员在作业各题上的提交，范围权限同本卡 -->
+            <el-button style="width: 100%" @click="router.push(`/similarity?kind=assignment&id=${assignment.id}`)">代码查重</el-button>
           </div>
         </RailCard>
 

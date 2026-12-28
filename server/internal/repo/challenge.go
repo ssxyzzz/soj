@@ -68,7 +68,7 @@ func (p *Problem) ChallengeEligible() bool {
 }
 
 // StartChallenge 开启挑战会话：同 (uid,pid) 的旧 running 会话顶为 quit（刷新/重开不背双会话）。
-// startedAt 顺延 challengePrerollMS：对齐前端 3-2-1-GO 前摇，GO 落地才真正起表。
+// startedAt 顺延 challengePreroll：对齐前端 3-2-1-GO 前摇，GO 落地才真正起表。
 func (r *Repo) StartChallenge(ctx context.Context, uid int64, p *Problem) (*Challenge, error) {
 	if _, err := r.challenges.UpdateMany(ctx,
 		bson.M{"uid": uid, "pid": p.ID, "status": ChallengeRunning},
@@ -79,7 +79,7 @@ func (r *Repo) StartChallenge(ctx context.Context, uid int64, p *Problem) (*Chal
 	if err != nil {
 		return nil, err
 	}
-	started := time.Now().Add(challengePrerollMS)
+	started := time.Now().Add(challengePreroll)
 	c := &Challenge{
 		ID:         id,
 		UID:        uid,
@@ -94,9 +94,9 @@ func (r *Repo) StartChallenge(ctx context.Context, uid int64, p *Problem) (*Chal
 	return c, nil
 }
 
-// challengePrerollMS 开场倒数前摇（与前端 3-2-1 动画时长对齐）：前摇内的提交在
+// challengePreroll 开场倒数前摇（与前端 3-2-1 动画时长对齐）：前摇内的提交在
 // 终判 duration 上不会为负，超时口径也从 GO 起算。
-const challengePrerollMS = 3 * time.Second
+const challengePreroll = 3 * time.Second
 
 // sweepExpired 会话超时懒判定：把到期 running 会话置 timeout。随读取路径调用。
 func (r *Repo) sweepExpired(ctx context.Context, uid, pid int64) {

@@ -18,6 +18,9 @@ func TestParseSourceHint(t *testing.T) {
 		// 赛事年份并写：NOIP2020 → 年份剥出、余串 NOIP（多空格归一）
 		{"[NOIP2020] 小凯的疑惑", SourceHint{SourceType: SourceTypeContest, Source: "NOIP", Year: 2020}},
 		{"[NOIP 2002 普及组] 过河卒", SourceHint{SourceType: SourceTypeContest, Source: "NOIP 普及组", Year: 2002}},
+		// 只清理首尾的混合分隔符，来源名内部的连字符保留。
+		{"[2024-_—·CSP-J—-、] 计数", SourceHint{SourceType: SourceTypeContest, Source: "CSP-J", Year: 2024}},
+		{"[·—-、] 计数", SourceHint{}},
 		// OJ 前缀（中文）
 		{"[洛谷P1001] A+B Problem", SourceHint{SourceType: SourceTypeOJ, Source: "洛谷P1001"}},
 		// 4 位题号不误判年份：Codeforces 1900B 的 1900 后跟字母
