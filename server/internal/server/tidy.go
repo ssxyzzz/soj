@@ -749,7 +749,11 @@ func (h *Handlers) runTidyCombo(ctx context.Context, job *tidyJob, uid int64, re
 	nameOf := tagNameIDToName(tree)
 	parentOf := tagParentOf(tree)
 	candidates := tidyKnowledgeCandidates(tree)
-	lcfg, _ := h.repo.GetLevelConfig(ctx)
+	lcfg, err := h.repo.GetLevelConfig(ctx)
+	if err != nil {
+		// 难度说明可选，配置不可用时沿用默认说明。
+		lcfg = repo.DefaultLevelConfig()
+	}
 	stdStore := testdata.NewLocalFS(h.cfg.DataDir)
 
 	job.mu.Lock()

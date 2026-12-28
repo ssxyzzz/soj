@@ -118,11 +118,11 @@ func (r *Repo) GetLevelConfig(ctx context.Context) (*LevelConfig, error) {
 		LevelConfig *LevelConfig `bson:"levelConfig"`
 	}
 	err := r.db.Collection("settings").FindOne(ctx, bson.M{"_id": "system"}).Decode(&doc)
-	if IsNotFound(err) || doc.LevelConfig == nil {
-		return DefaultLevelConfig(), nil
-	}
-	if err != nil {
+	if err != nil && !IsNotFound(err) {
 		return nil, err
+	}
+	if doc.LevelConfig == nil {
+		return DefaultLevelConfig(), nil
 	}
 	cfg := doc.LevelConfig
 	// 存量文档缺数组字段时解码为零值数组——整体兜底到默认，避免渲染出空名字

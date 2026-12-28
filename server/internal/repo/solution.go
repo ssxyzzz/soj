@@ -107,7 +107,7 @@ func (r *Repo) EnsureSolutionUnique(ctx context.Context) (int64, error) {
 
 // ListSolutions 某题的题解列表：置顶优先，其余按发布时间倒序（分页）。
 // 排序依赖「未置顶不带 pinned 字段」：BSON 排序里 false 高于字段缺失，文档上若留下
-// pinned:false 会永久排在未置顶组最前（v0.104.4 修，取消置顶改 $unset + 存量归一）。
+// pinned:false 会永久排在未置顶组最前（v0.104.4 修，取消置顶改 $unset + 存量归一，见 pinned.go）。
 // 投影排除 content（md 事实源）——查看端走 content_html（v0.30），md 与 html 双发
 // 曾让列表 payload ≈ 2×正文×行数；编辑场景按需走单条详情取 md（快赢批⑥）。
 func (r *Repo) ListSolutions(ctx context.Context, pid int64, page, pageSize int) ([]*Solution, int64, error) {
@@ -159,28 +159,7 @@ func (r *Repo) UpdateSolutionContent(ctx context.Context, sid int64, content str
 // SetSolutionPinned 置顶/取消置顶（solution.manage 权限位）。取消置顶走 $unset 而不是
 // 落 pinned:false——未置顶的题解一律不带该字段，否则它永久排在未置顶组最前（见 ListSolutions）。
 func (r *Repo) SetSolutionPinned(ctx context.Context, sid int64, pinned bool) error {
-	update := bson.M{"$unset": bson.M{"pinned": ""}}
-	if pinned {
-		update = bson.M{"$set": bson.M{"pinned": true}}
-	}
-	res, err := r.solutions.UpdateOne(ctx, bson.M{"_id": sid}, update)
-	if res.MatchedCount == 0 {
-		return mongo.ErrNoDocuments
-	}
-	return err
-}
-
-// NormalizeSolutionPinned 题解取消置顶归一：抹除存量 pinned:false（v0.104.4 前取消置顶
-// 留下的字段，让这些题解永久排在未置顶组最前）。幂等，随 Bootstrap 每次启动执行。
-func (r *Repo) NormalizeSolutionPinned(ctx context.Context) error {
-	res, err := r.solutions.UpdateMany(ctx, bson.M{"pinned": false}, bson.M{"$unset": bson.M{"pinned": ""}})
-	if err != nil {
-		return err
-	}
-	if res.ModifiedCount > 0 {
-		slog.Info("题解取消置顶归一：抹除存量 pinned:false", "component", "boot", "count", res.ModifiedCount)
-	}
-	return nil
+	return updatePinned(ctx, r.solutions, sid, bson.M{}, &pinned)
 }
 
 // DeleteSolution 删除题解，连同它的点赞明细（计数随题解文档一起没了，明细留着即成孤儿；

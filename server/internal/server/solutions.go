@@ -70,24 +70,39 @@ func solutionJSON(s *repo.Solution, u *repo.User, withContent, liked bool, level
 }
 
 // solutionListJSON 一批题解 → 行 JSON：补作者、等级、头像与当前用户的点赞态。列表与
-// 单条详情同一条出口（题解行同构）。点赞态批量查，失败按全未赞——最多少一个高亮，
-// 计数在题解文档上不受影响；每页至多 pageSize 篇，作者数同阶，全部有界。
+// 单条详情同一条出口（题解行同构）。三路取数互不依赖，并发发出（v0.104.16：此前串行多趟
+// 往返是列表接口每次请求的固定开销，不随行数涨）；各路失败各自降级——作者读不到昵称留空、
+// 等级读不到省略、点赞态读不到按全未赞（最多少一个高亮，计数在题解文档上不受影响）。
+// 每页至多 pageSize 篇，作者数同阶，全部有界。
 func (h *Handlers) solutionListJSON(ctx context.Context, list []*repo.Solution, uid int64, withContent bool) []gin.H {
+	if len(list) == 0 {
+		return []gin.H{}
+	}
 	uids := make([]int64, 0, len(list))
 	sids := make([]int64, 0, len(list))
 	for _, s := range list {
 		uids = append(uids, s.UID)
 		sids = append(sids, s.ID)
 	}
-	users, err := h.repo.GetUsersByIDs(ctx, uids)
-	if err != nil {
-		users = map[int64]*repo.User{}
-	}
-	levels := h.levelMapFor(ctx, uids) // 失败为 nil，行内省略等级
-	liked := map[int64]bool{}
-	if m, err := h.repo.LikedDiscussTargets(ctx, uid, repo.LikeTargetSolution, sids); err == nil {
-		liked = m
-	}
+	// 三路各写各的变量、只读入参切片；concurrently 返回后再读结果
+	var (
+		users  map[int64]*repo.User
+		levels map[int64]int
+		liked  map[int64]bool
+	)
+	concurrently(
+		func() {
+			if m, err := h.repo.GetUsersByIDs(ctx, uids); err == nil {
+				users = m
+			}
+		},
+		func() { levels = h.levelMapFor(ctx, uids) },
+		func() { // 失败保持 nil，读取按未赞
+			if m, err := h.repo.LikedDiscussTargets(ctx, uid, repo.LikeTargetSolution, sids); err == nil {
+				liked = m
+			}
+		},
+	)
 	items := make([]gin.H, 0, len(list))
 	for _, s := range list {
 		items = append(items, solutionJSON(s, users[s.UID], withContent, liked[s.ID], levels))

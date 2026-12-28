@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -141,5 +143,17 @@ func TestJadeDiscountLadder(t *testing.T) {
 	base := int64(25)
 	if ceil := (base*70 + 99) / 100; ceil != 18 {
 		t.Fatalf("D5 题解 Lv10 折后 = %d，期望 18", ceil)
+	}
+}
+
+func TestLevelConfigMissingAndCanceled(t *testing.T) {
+	r := openTestRepo(t)
+	if cfg, err := r.GetLevelConfig(t.Context()); err != nil || cfg == nil {
+		t.Fatalf("missing config should use defaults: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if cfg, err := r.GetLevelConfig(ctx); !errors.Is(err, context.Canceled) || cfg != nil {
+		t.Fatalf("canceled read returned defaults=%v, error=%v", cfg != nil, err)
 	}
 }

@@ -96,8 +96,9 @@ type fakeRepo struct {
 	// 题解点赞（v0.104.4）契约挂钩：题解种子（id → 题解）与点赞明细内存版
 	// （目标类型 → 目标 ID → uid）。明细的 toggle / 批量查两个 fake 分居
 	// solutions_test.go 与本文件，未播种时恒为空、既有用例行为不变。
-	solutions map[int64]*repo.Solution
-	likes     map[string]map[int64]map[int64]bool
+	solutions  map[int64]*repo.Solution
+	likes      map[string]map[int64]map[int64]bool
+	usersPanic bool // 置真后作者批量读 panic（并发取数的 panic 隔离测试用，v0.104.16）
 }
 
 func (f *fakeRepo) GetUserByID(_ context.Context, id int64) (*repo.User, error) {
@@ -251,6 +252,9 @@ func (f *fakeRepo) LikedDiscussTargets(_ context.Context, uid int64, targetType 
 }
 
 func (f *fakeRepo) GetUsersByIDs(_ context.Context, ids []int64) (map[int64]*repo.User, error) {
+	if f.usersPanic {
+		panic("authors lookup exploded")
+	}
 	out := map[int64]*repo.User{}
 	for _, id := range ids {
 		if u, ok := f.users[id]; ok {

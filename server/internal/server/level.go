@@ -111,26 +111,26 @@ type levelAggRepo interface {
 // levelAgg 定级三件套（配置 + 各难度 AC 数 + 经验调整合计，v0.29 收敛——原五处
 // 内联复制）：配置/AC 数失败返回 ok=false（调用方降级省略等级）；经验调整失败按
 // 全 0（统一口径：xpAdjust 是管理端手工加减的软增强，不可用不拖垮等级展示）。
+// 三件互不依赖，并发读取（v0.104.16）。题单排名、作业成绩、场次榜单、题解和个人等级共用。
 func levelAgg(ctx context.Context, r levelAggRepo, uids []int64) (cfg *repo.LevelConfig, counts map[int64][10]int64, adjs map[int64]int64, ok bool) {
-	cfg, err := r.GetLevelConfig(ctx)
-	if err != nil {
+	var cfgErr, countsErr, adjsErr error
+	concurrently(
+		func() { cfg, cfgErr = r.GetLevelConfig(ctx) },
+		func() { counts, countsErr = r.SolvedDifficultyCounts(ctx, uids) },
+		func() { adjs, adjsErr = r.SumXpAdjust(ctx, uids) },
+	)
+	if cfgErr != nil || countsErr != nil {
 		return nil, nil, nil, false
 	}
-	counts, err = r.SolvedDifficultyCounts(ctx, uids)
-	if err != nil {
-		return nil, nil, nil, false
-	}
-	adjs, err = r.SumXpAdjust(ctx, uids)
-	if err != nil {
+	if adjsErr != nil {
 		adjs = map[int64]int64{}
 	}
 	return cfg, counts, adjs, true
 }
 
 // levelMapFor 批量算一组用户的等级（成绩表/榜单等列表场景用）。
-// 任一步失败返回 nil，由调用方降级省略等级字段。
-// v0.66 批④：入参改 context.Context——榜单 SWR 后台刷新无 gin ctx，请求路径传
-// c.Request.Context() 即可（本函数本就只用 ctx）。
+// 配置或 AC 统计失败时返回 nil，经验调整失败时仍计算基础等级。
+// 请求路径传 c.Request.Context()，保证并发查询共享取消信号和截止时间。
 func (h *Handlers) levelMapFor(ctx context.Context, uids []int64) map[int64]int {
 	if len(uids) == 0 {
 		return map[int64]int{}

@@ -321,14 +321,15 @@ func (r *Repo) Bootstrap(ctx context.Context, store testdata.Provider) error {
 	if err := r.EnsureAiHintIndexes(ctx); err != nil {
 		return err
 	}
-		// 题解每题每人一篇（2026-10-26）：清历史重复 + 唯一索引兜底并发
-		if _, err := r.EnsureSolutionUnique(ctx); err != nil {
-			return err
-		}
-		// 题解取消置顶归一（v0.104.4）：抹除存量 pinned:false，恢复未置顶组的时间倒序
-		if err := r.NormalizeSolutionPinned(ctx); err != nil {
-			return err
-		}
+	// 题解每题每人一篇（2026-10-26）：清历史重复 + 唯一索引兜底并发
+	if _, err := r.EnsureSolutionUnique(ctx); err != nil {
+		return err
+	}
+	// 取消置顶归一（v0.104.4 题解 / v0.104.16 讨论话题）：抹除存量 pinned:false，
+	// 恢复未置顶组的时间倒序
+	if err := r.NormalizePinned(ctx); err != nil {
+		return err
+	}
 	// 题目收藏（v0.86）：{uid,pid} 唯一防重
 	if err := r.EnsureProblemFavoriteIndexes(ctx); err != nil {
 		return err

@@ -388,7 +388,7 @@ func (h *Handlers) GetListRank(c *gin.Context) {
 		uids = append(uids, r.UID)
 	}
 	users, _ := h.repo.GetUsersByIDs(c.Request.Context(), uids)
-	levels := h.levelMapFor(c, uids) // 失败为 nil，行内省略等级
+	levels := h.levelMapFor(c.Request.Context(), uids) // 失败为 nil，行内省略等级
 	type rankItem struct {
 		Rank     int    `json:"rank"`
 		UID      int64  `json:"uid"`

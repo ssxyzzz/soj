@@ -493,7 +493,7 @@ func (h *Handlers) AssignmentProgress(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "统计失败")
 		return
 	}
-	levels := h.levelMapFor(c, uids) // 失败为 nil，行内省略等级
+	levels := h.levelMapFor(ctx, uids) // 失败为 nil，行内省略等级（取数在内部并发，传请求 ctx 而不是 gin.Context）
 	items := make([]gin.H, 0, len(rows))
 	for _, r := range rows {
 		probs := make([]gin.H, 0, len(a.Problems))

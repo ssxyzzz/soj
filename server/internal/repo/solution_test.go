@@ -127,13 +127,13 @@ func TestSolutionPinnedOrder(t *testing.T) {
 		t.Fatalf("造存量 pinned:false: %v", err)
 	}
 	check("存量 pinned:false 会排到未置顶组最前", []int64{mid, newest, oldest})
-	if err := r.NormalizeSolutionPinned(ctx); err != nil {
-		t.Fatalf("NormalizeSolutionPinned: %v", err)
+	if err := r.NormalizePinned(ctx); err != nil {
+		t.Fatalf("NormalizePinned: %v", err)
 	}
 	check("归一后恢复时间倒序", byTime)
 	// 幂等：再跑一次不报错、顺序不变
-	if err := r.NormalizeSolutionPinned(ctx); err != nil {
-		t.Fatalf("NormalizeSolutionPinned 二次执行: %v", err)
+	if err := r.NormalizePinned(ctx); err != nil {
+		t.Fatalf("NormalizePinned 二次执行: %v", err)
 	}
 	check("归一幂等", byTime)
 }

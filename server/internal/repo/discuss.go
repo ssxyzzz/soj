@@ -69,7 +69,7 @@ type DiscussTopic struct {
 	LikeCount       int64     `bson:"likeCount"`
 	AcceptedReplyID int64     `bson:"acceptedReplyId,omitempty"` // 题内：楼主采纳的回复（0 = 未采纳）
 	Official        bool      `bson:"official,omitempty"`        // 题内：教师群体已回应
-	Pinned          bool      `bson:"pinned,omitempty"`
+	Pinned          bool      `bson:"pinned,omitempty"`          // 仅置顶时带 true；未置顶 = 无此字段（排序依赖，见 SetDiscussTopicFlags）
 	Featured        bool      `bson:"featured,omitempty"`
 	Locked          bool      `bson:"locked,omitempty"` // 锁定 = 不能再回复，可看
 	Private         bool      `bson:"private,omitempty"` // 比赛赛时：仅作者与组织者可见
@@ -151,7 +151,9 @@ func (r *Repo) GetDiscussTopic(ctx context.Context, tid int64) (*DiscussTopic, e
 	return &t, nil
 }
 
-// listDiscussTopics 按过滤器分页：置顶优先，其余按最后活跃倒序。
+// listDiscussTopics 按过滤器分页：置顶优先，其余按最后活跃倒序。排序依赖「未置顶不带
+// pinned 字段」：BSON 排序里 false 高于字段缺失，文档上若留下 pinned:false 会永久排在未置顶组
+// 最前（取消置顶走 $unset + 启动归一存量，见 NormalizePinned）。
 func (r *Repo) listDiscussTopics(ctx context.Context, filter bson.M, page, pageSize int) ([]*DiscussTopic, int64, error) {
 	total, err := r.discussions.CountDocuments(ctx, filter)
 	if err != nil {
@@ -260,11 +262,11 @@ func (r *Repo) SoftDeleteDiscussTopic(ctx context.Context, tid, byUID int64) err
 }
 
 // SetDiscussTopicFlags 管理动作：置顶/加精/锁定/升格公开（字段指针 nil = 不动）。
+// 取消置顶走 $unset 而不是落 pinned:false——列表「置顶优先，其余按最后活跃倒序」按 pinned
+// 倒序排，BSON 排序里 false 高于字段缺失，留下 false 会让这篇永久排在未置顶组最前。
+// 存量由 NormalizePinned 随启动归一（v0.104.16）。
 func (r *Repo) SetDiscussTopicFlags(ctx context.Context, tid int64, pinned, featured, locked, private *bool) error {
 	set := bson.M{"updatedAt": time.Now()}
-	if pinned != nil {
-		set["pinned"] = *pinned
-	}
 	if featured != nil {
 		set["featured"] = *featured
 	}
@@ -277,11 +279,7 @@ func (r *Repo) SetDiscussTopicFlags(ctx context.Context, tid int64, pinned, feat
 			set["publicAt"] = time.Now()
 		}
 	}
-	res, err := r.discussions.UpdateOne(ctx, bson.M{"_id": tid}, bson.M{"$set": set})
-	if res.MatchedCount == 0 {
-		return mongo.ErrNoDocuments
-	}
-	return err
+	return updatePinned(ctx, r.discussions, tid, set, pinned)
 }
 
 // IncDiscussTopicReplies 回复数 +1 并前移活跃时间。
