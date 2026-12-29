@@ -10,8 +10,8 @@ defineProps<{ label?: string; tip?: string }>()
 <template>
   <span class="label-with-tip">
     <template v-if="label">{{ label }}</template>
-    <el-tooltip v-if="tip" placement="top" :content="tip">
-      <el-icon class="dim"><QuestionFilled /></el-icon>
+    <el-tooltip v-if="tip" placement="top" :content="tip" :trigger="['hover', 'focus']">
+      <el-icon class="dim" tabindex="0" :aria-label="tip"><QuestionFilled /></el-icon>
     </el-tooltip>
   </span>
 </template>

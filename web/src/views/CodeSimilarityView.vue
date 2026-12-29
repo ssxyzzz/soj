@@ -299,7 +299,7 @@ async function cancelScan() {
     </el-card>
 
     <template #aside>
-      <RailCard ov="管理" title="查重管理" class="aside-card scan-admin">
+      <RailCard title="查重管理" class="aside-card scan-admin">
         <div class="entry-actions">
           <el-button v-if="running" :loading="cancelling" @click="cancelScan">
             {{ cancelling ? '正在取消' : '取消扫描' }}
@@ -316,7 +316,7 @@ async function cancelScan() {
         </div>
       </RailCard>
 
-      <RailCard ov="说明" title="扫描规则" class="aside-card rules">
+      <RailCard title="扫描规则" class="aside-card rules">
         <details>
           <summary>选取哪些提交</summary>
           <p v-if="scope?.kind === 'assignment'">取本班成员在作业各题上的已公开提交。</p>
@@ -492,10 +492,6 @@ async function cancelScan() {
   .scan-admin :deep(.el-card__body) {
     flex: none;
     padding-block: var(--soj-sp-12);
-  }
-
-  .scan-admin :deep(.rail-ov) {
-    display: none;
   }
 
   .rules.aside-card {

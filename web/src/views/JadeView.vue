@@ -190,7 +190,7 @@ onMounted(async () => {
     <template #aside>
       <!-- 玩法介绍（v0.41）：玉是什么 / 怎么获得 / 怎么消费 / 怎么兑换
            （「怎么兑换」随兑换开关显隐：模块关着时右侧没有兑换卡，不提这一段，v0.104.9） -->
-      <RailCard ov="玩法" title="什么是玉" class="aside-card">
+      <RailCard title="什么是玉" class="aside-card">
         <div class="howto">
           <p class="how-line"><b>怎么获得</b></p>
           <p class="how-item">✦ 首次通过题目：难度定额 + 稀有掉落（越难的题越值钱）</p>
@@ -210,7 +210,7 @@ onMounted(async () => {
       </RailCard>
 
       <!-- 实物兑换（v0.41 并入右列） -->
-      <RailCard v-if="site.jadeShopEnabled" ov="兑换" title="实物兑换" class="aside-card">
+      <RailCard v-if="site.jadeShopEnabled" title="实物兑换" class="aside-card">
         <template v-if="shopItems.length">
           <div class="shop-list">
             <div v-for="it in shopItems" :key="it.id" class="shop-row" :class="{ out: it.stock === 0 }">

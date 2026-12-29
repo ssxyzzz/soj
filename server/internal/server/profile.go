@@ -7,8 +7,8 @@ package server
 // 字段 PATCH 拒收、前端只读；editable 五标志随 profile 下发（昵称 = 权限位 AND 开关）。
 
 import (
-	"log/slog"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -22,7 +22,7 @@ import (
 var qqDigits = regexp.MustCompile(`^\d{5,16}$`)
 
 // qqAvatarURL QQ 头像直链（v0.23）：/me/profile（顶栏/设置页）、公开主页与排行榜快照行
-//（v0.100.2）共用一源——曾两处手抄漂移致顶栏裂图（v0.34 回归，2026-10-30 修复），收口单点。
+// （v0.100.2）共用一源——曾两处手抄漂移致顶栏裂图（v0.34 回归，2026-10-30 修复），收口单点。
 func qqAvatarURL(qq string) string {
 	return "https://q1.qlogo.cn/g?b=qq&nk=" + qq + "&s=100"
 }
@@ -158,16 +158,9 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 		Region   *string `json:"region"`
 		QQ       *string `json:"qq"`
 		// 资料公开开关（v0.23）：整组提交（出现才改，逐字段布尔）
-		ProfileVis *repo.ProfileVis `json:"profileVis"`
-		QQAvatar   *bool            `json:"qqAvatar"`
-		Prefs *struct {
-			DefaultLang   *string            `json:"defaultLang"`
-			CodeTemplates *map[string]string `json:"codeTemplates"`
-			Autocomplete  *bool              `json:"autocomplete"`
-			CodeFont      *string            `json:"codeFont"`
-			CodeFontSize  *int               `json:"codeFontSize"`
-			MdEditMode    *string            `json:"mdEditMode"`
-		} `json:"prefs"`
+		ProfileVis *repo.ProfileVis     `json:"profileVis"`
+		QQAvatar   *bool                `json:"qqAvatar"`
+		Prefs      *repo.UserPrefsPatch `json:"prefs"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "参数错误")
@@ -243,19 +236,14 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 		patch.QQAvatar = req.QQAvatar
 	}
 	if req.Prefs != nil {
-		// 合并语义：在既有偏好上覆盖本次出现的字段。编辑器工具栏的自动回存只带
-		// mdEditMode 一项，不能把默认语言、代码模板等旧偏好冲掉
-		prefs := repo.UserPrefs{}
-		if u, err := h.repo.GetUserByID(c.Request.Context(), uid); err == nil && u.Prefs != nil {
-			prefs = *u.Prefs
-		}
+		prefs := req.Prefs
 		if req.Prefs.DefaultLang != nil {
 			l := trimTo(*req.Prefs.DefaultLang, 32)
 			if l != "" && !lang.Exists(l) {
 				fail(c, http.StatusBadRequest, "未知判题语言")
 				return
 			}
-			prefs.DefaultLang = l
+			prefs.DefaultLang = &l
 		}
 		if req.Prefs.CodeTemplates != nil {
 			tpl := *req.Prefs.CodeTemplates
@@ -275,7 +263,7 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 				}
 				m[k] = v
 			}
-			prefs.CodeTemplates = m
+			prefs.CodeTemplates = &m
 		}
 		if req.Prefs.Autocomplete != nil {
 			// 等级门槛（v0.11）：开启需等级 ≥ 系统设置阈值（默认 Lv.4）；关闭不受限
@@ -287,13 +275,12 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 				fail(c, http.StatusBadRequest, fmt.Sprintf("等级达到 Lv.%d 后才能开启自动补全", min))
 				return
 			}
-			prefs.Autocomplete = req.Prefs.Autocomplete
 		}
 		if req.Prefs.CodeFont != nil {
 			f := strings.TrimSpace(*req.Prefs.CodeFont)
 			switch f {
 			case "", "Consolas", "Menlo", "Monaco":
-				prefs.CodeFont = f
+				prefs.CodeFont = &f
 			default:
 				fail(c, http.StatusBadRequest, "字体仅支持 Consolas / Menlo / Monaco")
 				return
@@ -305,19 +292,18 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 				fail(c, http.StatusBadRequest, "字号需在 12-48 之间")
 				return
 			}
-			prefs.CodeFontSize = n
 		}
 		if req.Prefs.MdEditMode != nil {
 			m := strings.TrimSpace(*req.Prefs.MdEditMode)
 			switch m {
 			case "", "split", "source":
-				prefs.MdEditMode = m
+				prefs.MdEditMode = &m
 			default:
 				fail(c, http.StatusBadRequest, "Markdown 编辑模式仅支持 split / source")
 				return
 			}
 		}
-		patch.Prefs = &prefs
+		patch.Prefs = prefs
 	}
 	if patch.Empty() {
 		fail(c, http.StatusBadRequest, "没有需要更新的字段")

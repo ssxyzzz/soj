@@ -136,8 +136,11 @@ onBeforeUnmount(() => {
       <div v-for="(r, i) in rows" :key="i" class="tag-line" @mouseenter="cancelHoverClear">
         <span class="tag-line-label">{{ rowLabel(i) }}</span>
         <div class="tag-row">
-          <div
+          <button
             v-for="item in r.items"
+            type="button"
+            :aria-pressed="selected.has(item.node.id)"
+            @focus="onCardHover(item.depth, item.node)"
             :key="item.node.id"
             class="tag-card"
             :class="[lvClass(item.depth), { active: selected.has(item.node.id) }]"
@@ -147,7 +150,7 @@ onBeforeUnmount(() => {
             {{ item.node.name }}
             <span v-if="item.node.children?.length" class="caret">▸</span>
             <span v-if="selected.has(item.node.id)" class="check">✓</span>
-          </div>
+          </button>
           <div v-if="!r.items.length" class="dim">没有匹配的标签</div>
           <!-- v0.63 命中封顶提示：已显示前 SEARCH_CAP 个匹配，继续输入缩小范围 -->
           <div v-else-if="searching && searchHits?.truncated && i === 0" class="dim tag-cap-hint">
@@ -241,6 +244,7 @@ onBeforeUnmount(() => {
    scoped 特异度会压过全局，把各层级吞成一级蓝。形状口径 = 列表 FitTags
    （el-tag small：4px 圆角矩形、浅底描边） */
 .tag-card {
+  font: inherit;
   flex: none; /* 行内不换行模式：卡片不压缩，超出即由本行横移 */
   white-space: nowrap;
   display: inline-flex;

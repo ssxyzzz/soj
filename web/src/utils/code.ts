@@ -4,7 +4,8 @@
 // 提交弹窗默认全空白（2026-10-27）。
 import { useLevelsStore } from '@/stores/levels'
 import { useUserStore } from '@/stores/user'
-import type { UserPrefs } from '@/types'
+import { authApi } from '@/api'
+import type { CodeFormat, UserPrefs } from '@/types'
 
 export const languageOptions = [
   { value: 'cpp', label: 'C++ 14' },
@@ -49,6 +50,7 @@ export function mergedPrefs(patch: Partial<UserPrefs>): UserPrefs {
   const st = useUserStore()
   const p = st.prefs ?? {}
   const merged: UserPrefs = {
+    ...p,
     defaultLang: p.defaultLang ?? '',
     codeTemplates: p.codeTemplates ?? {},
     autocomplete: p.autocomplete ?? false,
@@ -63,4 +65,42 @@ export function mergedPrefs(patch: Partial<UserPrefs>): UserPrefs {
   // 避免把高等级用户的自动补全误关。
   if (st.level !== null && !autocompleteAvailable()) merged.autocomplete = false
   return merged
+}
+
+export const defaultCodeFormat: Readonly<CodeFormat> = {
+  indentOnly: false,
+  attachBrace: false,
+  compactOperators: false,
+  compactKeywords: false,
+  compactCommas: false,
+  keepBlankLines: false,
+}
+
+// 立即预览，串行保存局部补丁。连续调节字号时只保留最新的待写字段。
+let pending: { uid: number; patch: Partial<UserPrefs> } | undefined
+let saving = false
+export function saveEditorPrefs(patch: Partial<UserPrefs>) {
+  const user = useUserStore()
+  user.setPrefs(mergedPrefs(patch))
+  const uid = user.uid
+  pending = { uid, patch: { ...(pending?.uid === uid ? pending.patch : {}), ...patch } }
+  if (!saving) void savePending(user)
+}
+
+async function savePending(user: ReturnType<typeof useUserStore>) {
+  saving = true
+  try {
+    while (pending) {
+      const batch = pending
+      pending = undefined
+      if (batch.uid !== user.uid || !user.token) continue
+      try {
+        await authApi.updateProfile({ prefs: batch.patch })
+      } catch {
+        // 本地保留用户选择，API 拦截器提示失败。下一组变更仍可独立保存。
+      }
+    }
+  } finally {
+    saving = false
+  }
 }

@@ -186,6 +186,9 @@ func TestGetProblemStatsHiddenDuringRound(t *testing.T) {
 	stuTok := f.addUser(h, 42, "stu", repo.RoleDefault, 0)
 	_, out := doJSON(r, "GET", "/api/problems/100", stuTok, "")
 	if d, ok := out["data"].(map[string]any); ok {
+		if _, has := d["favorite"]; has {
+			t.Fatal("赛时不应显示题面收藏入口")
+		}
 		if _, has := d["submit_count"]; has {
 			t.Fatalf("赛时隐藏期不得下发通过率: %v", d["submit_count"])
 		}

@@ -6,11 +6,11 @@
 //   - 锁题 lockedFrozen：题单锁题行冻结纯文本（题库锁题行照常可点进赛事）
 //   - 赛时遮罩：行级 row.result_hidden（比赛/作业数据自带）——状态列「已提交」/—、
 //     标签与通过率列 —，口径比原作业多遮了比赛知识点列（该字段 result_hidden 时本就不下发，行为不变）
-//   - 打包导出 selection / 收藏星 favorite：仅题库
+//   - 打包导出 selection 仅题库，收藏星同时用于题单与作业
 // 口径统一（以题库为准）：难度空值横杠（作业 || 3 兜底退役）、通过率原生 title（v0.62
 // 挂载冻结口径，el-tooltip 退役）、TierBadge 默认尺寸（题单 size=sm 退役）、状态列游客「—」。
 import { RouterLink } from 'vue-router'
-import { Star } from 'lucide-vue-next'
+import FavoriteStar from './FavoriteStar.vue'
 
 import FitTags from '@/components/problem/FitTags.vue'
 import SubStatus from '@/components/SubStatus.vue'
@@ -54,7 +54,7 @@ const props = withDefaults(
     showRate?: boolean
     /** 打包导出勾选列（仅题库） */
     selection?: boolean
-    /** 收藏星开关（仅题库；渲染仍要求登录） */
+    /** 收藏星开关，渲染仍要求登录 */
     favorite?: boolean
     /** 知识点/标签双树切换列头（仅题库） */
     tagSwitch?: boolean
@@ -151,15 +151,11 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
       <template #default="{ row, $index }">
         <!-- 收藏星标（v0.86；v0.89 铺开题单/作业）：仅登录视角渲染（游客列内纯题号），
              P/T 两种题号形态都在星后；点击拦截冒泡防触发整行跳转 -->
-        <button
-          v-if="favorite && userStore.token"
-          class="fav-btn"
-          :class="{ on: row.favorite }"
-          :title="row.favorite ? '取消收藏' : '收藏'"
-          @click.stop="emit('toggle-favorite', row as ProblemTableRow)"
-        >
-          <Star :size="14" :stroke-width="1.8" />
-        </button>
+        <FavoriteStar
+          v-if="favorite && userStore.token && !row.locked && !row.result_hidden"
+          :active="row.favorite"
+          @toggle="emit('toggle-favorite', row as ProblemTableRow)"
+        />
         <span v-if="numbering === 'P'" class="mono dim">P{{ row.id }}</span>
         <span v-else class="mono dim">T{{ $index + 1 }}</span>
       </template>
@@ -220,39 +216,6 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 </template>
 
 <style scoped>
-/* 收藏星标（v0.86 自题库页收编）：未收藏墨灰轮廓，悬停琥珀微亮，已收藏琥珀实心
-   （--soj-warning 语义档即 TLE 同源琥珀，半透明派生走 color-mix 纪律） */
-.fav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-right: 2px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--soj-ink-3);
-  cursor: pointer;
-  vertical-align: middle;
-  transition:
-    color 0.15s,
-    background-color 0.15s;
-}
-
-.fav-btn:hover {
-  color: var(--soj-warning);
-  background: color-mix(in srgb, var(--soj-warning) 12%, transparent);
-}
-
-.fav-btn.on {
-  color: var(--soj-warning);
-}
-
-.fav-btn.on svg {
-  fill: currentColor;
-}
-
 /* 题单锁题冻结行标题（原 ListDetailView .ptitle.locked 语义：墨灰 + 不可点光标） */
 .locked-title {
   color: var(--soj-ink-3);

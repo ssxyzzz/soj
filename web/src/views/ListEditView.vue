@@ -482,7 +482,7 @@ async function removeList() {
 
       <template #aside>
         <div class="edit-aside">
-        <RailCard ov="管理" title="题单管理" class="aside-card">
+        <RailCard title="题单管理" class="aside-card">
           <div class="mgmt-actions">
             <el-button type="primary" :loading="saving" @click="save">
               保存<span v-if="dirty" class="dirty-dot" title="有未保存改动" />
@@ -498,7 +498,7 @@ async function removeList() {
           <SwitchRow v-model="hidden" label="隐藏题单" tip="隐藏期间学生端不可见（列表与详情），仅你与 root 可见；可用于备题" />
         </RailCard>
 
-        <RailCard v-if="chs.length" ov="导航" title="章节目录" class="aside-card">
+        <RailCard v-if="chs.length" title="章节目录" class="aside-card">
           <div class="toc">
             <button
               v-for="row in toc"

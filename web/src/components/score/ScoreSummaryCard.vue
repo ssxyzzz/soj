@@ -45,32 +45,27 @@ const totalRows = computed(() => props.board?.rows.length ?? 0)
 </script>
 
 <template>
-  <RailCard class="score-summary" ov="榜单">
-    <template #title>
-      <div class="head">
-        <span>{{ title }}</span>
-        <span class="actions button-row">
-          <el-button
-            v-if="canRefresh"
-            link
-            type="primary"
-            size="small"
-            :loading="loading"
-            @click="emit('refresh')"
-          >
-            刷新
-          </el-button>
-          <el-button
-            v-if="visible && board?.rows.length"
-            link
-            type="primary"
-            size="small"
-            @click="emit('open')"
-          >
-            查看全部
-          </el-button>
-        </span>
-      </div>
+  <RailCard :title="title" class="score-summary">
+    <template v-if="canRefresh || (visible && board?.rows.length)" #actions>
+      <el-button
+        v-if="canRefresh"
+        link
+        type="primary"
+        size="small"
+        :loading="loading"
+        @click="emit('refresh')"
+      >
+        刷新
+      </el-button>
+      <el-button
+        v-if="visible && board?.rows.length"
+        link
+        type="primary"
+        size="small"
+        @click="emit('open')"
+      >
+        查看全部
+      </el-button>
     </template>
 
     <div v-if="!visible" class="empty">{{ emptyText }}</div>
@@ -98,12 +93,6 @@ const totalRows = computed(() => props.board?.rows.length ?? 0)
   </RailCard>
 </template>
 <style scoped>
-.actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-4);
-}
-
 /* 不设高度帽（v0.96.1 用户拍板「滚动条删掉全部显示」）：挂载行本就有 TOP_N 截断
    （前 10 + 榜外的我），卡片自然长高全部可见；完整榜仍走「查看全部」弹窗 */
 

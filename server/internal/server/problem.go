@@ -213,7 +213,7 @@ func (h *Handlers) ListProblems(c *gin.Context) {
 
 // ToggleProblemFavorite 收藏/取消收藏题目（v0.86）：幂等 toggle，返回操作后的收藏态。
 // 题目须对当前视角可见（v0.103 前只查存在性——隐藏题 200、不存在 404，成了存在性探测口）：
-// 防脚本攒幽灵收藏文档，且隐藏与不存在同形 404。星标只在题库列表行出现，入口天然有界。
+// 防脚本攒幽灵收藏文档，且隐藏与不存在同形 404。列表与详情共用收藏操作。
 func (h *Handlers) ToggleProblemFavorite(c *gin.Context) {
 	id, okID := parseID(c, "id")
 	if !okID {
@@ -374,13 +374,29 @@ func (h *Handlers) GetProblem(c *gin.Context) {
 		!(vk.Round.Status(time.Now()) == "running" && !vk.Round.HideDuring) &&
 		!(logged && uid == vk.Round.CreatedBy) && !privileged && !h.problemEditable(c, p)
 	if !roundResultHidden {
-		if stats, err := h.repo.ListProblemStats(ctx, []int64{id}); err == nil {
-			resp["submit_count"] = stats[id].Total
-			resp["accepted_count"] = stats[id].Accepted
-		} else {
-			resp["submit_count"] = int64(0)
-			resp["accepted_count"] = int64(0)
+		var stat repo.ProblemStat
+		readStats := func() {
+			if stats, err := h.repo.ListProblemStats(ctx, []int64{id}); err == nil {
+				stat = stats[id]
+			}
 		}
+		// 权限和锁定状态确认后，与公开统计并行查询本人的单题收藏。
+		// 未登录、限制期或查询失败时省略字段，避免显示错误的空星。
+		if logged && vk == nil {
+			var favorites map[int64]bool
+			concurrently(readStats, func() {
+				if result, err := h.repo.FavoritePIDs(ctx, uid, []int64{id}); err == nil {
+					favorites = result
+				}
+			})
+			if favorites != nil {
+				resp["favorite"] = favorites[id]
+			}
+		} else {
+			readStats()
+		}
+		resp["submit_count"] = stat.Total
+		resp["accepted_count"] = stat.Accepted
 	}
 	// 赛时隐藏难度/知识点（hideMeta，2026-10-27）：题目被未发布的比赛/考试收录且该场
 	// 开启此开关时，非特权视角不下发难度与知识点标签——做题页/题库详情/悬停/开发者

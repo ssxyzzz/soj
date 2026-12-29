@@ -58,3 +58,45 @@ func TestCreateUserWithProfile(t *testing.T) {
 		t.Fatalf("空资料建号 pwdRemind=true 其余零值，实际 %+v", u)
 	}
 }
+
+func TestEditorPrefsPartialSave(t *testing.T) {
+	r := openTestRepo(t)
+	ctx := context.Background()
+	uid, err := r.CreateUserWithProfile(ctx, 0, "editor", "pwd", "editor", RoleDefault, UserProfile{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(p UserPrefsPatch) {
+		t.Helper()
+		if err := r.UpdateUser(ctx, uid, UserPatch{Prefs: &p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() *UserPrefs {
+		t.Helper()
+		u, err := r.GetUserByID(ctx, uid)
+		if err != nil || u.Prefs == nil {
+			t.Fatalf("read prefs: %v", err)
+		}
+		return u.Prefs
+	}
+	lang, enabled, disabled := "c", true, false
+	template := map[string]string{"c": "int main() {}"}
+	format := CodeFormat{AttachBrace: true, CompactCommas: true}
+	save(UserPrefsPatch{DefaultLang: &lang, CodeTemplates: &template})
+	save(UserPrefsPatch{CodeFormat: &format})
+	save(UserPrefsPatch{CodeWrap: &enabled})
+	p := read()
+	if !p.CodeWrap || p.CodeFormat == nil || *p.CodeFormat != format || p.DefaultLang != lang || p.CodeTemplates[lang] != template[lang] {
+		t.Fatalf("partial update lost another field: %+v", p)
+	}
+	save(UserPrefsPatch{CodeFormat: &CodeFormat{}})
+	p = read()
+	if !p.CodeWrap || p.CodeFormat == nil || *p.CodeFormat != (CodeFormat{}) {
+		t.Fatalf("reset format: %+v", p)
+	}
+	save(UserPrefsPatch{CodeWrap: &disabled})
+	if read().CodeWrap {
+		t.Fatal("failed to turn wrap off")
+	}
+}

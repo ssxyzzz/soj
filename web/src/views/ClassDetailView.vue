@@ -818,7 +818,7 @@ onMounted(load)
 
       <template #aside>
         <!-- 管理卡在信息卡上方（v0.7.2 验收调整）；v0.7.4 可见性/转让/解散收进编辑班级弹窗 -->
-        <RailCard v-if="cl.manageable" ov="管理" title="班级管理" class="aside-card">
+        <RailCard v-if="cl.manageable" title="班级管理" class="aside-card">
           <div class="entry-actions">
             <el-button type="primary" style="width: 100%" @click="showCreateAssignment = true">布置作业</el-button>
             <el-button style="width: 100%" @click="showExam = true">发起考试</el-button>
@@ -845,11 +845,11 @@ onMounted(load)
           </div>
         </RailCard>
 
-        <RailCard v-else-if="cl.joined && cl.leaveable" ov="管理" title="班级管理" class="aside-card">
+        <RailCard v-else-if="cl.joined && cl.leaveable" title="班级管理" class="aside-card">
           <el-button type="danger" style="width: 100%" @click="leave">退出班级</el-button>
         </RailCard>
 
-        <RailCard ov="信息" title="班级信息" class="aside-card">
+        <RailCard title="班级信息" class="aside-card">
           <div class="soj-kv">
             <div class="k"><b>{{ cl.members?.length ?? '—' }}</b><span>成员</span></div>
             <div class="k"><b>{{ assignmentsVisible ? assignments.length : '—' }}</b><span>作业</span></div>
@@ -858,7 +858,7 @@ onMounted(load)
           </div>
         </RailCard>
 
-        <RailCard ov="说明" title="可见性" class="aside-card">
+        <RailCard title="可见性" class="aside-card">
           <p v-if="!cl.manageable && !cl.joined && cl.members" class="hint">
             你持有全站班级查看权限：所有班级（含私密班）详情对你只读可见；邀请码由建班人负责发放。
           </p>

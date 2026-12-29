@@ -382,7 +382,7 @@ function openDetail(id: number) {
 
         <template #aside>
           <!-- 近期提交：published 投影，点击开评测详情弹窗（权限同详情接口） -->
-          <RailCard ov="记录" class="aside-card">
+          <RailCard class="aside-card">
             <template #title>
               <TipLabel label="近期提交" tip="仅展示公开态提交，点击行查看评测详情" />
             </template>
@@ -402,7 +402,7 @@ function openDetail(id: number) {
           </RailCard>
 
           <!-- 比赛历史：名次仅揭榜后显示；进行中/成绩未公布只出状态 -->
-          <RailCard ov="赛程" title="比赛历史" class="aside-card">
+          <RailCard title="比赛历史" class="aside-card">
             <template v-if="page.contests?.length">
               <div
                 v-for="ct in page.contests"

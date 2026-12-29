@@ -18,6 +18,7 @@ const props = withDefaults(
     placeholder?: string
     fontSize?: number // px（12-48）
     fontFamily?: string // Consolas / Menlo / Monaco
+    wrap?: boolean
     tabIndent?: boolean // Tab 键插入缩进，补全弹层开着时优先接受补全（在线编程开启；关闭时 Tab 移出焦点便于表单导航）
     readOnly?: boolean // 只读查看态（2026-10-27 评测详情/我的提交等代码展示）：不可编辑、无编辑光标，仍可选择复制
   }>(),
@@ -41,6 +42,9 @@ const emit = defineEmits<{
 const el = ref<HTMLDivElement>()
 let view: any = null // EditorView（CM6 经动态 import，类型取不到静态声明，统一 any）
 let inner = props.modelValue // 防止 setValue 触发的回显循环
+let wrapComp: any = null
+let wrapExtension: any = []
+let isolateHistory: any = null
 let langComp: any = null
 let acComp: any = null
 let themeComp: any = null
@@ -112,6 +116,9 @@ onMounted(async () => {
     return { from: word.from, options: items, validFor: /^#?\w*$/ }
   }
   const wordSource = (ctx: any) => (includeFrom(ctx) >= 0 ? null : autocompleteMod.completeAnyWord(ctx))
+  wrapComp = new state.Compartment()
+  wrapExtension = vm.EditorView.lineWrapping
+  isolateHistory = commandsMod.isolateHistory
   langComp = new state.Compartment()
   acComp = new state.Compartment()
   themeComp = new state.Compartment()
@@ -122,6 +129,8 @@ onMounted(async () => {
     searchZhMod.searchZh(),
     langComp.of(lang),
     themeComp.of(editorTheme()),
+    wrapComp.of(props.wrap ? wrapExtension : []),
+    acComp.of(props.autocomplete ? acFactory() : []),
     languageMod.indentUnit.of('    '), // 缩进单位统一 4 空格（自动缩进与 Tab 插入共用）
   ]
   // Tab：补全弹层开着时优先接受补全（CM6 默认键位不含 Tab，此前 indentWithTab 独占导致弹层开着也缩进）；
@@ -130,30 +139,28 @@ onMounted(async () => {
     exts.push(vm.keymap.of([{ key: 'Tab', run: autocompleteMod.acceptCompletion }, commandsMod.indentWithTab]))
   // 只读查看态：readOnly 挡编辑命令，editable:false 去掉编辑光标（内容仍可选择/复制）
   if (props.readOnly) exts.push(state.EditorState.readOnly.of(true), vm.EditorView.editable.of(false))
-  if (props.autocomplete) exts.push(acComp.of(acFactory()))
   if (props.placeholder) exts.push(vm.placeholder(props.placeholder))
   // 控制流语句（for/if/while 等）以 ) 结尾时，换行新行与该行对齐而非 +1 缩进——
   // 适配大括号独立成行的写法：for (...)\n{\n    ...\n}（函数调用的多行参数不受影响，仍 +1）
-  if (props.language !== 'python3') {
-    exts.push(
-      languageMod.indentService.of((context: any, pos: number) => {
-        const line = context.lineAt(pos)
-        const t = line.text.trimEnd()
-        // ① 控制流行悬空：新行与 for/if/while 对齐（大括号独立成行的写法）
-        if (/(^|\s)(for|if|else if|while|switch)\s*\(.*\)\s*$/.test(t)) {
-          return (t.match(/^\s*/)?.[0] ?? '').length
+  exts.push(
+    languageMod.indentService.of((context: any, pos: number) => {
+      if (props.language === 'python3') return null
+      const line = context.lineAt(pos)
+      const t = line.text.trimEnd()
+      // ① 控制流行悬空：新行与 for/if/while 对齐（大括号独立成行的写法）
+      if (/(^|\s)(for|if|else if|while|switch)\s*\(.*\)\s*$/.test(t)) {
+        return (t.match(/^\s*/)?.[0] ?? '').length
+      }
+      // ② 上一行以 { 结尾：新行进入块内，+1 缩进单位（4 空格）
+      if (pos > 0) {
+        const prev = context.lineAt(pos - 1)
+        if (/\{\s*$/.test(prev.text.trimEnd())) {
+          return (prev.text.match(/^\s*/)?.[0] ?? '').length + 4
         }
-        // ② 上一行以 { 结尾：新行进入块内，+1 缩进单位（4 空格）
-        if (pos > 0) {
-          const prev = context.lineAt(pos - 1)
-          if (/\{\s*$/.test(prev.text.trimEnd())) {
-            return (prev.text.match(/^\s*/)?.[0] ?? '').length + 4
-          }
-        }
-        return null
-      }),
-    )
-  }
+      }
+      return null
+    }),
+  )
   exts.push(
     vm.EditorView.updateListener.of((u: any) => {
       if (u.docChanged) {
@@ -163,7 +170,8 @@ onMounted(async () => {
     }),
   )
   if (!el.value) return // 等待 chunk 加载期间组件已卸载
-  view = new cm.EditorView({ doc: props.modelValue, extensions: exts, parent: el.value })
+  inner = props.modelValue
+  view = new cm.EditorView({ doc: inner, extensions: exts, parent: el.value })
   emit('ready', view.scrollDOM)
   // 切主题：基础主题明暗 + 高亮配色整组重配置（恒白岛内的编辑器就近取浅色，重算后不变）
   unwatchTheme = watchTheme(reconfigureTheme)
@@ -184,7 +192,8 @@ watch(
   async (lang) => {
     // Compartment.reconfigure 只产出 effect，必须 dispatch 才会生效
     if (!view || !langComp) return
-    view.dispatch({ effects: langComp.reconfigure(await langExt(lang)) })
+    const ext = await langExt(lang)
+    if (view && props.language === lang) view.dispatch({ effects: langComp.reconfigure(ext) })
   },
 )
 
@@ -201,9 +210,32 @@ watch([() => props.fontFamily, () => props.fontSize], () => {
   reconfigureTheme()
 })
 
+watch(() => props.wrap, (enabled) => {
+  if (view) view.dispatch({ effects: wrapComp.reconfigure(enabled ? wrapExtension : []) })
+})
+
+// 用单次独立事务替换全文，撤销不会连带删除格式化前的输入。
+function applyFormat(next: string) {
+  if (!view || view.state.doc.toString() === next) return
+  const pos = view.state.selection.main.head
+  const line = view.state.doc.lineAt(pos)
+  const rows = next.split('\n')
+  const idx = Math.min(rows.length - 1, line.number - 1)
+  const head = rows.slice(0, idx).reduce((n, row) => n + row.length + 1, 0) + Math.min(rows[idx].length, pos - line.from)
+  const scroll = view.scrollDOM.scrollTop
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: next },
+    selection: { anchor: head },
+    annotations: isolateHistory.of('full'),
+  })
+  view.scrollDOM.scrollTop = scroll
+}
+defineExpose({ applyFormat })
+
 onUnmounted(() => {
   unwatchTheme?.()
   view?.destroy()
+  view = null
 })
 </script>
 

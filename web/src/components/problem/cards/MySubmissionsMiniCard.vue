@@ -1,8 +1,5 @@
 <script setup lang="ts">
-// 我的提交 mini 行卡（v0.90 统一批③收编自题库做题页副列）：近 3 条，点行打开完整弹窗
-// （「查看全部」行随用户拍板去掉——行本身即入口）；数据拉取与竞态守卫留在页面
-// （同实例切题跟随重载是页面职责）。赛时遮罩（masked=未揭榜）与我的提交弹窗同口径：
-// 状态位只报「已记录」不出分。
+// 点击最近记录直达详情，卡头可查看全部。未揭榜时不显示分数或耗时。
 import RailCard from '@/components/RailCard.vue'
 import SubStatus from '@/components/SubStatus.vue'
 import { fmtRel, fmtShort, isQueueStatus } from '@/utils/format'
@@ -13,13 +10,16 @@ defineProps<{
   /** OI 赛时未揭榜：状态位显示「已记录」，耗时列退回提交时间 */
   masked?: boolean
 }>()
-const emit = defineEmits<{ (e: 'open'): void }>()
+const emit = defineEmits<{ (e: 'open', row?: Submission): void }>()
 </script>
 
 <template>
-  <RailCard ov="记录" title="我的提交" class="aside-card">
+  <RailCard title="我的提交" class="aside-card">
+    <template #actions>
+      <el-button link type="primary" size="small" @click="emit('open')">查看全部</el-button>
+    </template>
     <template v-if="rows.length">
-      <div v-for="s in rows.slice(0, 3)" :key="s.id" class="soj-mini-li" @click="emit('open')">
+      <button v-for="s in rows.slice(0, 3)" :key="s.id" type="button" class="soj-mini-li" @click="emit('open', s)">
         <span v-if="masked" class="dim recorded">已记录</span>
         <SubStatus v-else :status="s.status" :score="s.score" />
         <span class="grow mono">#{{ s.id }}</span>
@@ -27,7 +27,7 @@ const emit = defineEmits<{ (e: 'open'): void }>()
         <span class="t">{{ fmtRel(s.created_at) }}</span>
         <!-- 未揭榜/排队中回退提交时间；已判定即显示（0 总耗时也出 "0ms"，v0.96.2 同列表口径） -->
         <span class="t mono">{{ !masked && !isQueueStatus(s.status) ? `${s.time_ms ?? 0}ms` : fmtShort(s.created_at).split(' ')[1] }}</span>
-      </div>
+      </button>
     </template>
     <p v-else class="hint">还没有提交过本题。</p>
   </RailCard>
@@ -36,6 +36,12 @@ const emit = defineEmits<{ (e: 'open'): void }>()
 <style scoped>
 .soj-mini-li {
   cursor: pointer;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-family: inherit;
 }
 
 /* 赛时「已记录」占位：与 SubStatus 胶囊同高的弱化文本 */

@@ -172,6 +172,7 @@ export interface ObjectiveAnswer {
 }
 
 export interface ProblemDetail {
+  favorite?: boolean // 缺省时隐藏入口，false 表示可收藏但尚未收藏
   id: number
   title: string
   description: string // 题面（Markdown，v0.8 起单一事实源）
@@ -982,7 +983,18 @@ export interface ListOrganizeRunBody {
 // ---------- 个人设置（v0.4.8） ----------
 
 // 用户偏好：跟随账号存储，前端消费（默认语言/代码模板/MD 编辑模式）
+export interface CodeFormat {
+  indentOnly: boolean
+  attachBrace: boolean
+  compactOperators: boolean
+  compactKeywords: boolean
+  compactCommas: boolean
+  keepBlankLines: boolean
+}
+
 export interface UserPrefs {
+  codeWrap?: boolean
+  codeFormat?: CodeFormat
   defaultLang?: string
   codeTemplates?: Record<string, string>
   autocomplete?: boolean // 代码自动补全（默认关闭；等级 ≥ 系统设置阈值方可开启，阈值默认 Lv.4）

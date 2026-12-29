@@ -104,7 +104,7 @@ onMounted(async () => {
     </template>
 
     <template #aside>
-      <RailCard v-if="canPost" ov="分享" class="aside-card">
+      <RailCard v-if="canPost" class="aside-card">
         <template #title>
           <TipLabel label="发起讨论" tip="分享学习经验、刷题路线或知识讲解；发帖必选类型，新号有冷静期，请勿灌水" />
         </template>
@@ -112,7 +112,7 @@ onMounted(async () => {
           ✏️ 发帖
         </el-button>
       </RailCard>
-      <RailCard v-if="disabled" ov="提示" title="讨论区已锁定" class="aside-card">
+      <RailCard v-if="disabled" title="讨论区已锁定" class="aside-card">
         <p class="hint">{{ disabledReason }}</p>
       </RailCard>
     </template>

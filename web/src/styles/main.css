@@ -1987,7 +1987,7 @@ strong {
    hairline 分隔 / 数据区，复制按钮由胶囊（pre 内绝对定位）改为格头文字按钮；
    行号保留（2026-10-25 用户回调，设计稿虽无行号）。
    cell min-width:0 是 grid 轨道收缩前提（pre 才能内部横向滚动而非撑破轨道）；
-   pre flex:1 让成对时左右两格等高。≤768px（EP sm 断点）单列堆叠 */
+   pre flex:1 让成对时左右两格等高。题面按容器宽度切换，其他展示面 ≤768px 单列堆叠 */
 .soj-md .vditor-reset .md-io {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2061,10 +2061,15 @@ strong {
   top: 14px;
 }
 
+/* 题面以实际内容宽度为准，其他 Markdown 展示面保持原有断点。 */
+@container statement (max-width: 480px) {
+  .soj-md .vditor-reset .md-io { grid-template-columns: 1fr; }
+}
 @media (max-width: 768px) {
-  .soj-md .vditor-reset .md-io {
-    grid-template-columns: 1fr;
-  }
+  .soj-md .vditor-reset .md-io { grid-template-columns: 1fr; }
+}
+@container statement (width > 480px) {
+  .soj-md .vditor-reset .md-io:not(.md-io-single) { grid-template-columns: 1fr 1fr; }
 }
 
 .soj-md.md-skin .vditor-reset table th,

@@ -126,9 +126,10 @@ async function runAll() {
       </div>
       <div class="stest-io">
         <div class="stest-block">
-          <div class="stest-label">测试输入（stdin）</div>
+          <div class="stest-label">测试输入<span>（stdin）</span></div>
           <el-input
             v-model="g.stdin"
+            :aria-label="`自测 #${i + 1} 测试输入`"
             type="textarea"
             :rows="3"
             placeholder="程序运行时读取的输入"
@@ -136,9 +137,22 @@ async function runAll() {
           />
         </div>
         <div class="stest-block">
-          <div class="stest-label">期望输出（可选）</div>
+          <div class="stest-label">测试输出<span>（stdout）</span></div>
+          <el-input
+            :model-value="g.result?.stdout ?? ''"
+            :aria-label="`自测 #${i + 1} 测试输出`"
+            type="textarea"
+            :rows="3"
+            readonly
+            :placeholder="g.running ? '运行中…' : g.result ? '无输出' : '运行后显示'"
+            resize="none"
+          />
+        </div>
+        <div class="stest-block">
+          <div class="stest-label">期望输出<span>（可选）</span></div>
           <el-input
             v-model="g.expected"
+            :aria-label="`自测 #${i + 1} 期望输出（可选）`"
             type="textarea"
             :rows="3"
             placeholder="留空只展示运行结果"
@@ -146,7 +160,6 @@ async function runAll() {
           />
         </div>
       </div>
-      <pre v-if="g.result?.stdout" class="stest-out">{{ g.result.stdout }}</pre>
       <pre v-if="g.result?.stderr" class="stest-err">{{ g.result.stderr }}</pre>
     </div>
     <div class="stest-act">
@@ -170,6 +183,7 @@ async function runAll() {
 
 <style scoped>
 .stest {
+  container: self-test / inline-size;
   padding: var(--soj-sp-10) var(--soj-sp-12);
   border-radius: 12px;
   background: var(--soj-card);
@@ -182,6 +196,7 @@ async function runAll() {
 }
 .stest-ghead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-10);
   margin-bottom: var(--soj-sp-4);
@@ -197,11 +212,23 @@ async function runAll() {
 }
 .stest-io {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--soj-sp-10);
 }
 .stest-block {
   min-width: 0;
+}
+/* 自测三列使用相同的等宽字体，方便逐行核对实际值和期望值。 */
+.stest-block :deep(.el-textarea__inner) {
+  font-family: var(--font-mono);
+}
+@container self-test (max-width: 360px) {
+  .stest-io { gap: var(--soj-sp-6); }
+  .stest-label span { display: none; }
+  .stest-block :deep(.el-textarea__inner) { padding-inline: var(--soj-sp-6); }
+}
+@container self-test (max-width: 235px) {
+  .stest-io { grid-template-columns: minmax(0, 1fr); }
 }
 .stest-label {
   font-size: var(--soj-fs-12);
@@ -211,6 +238,7 @@ async function runAll() {
 }
 .stest-act {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-10);
   margin-top: var(--soj-sp-10);
@@ -218,6 +246,8 @@ async function runAll() {
 .stest-act-right {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--soj-sp-10);
 }
@@ -231,21 +261,17 @@ async function runAll() {
 .stest-meta .fail {
   color: var(--soj-danger);
 }
-.stest-out,
 .stest-err {
   margin: var(--soj-sp-8) 0 0;
   padding: var(--soj-sp-8) var(--soj-sp-10);
   max-height: 140px;
   overflow: auto;
   border-radius: 8px;
-  background: var(--soj-surface-2);
-  font-family: JetBrains Mono, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--soj-fs-12);
   white-space: pre-wrap;
   word-break: break-all;
-}
-.stest-err {
-  background: var(--soj-wa-bg); /* 浅红底就近归并 wa-bg */
+  background: var(--soj-wa-bg);
   color: var(--soj-danger-deep);
 }
 </style>

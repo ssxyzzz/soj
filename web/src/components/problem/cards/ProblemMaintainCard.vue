@@ -40,7 +40,7 @@ async function rejudgeAll() {
 </script>
 
 <template>
-  <RailCard ov="管理" title="题目维护" class="aside-card">
+  <RailCard title="题目维护" class="aside-card">
     <div class="entry-actions">
       <el-button type="primary" @click="router.push(`/problems/${problemId}/edit`)">编辑题目</el-button>
       <el-button v-if="canRejudge" :loading="rejudgeRunning" @click="rejudgeAll">批量重测本题</el-button>

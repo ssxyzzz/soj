@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { problemApi } from '@/api'
+import { useUserStore } from '@/stores/user'
+import FavoriteStar from './FavoriteStar.vue'
 // 题面（v3-full 重制）：不再套白卡、直接立于画布——面包屑上方由父视图渲染；
 // 结构 = kicker PROBLEM + 右上 96px 描边空心题号 + 32/800 标题（pid 胶囊 + 标题 +
-// 题型 + 难度）+ prob-meta 分格条（时限/内存/通过数/标签）+ 提示区 + 题面正文。
+// 题型）+ prob-meta 分格条（时间/内存/通过数/收藏/难度/知识点/标签）+ 提示区 + 题面正文。
 // 详情页主列、在线编程左栏共用。
 import { Maximize2, Minimize2 } from 'lucide-vue-next'
 import MdView from '@/components/MdView.vue'
@@ -18,6 +21,7 @@ const { focused: stmtFocus, toggle: toggleStmtFocus } = useImmersiveMode()
 
 const props = defineProps<{
   problem: ProblemDetail
+  hideFavorite?: boolean
   fileIo?: boolean // 比赛/考试启用文件 IO 时显示提示（做题页主列与在线编程左栏同款）
 }>()
 
@@ -45,6 +49,23 @@ const kindLabel = computed(() => {
   if (props.problem.type === 'interactive') return '交互题'
   return ''
 })
+
+const user = useUserStore()
+const savingStar = ref(false)
+const emit = defineEmits<{ favorite: [id: number, value: boolean] }>()
+async function toggleStar() {
+  if (savingStar.value) return
+  const { id } = props.problem
+  savingStar.value = true
+  try {
+    const { favorited } = await problemApi.toggleFavorite(id)
+    if (id === props.problem.id) emit('favorite', id, favorited)
+  } catch {
+    // 失败时保持原状态，错误由请求层提示。
+  } finally {
+    savingStar.value = false
+  }
+}
 
 // 知识点（prob-meta 元信息条格）：格内只露「知识点」label 保一行，悬停立即浮层
 // 平铺全量 chips（2026-11-01：原格内平铺/展开随名字变长挤成两行，撤）；chip 挂
@@ -78,8 +99,8 @@ const labelTags = computed(() =>
          （2026-11-01：原格内平铺/展开随名字变长把分格条挤成两行，撤） -->
     <div class="soj-prob-meta">
       <template v-if="!isObjective">
-        <div class="cell">时间限制 <b class="mono">{{ fmtSec(problem.time_limit_ms) }}</b></div>
-        <div class="cell">内存限制 <b class="mono">{{ fmtMem(problem.memory_limit_kb) }}</b></div>
+        <div class="cell">时间 <b class="mono">{{ fmtSec(problem.time_limit_ms) }}</b></div>
+        <div class="cell">内存 <b class="mono">{{ fmtMem(problem.memory_limit_kb) }}</b></div>
         <!-- 赛时隐藏成绩（v0.87）服务端不下发 submit_count：整格隐藏（同难度格口径），非 0/0 假象 -->
         <div v-if="problem.submit_count != null" class="cell">
           <b class="mono">{{ problem.accepted_count ?? 0 }}</b> 通过 ／
@@ -87,6 +108,10 @@ const labelTags = computed(() =>
         </div>
       </template>
       <div v-else class="cell">客观题 · <b>{{ problem.questions?.length ?? 0 }}</b> 小题</div>
+      <FavoriteStar
+        v-if="user.token && !hideFavorite && !problem.locked && problem.favorite != null"
+        cell :active="problem.favorite" :busy="savingStar" @toggle="toggleStar"
+      />
       <!-- 赛时隐藏难度（hideMeta）时服务端不下发 difficulty，整格隐藏而非按 D3 兜底 -->
       <div v-if="problem.difficulty != null" class="cell diff-cell">
         <TierBadge :tier="problem.difficulty" kind="difficulty" />
@@ -242,8 +267,8 @@ const labelTags = computed(() =>
     box-shadow: 1px 0 var(--soj-line), 0 1px var(--soj-line);
   }
 
-  .soj-prob-meta .cell { flex: 1 0 140px; }
-  .soj-prob-meta .focus-btn { flex: 1 0 64px; width: auto; }
+  .soj-prob-meta .cell { flex: 1 0 112px; }
+  .soj-prob-meta .fav-btn.cell, .soj-prob-meta .focus-btn { flex: 0 0 50px; width: auto; }
 }
 
 @container statement (max-width: 520px) {
@@ -256,7 +281,7 @@ const labelTags = computed(() =>
   .pid { font-size: var(--soj-fs-14); }
   .prob-title .t { flex: 1 1 180px; }
   .soj-prob-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .soj-prob-meta .focus-btn { width: 100%; }
+  .soj-prob-meta .focus-btn, .soj-prob-meta .fav-btn.cell { width: 100%; }
   .soj-prob-meta .cell { gap: var(--soj-sp-4); flex-wrap: wrap; }
   .soj-prob-meta > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

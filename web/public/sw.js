@@ -88,13 +88,14 @@ self.addEventListener('install', (event) => {
         const res = await fetch(MANIFEST_URL, { cache: 'no-store' })
         if (!res.ok) return
         const m = await res.json()
-        // 预热清单过滤：剔除 admin 专属懒 chunk（仅管理端可达，普通用户永不请求）、
+        // 预热清单过滤：剔除按需加载的格式化器、admin 专属懒 chunk（仅管理端可达，普通用户永不请求）、
         // KaTeX 字体与 KaTeX 渲染本体 JS/CSS（出公式时运行时照常 cache-first 按需入
         // 缓存，预热纯属挤占发版窗口的共享管道）。规则与 vite.config.ts sojPrecache
         // 的构建期断言互为镜像。路径注意：清单路径无前导斜杠（'assets/xxx'），规则
         // 不得以 / 锚定开头——v0.65 版 Admin 正则因此哑过一版（~190KB 全员白拉且归档
         // 结论失实），v0.67 修复并补构建期断言防再犯。
         const skip = (f) =>
+          /\.wasm$|^assets\/format(?:Cpp|Python)-[\w$-]+\.js$/.test(f) ||
           /(^|\/)assets\/Admin[\w.-]*\.(js|css)$/.test(f) ||
           /KaTeX_.*\.(woff2?|ttf)$/.test(f) ||
           /^assets\/katex-[\w.-]*\.(js|css)$/.test(f)

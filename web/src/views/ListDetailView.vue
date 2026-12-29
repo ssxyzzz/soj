@@ -421,14 +421,14 @@ const pctOf = (n: number) => (detail.value?.total ? Math.round((n / detail.value
 
         <template #aside>
           <!-- 副列原则（web-design.md）：管理卡第一——编辑等权限入口（删除入口在编辑器） -->
-          <RailCard v-if="detail.manageable" ov="管理" title="题单管理" class="aside-card">
+          <RailCard v-if="detail.manageable" title="题单管理" class="aside-card">
             <el-button type="primary" @click="router.push(`/lists/${detail.id}/edit`)">编辑题单</el-button>
             <p v-if="detail.hidden" class="hint">隐藏中：学生端看不到本题单，仅你与 root 可见。</p>
           </RailCard>
 
           <!-- 重要信息：章节目录（吸顶跟随；默认收起，展开超高出内部滚动条；
                章/节点击即跳并自动展开；小节随 v0.70 折叠口径默认收起） -->
-          <RailCard ov="目录" title="章节目录" class="aside-card toc-card">
+          <RailCard title="章节目录" class="aside-card toc-card">
             <button class="toc-toggle" @click="tocCardOpen = !tocCardOpen">
               <span class="toc-chevron" :class="{ open: tocCardOpen }">▸</span>
               <span class="toc-title">{{ detail.chapters.length }} 章{{ secTotal ? ` · ${secTotal} 节` : '' }}</span>

@@ -172,7 +172,7 @@ async function create() {
 
     <template #aside>
       <!-- 管理卡（2026-10-26 用户拍板：主副列两列，新建题单挪右列） -->
-      <RailCard ov="管理" class="aside-card">
+      <RailCard class="aside-card">
         <template #title>
           <TipLabel
             label="题单管理"
@@ -182,7 +182,7 @@ async function create() {
         <el-button v-if="canCreate" type="primary" class="rail-action" @click="create">新建题单</el-button>
         <p v-else class="hint">你暂无「题单管理」权限位。</p>
       </RailCard>
-      <RailCard ov="说明" title="口径" class="aside-card">
+      <RailCard title="口径" class="aside-card">
         <p class="hint">「已完成」= 拿到满分（AC）；隐藏题不计入进度；同名次并列跳号。</p>
       </RailCard>
     </template>

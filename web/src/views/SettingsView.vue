@@ -113,16 +113,14 @@ async function saveProfile() {
 async function savePrefs() {
   savingPrefs.value = true
   try {
-    // 全量合成后整体覆盖（避免清掉在线编程保存的字体/字号），先乐观更新本地再落库。
-    // mdEditMode 不在设置页维护（2026-10-27 起）：编辑器工具栏切换即实时回存，
-    // mergedPrefs 会带着 store 里的现值一起落库，不会被旧表单值覆盖
-    const merged = mergedPrefs({
+    // 表单只提交本页维护的字段，不回写其他设备刚调整的工作台设置。
+    const patch = {
       defaultLang: prefsForm.defaultLang,
       codeTemplates: prefsForm.codeTemplates,
-      autocomplete: prefsForm.autocomplete,
-    })
-    userStore.setPrefs(merged)
-    const p = await authApi.updateProfile({ prefs: merged })
+      autocomplete: autocompleteAvailable() && prefsForm.autocomplete,
+    }
+    const merged = mergedPrefs(patch)
+    const p = await authApi.updateProfile({ prefs: patch })
     ElMessage.success('偏好已保存，提交弹窗 / 在线编程 / 编辑器即刻生效')
     userStore.setPrefs(p.prefs ?? merged) // 本次会话立即生效（布局层只在挂载时拉取）
   } finally {

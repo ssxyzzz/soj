@@ -64,6 +64,7 @@ func favoriteEngine(h *Handlers) *gin.Engine {
 	r := gin.New()
 	api := r.Group("/api")
 	api.GET("/problems", AuthOptional(h), h.ListProblems)
+	api.GET("/problems/:id", AuthOptional(h), h.GetProblem)
 	api.POST("/problems/:id/favorite", AuthRequired(h), h.ToggleProblemFavorite)
 	api.GET("/users/:id/favorites", AuthRequired(h), h.UserFavorites)
 	return r
@@ -162,4 +163,25 @@ func TestListProblemsFavoriteFlag(t *testing.T) {
 			t.Fatalf("游客列表不应下发 favorite 字段")
 		}
 	}
+}
+
+func TestProblemDetailFavorite(t *testing.T) {
+	f := baseFake()
+	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	f.problems[7] = &repo.Problem{ID: 7, Title: "收藏", Difficulty: 1}
+	h := newTestHandlers(f)
+	r := favoriteEngine(h)
+	token := f.addUser(h, 100, "stu", repo.RoleDefault, 0)
+	check := func(tok string, want any) {
+		t.Helper()
+		code, body := doJSON(r, "GET", "/api/problems/7", tok, "")
+		if code != 200 || body["data"].(map[string]any)["favorite"] != want {
+			t.Fatalf("收藏初始状态应为 %v，得到 %v", want, body)
+		}
+	}
+	check("", nil)
+	check(token, false)
+	doJSON(r, "POST", "/api/problems/7/favorite", token, "")
+	check(token, true)
+	check("", nil)
 }

@@ -121,6 +121,7 @@ client.interceptors.response.use(
     return resp
   },
   (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error)
     // blob 下载的错误提示由 download.ts 自行解析（fail 响应是 JSON-in-Blob，
     // 这里只能 toast 泛化的「网络错误」，会双重弹窗）；401 处理照常
     const silent =
@@ -301,7 +302,8 @@ export const problemApi = {
     tags?: number[],
     difficulty?: number[],
     meta?: number[],
-    state?: string, // 状态精确过滤（v0.47）：'hidden' | 'duplicate'，仅题库全量可见视角
+    state?: string, // 仅题库全量可见视角
+    signal?: AbortSignal,
   ) =>
     get<ProblemListResult>('/problems', {
       page,
@@ -311,7 +313,7 @@ export const problemApi = {
       ...(difficulty && difficulty.length ? { difficulty: difficulty.join(',') } : {}),
       ...(meta && meta.length ? { meta: meta.join(',') } : {}),
       ...(state ? { state } : {}),
-    }),
+    }, signal),
   detail: (id: number) => get<ProblemDetail>(`/problems/${id}`),
   // 按题号批量取摘要（v0.73 选题器「按题号导入」）：invalid = 不存在/隐藏/重复的题号（统一不区分）
   batch: (ids: number[]) => get<{ items: { id: number; title: string }[]; invalid: number[] }>('/problems/batch', { ids: ids.join(',') }),

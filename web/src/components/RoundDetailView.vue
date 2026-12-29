@@ -345,7 +345,7 @@ onMounted(() => {
 
       <template #aside>
         <!-- 管理卡（v0.7.4 精简）：编辑说明与三个场景开关并入编辑弹窗，仅剩动作按钮 -->
-        <RailCard v-if="round.is_organizer" ov="管理" :title="`${name}管理`" class="aside-card">
+        <RailCard v-if="round.is_organizer" :title="`${name}管理`" class="aside-card">
           <div class="entry-actions">
             <el-button type="primary" style="width: 100%" @click="openEdit('full')">编辑{{ name }}</el-button>
             <el-button style="width: 100%" @click="openEdit('problems')">调整题目</el-button>
@@ -358,14 +358,14 @@ onMounted(() => {
         </RailCard>
 
         <!-- 时间卡（v3：countdown 浅底虚线框 + 渐变进度条 + 起止行） -->
-        <RailCard ov="时间" title="剩余时间" class="aside-card">
+        <RailCard title="剩余时间" class="aside-card">
           <div class="soj-countdown">{{ countdownLabel }}</div>
           <div class="soj-pbar" style="margin-top: var(--soj-sp-10)"><i :style="{ width: `${progressPct}%` }" /></div>
           <div class="range dim">{{ fmtDate(round.start) }} ~ {{ fmtDate(round.end) }} · {{ progressHint }}</div>
         </RailCard>
 
         <!-- 讨论入口（v0.24）：仅主题库比赛配讨论区（考试不配，考试题走题内讨论赛时锁定） -->
-        <RailCard v-if="kind === 'contest' && site.discussContestEnabled" ov="互动" class="aside-card">
+        <RailCard v-if="kind === 'contest' && site.discussContestEnabled" class="aside-card">
           <template #title>
             <TipLabel label="比赛讨论" tip="赛时提问仅组织者可见，可被升格公开答复；赛后转公开复盘" />
           </template>

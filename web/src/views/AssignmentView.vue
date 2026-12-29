@@ -303,7 +303,7 @@ onMounted(() => {
 
       <template #aside>
         <!-- 管理卡（v0.7.4 精简）：编辑说明与删作业收进编辑弹窗 -->
-        <RailCard v-if="assignment.manageable" ov="管理" title="作业管理" class="aside-card">
+        <RailCard v-if="assignment.manageable" title="作业管理" class="aside-card">
           <div class="entry-actions">
             <el-button type="primary" style="width: 100%" @click="openEdit">编辑作业</el-button>
             <el-button style="width: 100%" @click="openAdjust">调整题目</el-button>
@@ -314,7 +314,7 @@ onMounted(() => {
         </RailCard>
 
         <!-- v3「完成情况」：我的得分 / 已提交（登录可见） -->
-        <RailCard v-if="userStore.token" ov="说明" title="完成情况" class="aside-card">
+        <RailCard v-if="userStore.token" title="完成情况" class="aside-card">
           <div class="soj-kv">
             <div class="k">
               <b>{{ myScore ?? '—' }}<small>/{{ problemTotal * 100 }}</small></b>

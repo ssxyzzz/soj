@@ -28,6 +28,16 @@ const (
 // 其 root 角色受保护不可修改，防止误降权把自己锁在 root 之外。
 const InitialAdminID int64 = 1
 
+// CodeFormat 的零值对应默认格式。Python 使用独立固定样式。
+type CodeFormat struct {
+	IndentOnly       bool `bson:"indentOnly" json:"indentOnly"`
+	AttachBrace      bool `bson:"attachBrace" json:"attachBrace"`
+	CompactOperators bool `bson:"compactOperators" json:"compactOperators"`
+	CompactKeywords  bool `bson:"compactKeywords" json:"compactKeywords"`
+	CompactCommas    bool `bson:"compactCommas" json:"compactCommas"`
+	KeepBlankLines   bool `bson:"keepBlankLines" json:"keepBlankLines"`
+}
+
 // UserPrefs 用户偏好（v0.4.8 个人设置）：跟随账号存储，前端消费。
 // CodeTemplates 按语言各存一套（key 为判题语言 id）；空串表示该语言用系统默认模板。
 type UserPrefs struct {
@@ -35,8 +45,10 @@ type UserPrefs struct {
 	CodeTemplates map[string]string `bson:"codeTemplates,omitempty" json:"codeTemplates,omitempty"`
 	Autocomplete  *bool             `bson:"autocomplete,omitempty" json:"autocomplete,omitempty"` // 代码自动补全（默认关闭；等级 ≥ 系统设置阈值方可显式开启，阈值默认 Lv.4）
 	CodeFont      string            `bson:"codeFont,omitempty" json:"codeFont,omitempty"`         // 代码编辑器字体：Consolas / Menlo / Monaco，空为 Consolas
-	CodeFontSize  int               `bson:"codeFontSize,omitempty" json:"codeFontSize,omitempty"` // 编辑器字号 px（12-48），0 为默认 15
-	MdEditMode string `bson:"mdEditMode,omitempty" json:"mdEditMode,omitempty"` // Markdown 编辑器模式：split / source（v0.52 起两模式），空为 split；存量 wysiwyg/ir/sv 由前端读时归一 split（v0.8.1 引入，v0.52 收敛）
+	CodeFontSize  int               `bson:"codeFontSize,omitempty" json:"codeFontSize,omitempty"` // 编辑器字号 px（12-48），0 为默认 14
+	CodeWrap      bool              `bson:"codeWrap,omitempty" json:"codeWrap"`
+	CodeFormat    *CodeFormat       `bson:"codeFormat,omitempty" json:"codeFormat,omitempty"`
+	MdEditMode    string            `bson:"mdEditMode,omitempty" json:"mdEditMode,omitempty"` // Markdown 编辑器模式：split / source（v0.52 起两模式），空为 split；存量 wysiwyg/ir/sv 由前端读时归一 split（v0.8.1 引入，v0.52 收敛）
 	// MdTheme（Vditor 内容主题）随 v0.52 编辑器内芯换血退役：预览恒站内 .soj-md 真实排版，存量库值不再读写
 	// 通知邮件转发（v0.24）：开通的类型列表（NotifyMailCategories 子集），空 = 全关（默认）。
 	// 仅 1:1 互动类支持邮件；发布/广播类是扇出，不做邮件。
@@ -80,7 +92,7 @@ func (u *User) GradeName() string { return GradeName(u.GradeNo) }
 
 // ProfileVis 个人资料对外可见开关：true = 对外公开（公开主页可见），false = 仅自己可见。
 // json 标签必须显式小写：gin.H 响应走 encoding/json，无标签会序列化成大写字段名
-//（2026-10-27 实锤：设置页回填读到 undefined，开关保存后「看起来被还原」）。
+// （2026-10-27 实锤：设置页回填读到 undefined，开关保存后「看起来被还原」）。
 type ProfileVis struct {
 	Gender bool `bson:"gender" json:"gender"`
 	School bool `bson:"school" json:"school"`
@@ -310,7 +322,7 @@ type UserProfile struct {
 
 // CreateUserWithProfile 指定 ID + 资料建号（v0.34 批量导入）：CreateUserWithID 的
 // 花名册变体，姓名即昵称、性别/年级/学校/地区随号落库。id ≤ 0 时走自动取号
-//（老英文模板 username 手填、id 留空的行）。
+// （老英文模板 username 手填、id 留空的行）。
 func (r *Repo) CreateUserWithProfile(ctx context.Context, id int64, username, password, nickname, role string, p UserProfile) (int64, error) {
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -519,9 +531,47 @@ func (r *Repo) ListUsers(ctx context.Context, page, pageSize int, keyword, role 
 	return list, total, nil
 }
 
-// UpdateUser 管理端更新（set 中的字段由调用方校验，pwdHash 仅在重置密码时出现）。
+// UserPrefsPatch 使用点路径更新，以免不同设备或并行保存覆盖不相关偏好。
+type UserPrefsPatch struct {
+	DefaultLang   *string            `json:"defaultLang"`
+	CodeTemplates *map[string]string `json:"codeTemplates"`
+	Autocomplete  *bool              `json:"autocomplete"`
+	CodeFont      *string            `json:"codeFont"`
+	CodeFontSize  *int               `json:"codeFontSize"`
+	CodeWrap      *bool              `json:"codeWrap"`
+	CodeFormat    *CodeFormat        `json:"codeFormat"`
+	MdEditMode    *string            `json:"mdEditMode"`
+}
+
+func (p UserPrefsPatch) setFields(set bson.M) {
+	if p.DefaultLang != nil {
+		set["prefs.defaultLang"] = *p.DefaultLang
+	}
+	if p.CodeTemplates != nil {
+		set["prefs.codeTemplates"] = *p.CodeTemplates
+	}
+	if p.Autocomplete != nil {
+		set["prefs.autocomplete"] = *p.Autocomplete
+	}
+	if p.CodeFont != nil {
+		set["prefs.codeFont"] = *p.CodeFont
+	}
+	if p.CodeFontSize != nil {
+		set["prefs.codeFontSize"] = *p.CodeFontSize
+	}
+	if p.CodeWrap != nil {
+		set["prefs.codeWrap"] = *p.CodeWrap
+	}
+	if p.CodeFormat != nil {
+		set["prefs.codeFormat"] = *p.CodeFormat
+	}
+	if p.MdEditMode != nil {
+		set["prefs.mdEditMode"] = *p.MdEditMode
+	}
+}
+
 // UserPatch 用户字段补丁（nil 不动；typed 化同 ListPatch）。
-// 覆盖个人资料自助（nickname/gender/school/gradeNo/region/qq/qqAvatar/profileVis/prefs 整体）
+// 覆盖个人资料自助（nickname/gender/school/gradeNo/region/qq/qqAvatar/profileVis/prefs）
 // 与管理端（role/uname/pwdHash）及内部点路径（prefsNotifyEmail → prefs.notifyEmail）。
 type UserPatch struct {
 	Nickname         *string
@@ -532,7 +582,7 @@ type UserPatch struct {
 	QQ               *string
 	QQAvatar         *bool
 	ProfileVis       *ProfileVis
-	Prefs            *UserPrefs // 整体覆盖（调用方先读旧值合并）
+	Prefs            *UserPrefsPatch
 	Role             *string
 	Uname            *string
 	PwdHash          *string
@@ -542,7 +592,7 @@ type UserPatch struct {
 func (p UserPatch) Empty() bool {
 	return p.Nickname == nil && p.Gender == nil && p.School == nil && p.GradeNo == nil &&
 		p.Region == nil && p.QQ == nil && p.QQAvatar == nil && p.ProfileVis == nil &&
-		p.Prefs == nil && p.Role == nil && p.Uname == nil && p.PwdHash == nil &&
+		(p.Prefs == nil || *p.Prefs == (UserPrefsPatch{})) && p.Role == nil && p.Uname == nil && p.PwdHash == nil &&
 		p.PrefsNotifyEmail == nil
 }
 
@@ -573,7 +623,7 @@ func (r *Repo) UpdateUser(ctx context.Context, id int64, p UserPatch) error {
 		set["profileVis"] = *p.ProfileVis
 	}
 	if p.Prefs != nil {
-		set["prefs"] = *p.Prefs
+		p.Prefs.setFields(set)
 	}
 	if p.Role != nil {
 		set["role"] = *p.Role

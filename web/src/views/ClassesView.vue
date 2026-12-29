@@ -247,14 +247,14 @@ onMounted(load)
       </el-row>
 
     <template #aside>
-      <RailCard v-if="canCreate()" ov="管理" class="aside-card">
+      <RailCard v-if="canCreate()" class="aside-card">
         <template #title>
           <TipLabel label="班级管理" tip="创建后生成 4 位邀请码，学生凭码入班；可见性口径见下方「可见性」说明卡" />
         </template>
         <el-button type="primary" class="rail-action" @click="showCreate = true">创建班级</el-button>
       </RailCard>
 
-      <RailCard ov="入口" title="邀请码加入" class="aside-card">
+      <RailCard title="邀请码加入" class="aside-card">
         <div class="entry-actions">
           <el-input
             v-model="joinCode"
@@ -266,11 +266,11 @@ onMounted(load)
         </div>
       </RailCard>
 
-      <RailCard ov="辅助" title="班级内能做什么" class="aside-card">
+      <RailCard title="班级内能做什么" class="aside-card">
         <p class="hint">老师按周发布作业，题目从题库挑选；作业页统一查看完成情况，客观题自动判分，主观题人工评分。</p>
       </RailCard>
 
-      <RailCard ov="说明" title="可见性" class="aside-card">
+      <RailCard title="可见性" class="aside-card">
         <p class="hint">私密班级不出现在全站列表，仅通过邀请码加入；退出班级后历史提交保留。</p>
       </RailCard>
     </template>

@@ -380,14 +380,14 @@ watch(
         <ProblemMaintainCard v-if="problem.can_edit_statement" :problem-id="problem.id" />
 
         <!-- 答案解析：视频讲解与文字题解并列（与题目页同一对入口），回到题目做题 -->
-        <RailCard ov="解析" title="答案解析" class="aside-card">
+        <RailCard title="答案解析" class="aside-card">
           <div class="entry-actions">
             <el-button v-if="problem.solution_video_url" @click="showVideo = true">视频讲解</el-button>
             <el-button @click="router.push(`/problems/${problem.id}`)">返回题目</el-button>
           </div>
         </RailCard>
 
-        <RailCard ov="说明" title="题解须知" class="aside-card">
+        <RailCard title="题解须知" class="aside-card">
           <div class="tips">
             <p>每人每题限一篇题解，可随时编辑自己发布的那篇。</p>
             <p>觉得题解有帮助就点左边的赞，作者会收到通知；再点一次取消。</p>

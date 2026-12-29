@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { contestDisplay } from '@/utils/contestDisplay'
 import { useRouter } from 'vue-router'
 import HomeAmbient from '@/components/HomeAmbient.vue'
 import MdView from '@/components/MdView.vue'
+import TipLabel from '@/components/TipLabel.vue'
 import TierBadge from '@/components/TierBadge.vue'
 
-import { classApi, contestApi, noticeApi, siteApi } from '@/api'
+import { contestApi, noticeApi, siteApi } from '@/api'
 import { authApi, gameApi } from '@/api'
-import { fmtDay, fmtShort } from '@/utils/format'
+import { fmtShort } from '@/utils/format'
 import { pickDailyQuote } from '@/utils/gameText'
 import { useUserStore } from '@/stores/user'
-import type { ClassCard, ContestListItem } from '@/types'
+import type { ContestListItem } from '@/types'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -23,7 +24,6 @@ const revenge = ref<{ pid: number; title: string; difficulty: number; best_score
 const revengeUsed = ref(false)
 const streakDays = ref(0)
 const dailyQuote = pickDailyQuote()
-const classes = ref<ClassCard[]>([])
 const notice = ref('')
 const noticeHtml = ref('')
 
@@ -33,9 +33,20 @@ const q = ref('')
 const stats = ref<Awaited<ReturnType<typeof siteApi.stats>> | null>(null)
 const contests = ref<ContestListItem[]>([])
 
-const today = computed(() => {
-  const n = new Date()
-  return `${n.getMonth() + 1} 月 ${n.getDate()} 日`
+const noticeBody = ref<HTMLElement>()
+const expanded = ref(false)
+const collapsible = ref(false)
+
+// 测量未裁切的正文，异步 Markdown、图片和窗口变宽都会改变实际高度。
+watch(noticeBody, (body, _, cleanup) => {
+  if (!body) return
+  const observer = new ResizeObserver(() => {
+    const line = parseFloat(getComputedStyle(body).lineHeight)
+    collapsible.value = body.getBoundingClientRect().height > line * 3 + 1
+    if (!collapsible.value) expanded.value = false
+  })
+  observer.observe(body)
+  cleanup(() => observer.disconnect())
 })
 
 function submitSearch() {
@@ -60,7 +71,7 @@ onMounted(async () => {
       .get()
       .then((n) => {
         notice.value = n.content.trim()
-      noticeHtml.value = n.html ?? ''
+        noticeHtml.value = n.html ?? ''
       })
       .catch(() => {
         // 公告加载失败不影响首页其他内容
@@ -96,26 +107,18 @@ onMounted(async () => {
         .catch(() => {}),
     )
   }
-  // 游客可见面收紧（v0.7.3）：班级/比赛接口需登录，游客跳过加载（区块自然隐藏）；
-  // 比赛列表 401 会把人从公开首页弹去登录页（2026-10-25 修复⑬），同样只对登录者拉
   if (userStore.token) {
-    tasks.push(
-      classApi
-        .list()
-        .then((list) => {
-          classes.value = list.slice(0, 3)
-        })
-        .catch(() => {
-          // 班级加载失败不影响首页其他内容
-        }),
-    )
     tasks.push(
       contestApi
         .list()
         .then((all) => {
-          // 最近赛事：进行中/待开赛优先，不足补已结束，最多 3 张
-          const pri = (s: ContestListItem['status']) => (s === 'running' ? 0 : s === 'scheduled' ? 1 : 2)
-          contests.value = [...all].sort((a, b) => pri(a.status) - pri(b.status)).slice(0, 3)
+          contests.value = all
+            .filter((c) => c.status === 'running' || c.status === 'scheduled')
+            .sort((a, b) => {
+              if (a.status !== b.status) return a.status === 'running' ? -1 : 1
+              return a.status === 'scheduled' ? Date.parse(a.start) - Date.parse(b.start) : 0
+            })
+            .slice(0, 3)
         })
         .catch(() => {
           contests.value = []
@@ -132,10 +135,16 @@ onMounted(async () => {
     <HomeAmbient />
     <div v-if="notice" class="announce">
       <span class="announce-tag">公告</span>
-      <div class="announce-body"><MdView :html="noticeHtml" /></div>
+      <div class="announce-body">
+        <div id="home-notice" :class="{ clipped: collapsible && !expanded }">
+          <div ref="noticeBody" class="notice-content"><MdView :html="noticeHtml" /></div>
+        </div>
+        <el-button v-if="collapsible" link type="primary" :aria-expanded="expanded" aria-controls="home-notice" @click="expanded = !expanded">
+          {{ expanded ? '收起' : '展开全部' }}
+        </el-button>
+      </div>
     </div>
 
-    <!-- v0.19 三期 hero：kicker + 大标题渐变点睛 + 搜索胶囊（orb 渐变圆钮）+ 胶囊按钮组 -->
     <section class="hero">
       <div class="kicker hero-kicker">SANDBOX JUDGED · INSTANT SCORED</div>
       <h1 class="title">每一次提交，<br />都是一次<span class="emphasis"><em>成长</em>。</span></h1>
@@ -149,67 +158,22 @@ onMounted(async () => {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
         </button>
       </div>
-      <div class="actions button-row">
-        <el-button size="large" @click="router.push('/rank')">查看排名</el-button>
-        <el-button size="large" @click="router.push('/classes')">进入班级</el-button>
-      </div>
     </section>
 
     <!-- 统计行（公开统计接口，60s 缓存；接口不可用时整块隐藏） -->
-    <div v-if="stats" class="statline">
-      <div class="cell"><b>{{ stats.problem_count }}</b><span>收录题目</span></div>
-      <div class="cell"><b>{{ stats.user_count }}</b><span>注册选手</span></div>
-      <div class="cell"><b>{{ stats.today_submissions }}</b><span>今日提交</span></div>
-      <div class="cell">
-        <b>{{ (stats.avg_judge_ms / 1000).toFixed(1) }}<small>s</small></b><span>平均判题时长</span>
-      </div>
-    </div>
-
-    <!-- 今日游戏区（v0.41）：每日一句 / 今日挑战 / 复仇之战 —— 统一卡片语言 -->
-    <div class="game-sec">
-      <div class="gq-row">
-        <span class="gq-text">「{{ dailyQuote }}」</span>
-        <span v-if="streakDays > 0" class="gq-flame" title="连续有 AC 的天数">🔥 连续 {{ streakDays }} 天</span>
-      </div>
-
-      <!-- 今日挑战（v0.97.12 起登录专属：后端按账号等级个性化选题——同档没有没做过
-           的题就逐环外扩，人人各异的今日挑战，v0.104.10 起只推荐没做过的题；未登录/
-           接口失败/没有没做过的题 enabled:false 整卡隐藏，v0.41「今日一题」
-           降级卡随全站同题口径退役） -->
-      <div v-if="daily" class="gcard" @click="router.push(`/problems/${daily.pid}`)">
-        <div class="gc-main">
-          <div class="gc-cap">
-            <span class="gc-title">🎯 今日挑战</span>
-            <span class="gc-date">{{ today }}</span>
-            <el-tag v-if="!daily.done" size="small" type="warning" effect="plain">首 AC 掉落 ×2</el-tag>
-            <el-tag v-else size="small" type="success" effect="plain">已完成 ✓</el-tag>
-          </div>
-          <div class="gc-name">{{ daily.pid }} {{ daily.title }}</div>
-          <div class="gc-meta">
-            <TierBadge :tier="daily.difficulty || 3" kind="difficulty" size="sm" />
-          </div>
-        </div>
-        <el-button type="primary">{{ daily.done ? '再做一遍' : '接受挑战' }}</el-button>
-      </div>
-
-      <div v-if="revenge.length" class="gcard gc-block">
-        <div class="gc-cap">
-          <span class="gc-title">⚔️ 复仇之战</span>
-          <span class="gc-date">{{ revengeUsed ? '今日复仇已完成 · 明天再来' : '每日一题 ×1.5 · 24 小时前错过的题' }}</span>
-        </div>
-        <div class="gc-list">
-          <button v-for="r in revenge" :key="r.pid" class="gc-row" :disabled="revengeUsed" @click.stop="router.push(`/problems/${r.pid}`)">
-            <b class="gc-row-name">{{ r.pid }} {{ r.title }}</b>
-            <span class="gc-row-meta">上次 {{ r.best_score }} 分</span>
-            <span class="gc-row-go">{{ revengeUsed ? '已复仇 ✓' : '去复仇 →' }}</span>
-          </button>
+    <div v-if="stats" class="stat-area">
+      <div class="statline">
+        <div class="cell"><b>{{ stats.problem_count }}</b><span>收录题目</span></div>
+        <div class="cell"><b>{{ stats.user_count }}</b><span>注册选手</span></div>
+        <div class="cell"><b>{{ stats.today_submissions }}</b><span>今日提交</span></div>
+        <div class="cell">
+          <b>{{ (stats.avg_judge_ms / 1000).toFixed(1) }}<small>s</small></b><span>平均判题时长</span>
         </div>
       </div>
     </div>
 
-    <!-- 最近赛事：进行中/待开赛优先，不足补已结束；无赛事整块隐藏 -->
     <section v-if="contests.length" class="home-sec">
-      <div class="sec-head"><h2>最近赛事</h2><a @click="router.push('/contests')">全部赛事 →</a></div>
+      <div class="sec-head"><h2>最近赛事</h2><router-link to="/contests">全部赛事 →</router-link></div>
       <div class="cgrid">
         <div v-for="c in contests" :key="c.id" class="card ccard">
           <span class="contest-state" :class="c.status">{{ contestDisplay[c.status].label }}</span>
@@ -222,23 +186,47 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 我的班级（登录可见） -->
-    <section v-if="classes.length" class="home-sec">
-      <div class="sec-head"><h2>我的班级</h2><a @click="router.push('/classes')">全部班级 →</a></div>
-      <div class="cgrid">
-        <div v-for="c in classes" :key="c.id" class="card ccard">
-          <div class="clname-row">
-            <h3 @click="router.push(`/classes/${c.id}`)">{{ c.name }}</h3>
-            <span v-if="c.private" class="mini-tag lock">🔒 私密</span>
-            <span v-else-if="c.joined" class="mini-tag joined">✓ 已加入</span>
-          </div>
-          <p class="clintro">{{ c.intro.trim() || '暂无简介' }}</p>
-          <div class="meta">
-            <span>{{ c.member_count }} 名成员</span>·<span>{{ c.assignment_count }} 个作业</span>·<span>创建于 {{ fmtDay(c.created_at) }}</span>
-          </div>
+    <!-- 今日游戏区（v0.41）：每日一句 / 今日挑战 / 复仇之战 —— 统一卡片语言 -->
+    <div class="game-sec">
+      <div class="gq-row">
+        <span class="gq-text">「{{ dailyQuote }}」</span>
+        <span v-if="streakDays > 0" class="gq-flame" title="连续有 AC 的天数">🔥 连续 {{ streakDays }} 天</span>
+      </div>
+
+      <!-- 今日挑战（v0.97.12 起登录专属：后端按账号等级个性化选题——同档没有没做过
+           的题就逐环外扩，人人各异的今日挑战，v0.104.10 起只推荐没做过的题；未登录/
+           接口失败/没有没做过的题 enabled:false 整卡隐藏，v0.41「今日一题」
+           降级卡随全站同题口径退役） -->
+      <div v-if="daily" class="gcard daily-card" @click="router.push(`/problems/${daily.pid}`)">
+        <div class="gc-cap">
+          <span class="gc-title">🎯 今日挑战</span>
+          <el-tag v-if="!daily.done" size="small" type="warning" effect="plain">首 AC 掉落 ×2</el-tag>
+          <el-tag v-else size="small" type="success" effect="plain">已完成 ✓</el-tag>
+        </div>
+        <div class="gc-name">
+          <span>{{ daily.pid }} {{ daily.title }}</span>
+          <TierBadge :tier="daily.difficulty || 3" kind="difficulty" size="sm" />
+        </div>
+        <el-button type="primary">{{ daily.done ? '再做一遍' : '接受挑战' }}</el-button>
+      </div>
+
+      <div v-if="revenge.length" class="gcard gc-block">
+        <div class="gc-cap">
+          <span class="gc-title">⚔️ 复仇之战</span>
+          <el-tag v-if="revengeUsed" size="small" type="success" effect="plain">今日复仇已完成 · 明天再来</el-tag>
+          <el-tag v-else size="small" type="warning" effect="plain">奖励 ×1.5</el-tag>
+          <TipLabel tip="每日一题，挑战 24 小时前错过的题。复仇成功奖励 ×1.5。" />
+        </div>
+        <div class="gc-list">
+          <button v-for="r in revenge" :key="r.pid" class="gc-row" :disabled="revengeUsed" @click.stop="router.push(`/problems/${r.pid}`)">
+            <b class="gc-row-name">{{ r.pid }} {{ r.title }}</b>
+            <TierBadge :tier="r.difficulty || 3" kind="difficulty" size="sm" />
+            <span class="gc-row-meta">最高 {{ r.best_score }} 分</span>
+            <span class="gc-row-go">{{ revengeUsed ? '已复仇 ✓' : '去复仇 →' }}</span>
+          </button>
         </div>
       </div>
-    </section>
+    </div>
   </div>
 </template>
 
@@ -270,6 +258,19 @@ onMounted(async () => {
 .announce-body {
   flex: 1;
   min-width: 0;
+}
+
+.notice-content {
+  display: flow-root;
+  font-size: var(--soj-fs-14);
+  line-height: 1.6;
+}
+
+.clipped {
+  font-size: var(--soj-fs-14);
+  line-height: 1.6;
+  max-height: 3lh;
+  overflow: hidden;
 }
 
 .announce-body :deep(.vditor-reset) {
@@ -405,57 +406,47 @@ onMounted(async () => {
   height: 20px;
 }
 
-.actions {
-  display: flex;
-  justify-content: center;
-  gap: var(--soj-sp-12);
-  margin-top: var(--soj-sp-16);
-}
-
-/* ---- 统计行：--soj-fs-stat 藏蓝数字 + 竖线分隔 ---- */
-.statline {
-  display: flex;
-  justify-content: center;
+.stat-area {
+  container: stats / inline-size;
   max-width: 820px;
   margin: var(--soj-sp-32) auto var(--soj-sp-6);
 }
 
+.statline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  row-gap: var(--soj-sp-12);
+}
+
 .statline .cell {
-  flex: 1;
-  text-align: center;
-  position: relative;
-}
-
-.statline .cell + .cell::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1px;
-  height: 44px;
-  background: var(--soj-line-2);
-}
-
-.statline b {
-  display: block;
-  font-size: var(--soj-fs-stat);
-  font-weight: var(--soj-fw-heavy);
-  letter-spacing: -1px;
-  line-height: 1.2;
-  color: var(--soj-heading);
-}
-
-.statline b small {
-  font-size: var(--soj-fs-body);
-  font-weight: var(--soj-fw-bold);
-  color: var(--el-text-color-secondary);
-  margin-left: var(--soj-sp-2);
-}
-
-.statline span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--soj-sp-6);
   font-size: var(--soj-fs-13);
   color: var(--soj-ink-3);
+  white-space: nowrap;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.statline .cell + .cell { border-left: 1px solid var(--soj-line-2); }
+.statline b {
+  font-size: var(--soj-fs-20);
+  line-height: 1.2;
+  color: var(--soj-heading);
+  font-weight: var(--soj-fw-heavy);
+}
+.statline b small { font-size: var(--soj-fs-14); }
+
+@container stats (width < 720px) {
+  .statline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .statline .cell:nth-child(odd) { border-left: 0; }
+  .statline b { font-size: var(--soj-fs-16); }
+}
+@container stats (width < 320px) {
+  .statline { grid-template-columns: 1fr; }
+  .statline .cell + .cell { border-left: 0; }
 }
 
 /* ---- 今日游戏区（v0.41）：统一卡片语言（每日一句 / 今日挑战 / 复仇之战）---- */
@@ -526,12 +517,20 @@ onMounted(async () => {
   color: var(--soj-heading);
 }
 
-.gc-date {
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
+.daily-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--soj-sp-4) var(--soj-sp-12);
 }
+.daily-card .gc-cap { grid-column: 1 / -1; }
+.gc-row-name, .gc-name span { min-width: 0; overflow-wrap: anywhere; }
+.gc-cap, .gc-name, .gc-row { flex-wrap: wrap; }
+.gc-row-meta, .gc-row-go { white-space: nowrap; }
 
 .gc-name {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-8);
   font-size: var(--soj-fs-18);
   font-weight: var(--soj-fw-heavy);
   letter-spacing: -0.3px;
@@ -539,13 +538,7 @@ onMounted(async () => {
   margin: var(--soj-sp-4) 0 var(--soj-sp-4);
 }
 
-.gc-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-10);
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-}
+
 
 .gcard :deep(.el-button) {
   margin-left: auto;
@@ -598,7 +591,7 @@ onMounted(async () => {
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.gc-row:hover .gc-row-go {
+.gc-row:focus-visible .gc-row-go, .gc-row:hover .gc-row-go, .gc-row:disabled .gc-row-go {
   opacity: 1;
   transform: translateX(0);
 }
@@ -614,7 +607,7 @@ onMounted(async () => {
   }
 }
 
-/* ---- 首页分区（最近赛事 / 我的班级）：区块头 + 三列卡 ---- */
+/* ---- 最近赛事：区块头 + 三列卡 ---- */
 .home-sec {
   margin-top: var(--soj-sp-32);
 }
@@ -678,24 +671,6 @@ onMounted(async () => {
   letter-spacing: -0.2px;
 }
 
-.ccard .clname-row h3 {
-  cursor: pointer;
-}
-
-.ccard .clname-row h3:hover {
-  color: var(--soj-blue);
-}
-
-/* 名字行内的迷你点标随行居中（mini-tag 默认 flex-start 是给赛事标题行的，
-   在班级名行会把「私密」徽章顶到行顶，与班名错位——2026-10-25 修复） */
-.clname-row .mini-tag {
-  align-self: center;
-}
-
-.ccard .clname-row h3:hover {
-  color: var(--soj-blue);
-}
-
 .ccard .meta {
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
@@ -707,55 +682,8 @@ onMounted(async () => {
   margin-top: var(--soj-sp-2);
 }
 
-.clname-row {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  flex-wrap: wrap;
-}
-
-.clintro {
-  font-size: var(--soj-fs-13);
-  color: var(--el-text-color-regular);
-  line-height: 1.7;
-  margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* 迷你状态点标（班级私密、已加入）：圆点 + 文字浅胶囊 */
-.mini-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-6);
-  font-size: var(--soj-fs-12);
-  font-weight: var(--soj-fw-bold);
-  padding: var(--soj-sp-4) var(--soj-sp-12);
-  border-radius: 999px;
-  white-space: nowrap;
-  align-self: flex-start;
-}
-
-.mini-tag::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-}
-
-/* v3 .joined / .lock：班级卡「已加入」绿胶囊、「私密」橙锁胶囊 */
-.mini-tag.joined {
-  background: var(--soj-ac-bg);
-  color: var(--soj-success-deep);
-}
-
-.mini-tag.lock {
-  background: var(--soj-tle-bg);
-  color: var(--soj-warning-deep);
+@media (hover: none) {
+  .gc-row-go { opacity: 1; transform: none; }
 }
 
 @media (max-width: 900px) {
@@ -763,23 +691,13 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
-  .statline {
-    flex-wrap: wrap;
-    gap: var(--soj-sp-16);
-  }
-
-  .statline .cell + .cell::before {
-    display: none;
-  }
-
   .gcard {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .gcard :deep(.el-button) {
-    margin-left: 0 !important;
-  }
+  .gc-row { gap: var(--soj-sp-8); }
+  .gq-row { flex-wrap: wrap; }
 }
 
 @media (max-width: 520px) {
@@ -788,14 +706,11 @@ onMounted(async () => {
     padding-top: var(--soj-sp-20);
   }
 
+  .daily-card { padding: var(--soj-sp-14); }
+  .gc-cap { row-gap: var(--soj-sp-4); }
   .hero-kicker { letter-spacing: 0.08em; }
   .title { letter-spacing: -1px; }
-  .statline {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
-  .actions { flex-wrap: wrap; }
   .searchbar { min-width: 0; padding-inline: var(--soj-sp-12); }
 }
 

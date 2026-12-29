@@ -47,10 +47,12 @@ function sojPrecache(): Plugin {
       // 端 chunk 全员白拉且归档结论失实）——此处用独立口径的宽松识别挑出「应剔除件」，
       // 再断言 sw.js 规则全命中，漏一件即构建失败：宁可卡发版不带病出货。
       const expectSkip = (f: string) =>
+        /\.wasm$|assets\/format(?:Cpp|Python)-.*\.js$/.test(f) ||
         /assets\/Admin[\w.-]*\.(js|css)$/.test(f) ||
         /KaTeX_.*\.(woff2?|ttf)$/.test(f) ||
         /assets\/katex-[\w.-]*\.(js|css)$/.test(f)
       const skipInSw = (f: string) =>
+        /\.wasm$|^assets\/format(?:Cpp|Python)-[\w$-]+\.js$/.test(f) ||
         /(^|\/)assets\/Admin[\w.-]*\.(js|css)$/.test(f) ||
         /KaTeX_.*\.(woff2?|ttf)$/.test(f) ||
         /^assets\/katex-[\w.-]*\.(js|css)$/.test(f)

@@ -12,11 +12,13 @@
     "lint:css": "stylelint \"src/**/*.{vue,css}\""
   },
   "dependencies": {
+    "@astral-sh/ruff-wasm-web": "0.17.8",
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/merge": "^6.12.3",
     "@element-plus/icons-vue": "^2.3.1",
+    "@wasm-fmt/clang-format": "23.1.8",
     "axios": "^1.7.7",
     "codemirror": "^6.0.2",
     "element-plus": "^2.8.6",

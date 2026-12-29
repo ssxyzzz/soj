@@ -54,7 +54,15 @@ const loading = ref(true)
 // 右列弹窗：在线编程 / 榜单 / 视频讲解 / 我的提交（提交走副列内嵌编辑器）
 const showWorkbench = ref(false)
 const submitting = ref(false)
+function setFavorite(id: number, value: boolean) {
+  if (problem.value?.id === id) problem.value.favorite = value
+}
 const showMine = ref(false)
+const initialSubmission = ref<Submission>()
+function openMine(row?: Submission) {
+  initialSubmission.value = row
+  showMine.value = true
+}
 const showOthers = ref(false)
 const showVideo = ref(false)
 const showDiscuss = ref(false)
@@ -115,6 +123,11 @@ async function load() {
     const p = await problemApi.detail(pid)
     // 快速切题竞态守卫：慢响应落地时路由已指向新题则丢弃（旧响应晚于新题赋值会整页回退旧题）
     if (pid !== Number(route.params.id)) return
+    if (problem.value?.id !== pid) {
+      recentMine.value = []
+      aiEnabled.value = false
+      showMine.value = false
+    }
     problem.value = p
     const redirect = roundProblemRoute(p.id, p)
     if (redirect) {
@@ -137,7 +150,11 @@ async function load() {
 watch(
   () => [route.name, route.params.id, route.params.aid] as const,
   ([nName, nId, nAid], [oName, oId, oAid]) => {
-    if (nName !== oName || nId !== oId || nAid !== oAid) load()
+    if (nName === oName && nId === oId && nAid === oAid) return
+    showWorkbench.value = false
+    showSubmitDetail.value = false
+    showMine.value = false
+    void load()
   },
 )
 
@@ -163,6 +180,7 @@ const canUnlockSolutions = computed(
 const unlocking = ref(false)
 // AI 助教是否启用（AiTutorPanel 拉状态后回报；决定「答案解析」卡是否为 AI 单独出现）
 const aiEnabled = ref(false)
+const hasAnswer = computed(() => !!(problem.value?.solution_video_url || problem.value?.can_view_solutions || canUnlockSolutions.value))
 async function unlockSolutions() {
   const p = problem.value
   if (!p) return
@@ -263,7 +281,6 @@ async function handleSubmit(lang: string, code: string) {
   try {
     const r = await submissionApi.create(problem.value.id, lang, code)
     ElMessage.success(`已提交 #${r.id}，正在判题`)
-    showWorkbench.value = false
     showRailSubmit.value = false
     mineDialogRef.value?.refresh(1)
     loadRecentMine()
@@ -319,6 +336,23 @@ async function loadRecentMine() {
 // 回放走完才出完成提示，v0.99.1）。
 let pollingSid = 0
 
+// 首次通过后由服务端重新判定题解权限。只更新相关字段，保留工作台、收藏及阅读位置。
+async function refreshAccessAfterPass(pid: number) {
+  const current = problem.value
+  if (!current || current.id !== pid || current.can_view_solutions || current.type === 'objective') return
+  try {
+    const detail = await problemApi.detail(pid)
+    if (problem.value !== current || detail.locked) return
+    current.can_view_solutions = detail.can_view_solutions
+    current.can_view_others = detail.can_view_others
+    current.solution_unlocked = detail.solution_unlocked
+    current.accepted_count = detail.accepted_count
+    current.submit_count = detail.submit_count
+  } catch {
+    // 网络异常沿用上一次已知权限。
+  }
+}
+
 async function checkSubmission(id: number): Promise<boolean> {
   // 返回 false = 停（终态/失败），true = 继续
   try {
@@ -330,6 +364,7 @@ async function checkSubmission(id: number): Promise<boolean> {
       // 提交详情弹窗在跟这份提交时，等色块回放走完再揭晓（v0.99.1）——快题逐个点亮
       // 要 1 秒，提示与开箱特效不抢在色块亮完前剧透结果；弹窗没开立即放行
       await settleCasePlayback(id)
+      if (s.status === 'Accepted') void refreshAccessAfterPass(s.problem_id)
       const st = statusStyle(s.status)
       // 游戏感批（v0.41）：AC 开箱（首 AC 带发玉数据）。错误状态只报客观结果
       // （下方状态+分数提示），不加吐槽文案（v0.97.11 用户拍板）
@@ -412,7 +447,7 @@ onUnmounted(stopPolling)
           :items="[{ label: '题库', to: '/problems' }, { label: 'P' + problem.id }]"
         />
 
-        <ProblemStatement :problem="problem" />
+        <ProblemStatement :problem="problem" @favorite="setFavorite" />
 
         <!-- 客观题（v0.9.3）：作答区在主列题面下方（页面上直接勾选/填写，不弹窗） -->
         <ObjectiveAnswer
@@ -436,7 +471,7 @@ onUnmounted(stopPolling)
         <!-- v3「提交本题」（2026-10-25 修复⑥）：副列不再内嵌编辑器，点「提交」进弹窗粘贴提交；
              客观题换成操作入口卡。按钮竖排全宽五连（2026-10-27 拍板：对齐比赛做题页本题操作卡，
              弃「我的提交/所有代码」两列行与 small 档） -->
-        <RailCard ov="评测" :title="isObjective ? '本题操作' : '提交本题'" class="aside-card">
+        <RailCard :title="isObjective ? '本题操作' : '提交本题'" class="aside-card">
           <template v-if="!isObjective">
             <div class="entry-actions">
               <el-button type="primary" :disabled="submitDisabled" @click="openRailSubmit">提交</el-button>
@@ -458,26 +493,19 @@ onUnmounted(stopPolling)
           </div>
         </RailCard>
 
-        <MySubmissionsMiniCard v-if="userStore.token" :rows="recentMine" @open="showMine = true" />
+        <MySubmissionsMiniCard v-if="userStore.token" :rows="recentMine" @open="openMine" />
 
-        <!-- 答案解析（v0.23 验收调整）：视频讲解默认可看（不设 AC 门槛），文字题解满分∨老师门槛；
-             玉解锁（v0.33-②）：未达门槛的学生可花玉解锁文字题解（难度 × 系数定价，解锁永久）。
-             入口布局（2026-10-30 草案）：AI 启用时卡标题让位——小玉组带自有头行，
-             解析组以「答案解析」小节标题分组；四钮统一大胶囊 -->
+        <!-- AI 资格由子组件异步回报，暂时无可见内容时保留挂载但隐藏整卡。 -->
         <RailCard
-          v-if="!problem.locked && (problem.solution_video_url || problem.can_view_solutions || canUnlockSolutions || aiEnabled)"
-          ov="解析"
-          :class="['aside-card', { 'ai-headless': aiEnabled }]"
+          v-if="!problem.locked && (userStore.token || hasAnswer || site.discussProblemEnabled)"
+          v-show="hasAnswer || site.discussProblemEnabled || aiEnabled"
+          class="aside-card"
         >
-          <template v-if="!aiEnabled" #title>
-            <TipLabel
-              label="答案解析"
-              tip="文字题解满分（或老师）可见；未达标可花玉解锁，首次通过后免费，解锁即时生效、永久可见"
-            />
-          </template>
-          <AiTutorPanel v-if="userStore.token" :pid="problem.id" class="ai-in-solution" @enabled="aiEnabled = $event" />
-          <template v-if="problem.solution_video_url || problem.can_view_solutions || canUnlockSolutions">
-            <div v-if="aiEnabled" class="sol-sec-h">答案解析</div>
+          <AiTutorPanel v-if="userStore.token" :key="problem.id" :pid="problem.id" @enabled="aiEnabled = $event" />
+          <div v-if="hasAnswer" :class="{ 'help-divider': aiEnabled }">
+            <div class="sol-sec-h">
+              <TipLabel label="答案解析" tip="文字题解满分（或老师）可见；未达标可花玉解锁，首次通过后免费，解锁即时生效、永久可见" />
+            </div>
             <div class="entry-actions pill-btns">
               <el-button v-if="problem.solution_video_url" @click="showVideo = true">视频讲解</el-button>
               <el-button v-if="problem.can_view_solutions" @click="router.push(`/problems/${problem.id}/solution`)">文字题解</el-button>
@@ -485,20 +513,13 @@ onUnmounted(stopPolling)
                 花 {{ problem.solution_unlock_price }} 玉解锁文字题解
               </el-button>
             </div>
-          </template>
-        </RailCard>
-
-        <!-- 讨论入口（v0.24）：题内思路讨论弹窗；赛时整题锁定（服务端闸门，弹窗内提示） -->
-        <RailCard v-if="!problem.locked && site.discussProblemEnabled" ov="互助" class="aside-card">
-          <template #title>
-            <TipLabel label="本题讨论" tip="交流思路、求助与纠错；代码块按讨论门槛展示" />
-          </template>
-          <div class="entry-actions">
+          </div>
+          <div v-if="site.discussProblemEnabled" class="entry-actions" :class="{ 'help-divider': hasAnswer || aiEnabled }">
             <el-button type="primary" plain @click="showDiscuss = true">讨论本题</el-button>
           </div>
         </RailCard>
 
-        <RailCard ov="说明" title="评测须知" class="aside-card">
+        <RailCard title="评测须知" class="aside-card">
           <p class="hint">
             代码在沙箱中编译运行；判分方式以题面为准（默认全文比对，部分题采用宽容比对 / 校验器 / 客观题判分）；提交间隔受全站限速约束，请勿读写约定之外的文件。
           </p>
@@ -508,6 +529,8 @@ onUnmounted(stopPolling)
 
     <CodeWorkbench
       v-model="showWorkbench"
+      @favorite="setFavorite"
+      :draft-scope="route.params.aid ? `assignment:${route.params.aid}` : 'practice'"
       :title="`#${problem.id} ${problem.title}`"
       :problem="problem"
       :submitting="submitting"
@@ -528,7 +551,7 @@ onUnmounted(stopPolling)
     <!-- 视频讲解弹窗（答案解析卡入口；v0.90 收编 ProblemVideoDialog 与赛事页共用） -->
     <ProblemVideoDialog v-model="showVideo" :url="problem.solution_video_url" />
 
-    <MySubmissionsDialog ref="mineDialogRef" v-model="showMine" :problem-id="problem.id" />
+    <MySubmissionsDialog ref="mineDialogRef" v-model="showMine" :initial-row="initialSubmission" :problem-id="problem.id" />
 
     <!-- 递交即弹窗（v0.98）：本次提交状态全程跟随 -->
     <SubmissionDetailDialog v-model="showSubmitDetail" :submission-id="submitDetailId" />
@@ -595,25 +618,17 @@ onUnmounted(stopPolling)
   margin-top: var(--soj-sp-8);
 }
 
-/* AI 助教并入答案解析卡（v0.33-④ 验收调整）：面板与解析入口之间留间距 */
-.ai-in-solution {
-  margin-bottom: var(--soj-sp-12);
+.help-divider {
+  border-top: 1px solid var(--soj-line);
+  margin-top: var(--soj-sp-16);
+  padding-top: var(--soj-sp-16);
 }
 
-/* AI 让位卡标题时头部只剩 kicker：不再画卡头横线（线由小玉头行承担，2026-10-30 反馈） */
-.aside-card.ai-headless :deep(.el-card__header) {
-  border-bottom: none;
-}
-
-/* 答案解析小节标题（2026-10-30 草案）：横线画法对齐卡头——贴卡缘、EP 卡头同色；
-   线紧贴标题（对齐卡头标题距线间距，2026-10-30 反馈压高度） */
 .sol-sec-h {
   font-size: var(--soj-fs-body);
   font-weight: var(--soj-fw-bold);
   color: var(--soj-heading);
-  margin: 0 -20px var(--soj-sp-12);
-  padding: 0 var(--soj-sp-20) var(--soj-sp-4);
-  border-bottom: 1px solid var(--el-card-border-color, var(--el-border-color-light));
+  margin-bottom: var(--soj-sp-12);
 }
 
 /* 解析组胶囊钮（2026-10-30 草案）：整宽大胶囊，与上方小玉两钮同族 */

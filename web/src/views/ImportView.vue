@@ -372,7 +372,7 @@ const finishedIssues = computed(() =>
     </el-card>
 
     <template #aside>
-      <RailCard ov="说明" title="格式速查" class="aside-card">
+      <RailCard title="格式速查" class="aside-card">
         <div class="dim fmt">
           <p><b>SOJ 单题包</b>：一个目录 = problem.md（题面）+ problem.yaml（title/type/difficulty/tag/来源）+ data/（config.yaml、数据对原名、gen.py 等附属文件）。</p>
           <p><b>多题包</b>：zip 根下每目录一题；客观题另带 answer.yaml（答案）与 answer.md（解析），无 data/。</p>

@@ -66,7 +66,15 @@ const showWorkbench = ref(false)
 const showSubmitDetail = ref(false)
 const submitDetailId = ref<number | null>(null)
 const showOthers = ref(false)
+function setFavorite(id: number, value: boolean) {
+  if (problem.value?.id === id) problem.value.favorite = value
+}
 const showMine = ref(false)
+const initialSubmission = ref<Submission>()
+function openMine(row?: Submission) {
+  initialSubmission.value = row
+  showMine.value = true
+}
 const submitting = ref(false)
 // 所有代码入口：题库全量可见人群（admin/root）在赛事做题页也可查看，普通参与者维持无此入口
 const canViewOthers = computed(() => userStore.can('problem.view.all'))
@@ -101,8 +109,14 @@ function contestSupersede(): string {
   return ''
 }
 
+let loadVersion = 0
 async function load() {
+  const version = ++loadVersion
+  const current = pid.value
   loading.value = true
+  showMine.value = false
+  revealed.value = false
+  mine.value = []
   try {
     // v0.65 三连改并行：round/problem 互不依赖（覆盖/结束判断都在两者到位后做），
     // loadMine 只依赖路由参数——三请求并发，高延迟链路整页遮罩省 2×RTT
@@ -111,6 +125,7 @@ async function load() {
       problemApi.detail(pid.value),
       loadMine(), // 自带 try/catch 不外抛，失败仅清列表
     ])
+    if (version !== loadVersion || pid.value !== current) return
     round.value = rd
     problem.value = p
     const toContest = contestSupersede()
@@ -126,6 +141,7 @@ async function load() {
     }
   } catch (err) {
     // 隐藏期 404 也带锁信息（failData）：被比赛覆盖时同样引导进比赛，而不是弹回
+    if (version !== loadVersion || pid.value !== current) return
     const lock = (err as Error & { data?: { locked?: boolean; lock_kind?: string; contest_id?: number } })?.data
     if (props.kind === 'exam' && lock?.locked && lock.lock_kind === 'contest' && lock.contest_id) {
       router.replace(`/contests/${lock.contest_id}/problems/${pid.value}`)
@@ -133,17 +149,24 @@ async function load() {
     }
     router.replace(fallbackRoute())
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
+let mineVersion = 0
 async function loadMine() {
+  const version = ++mineVersion
+  const current = pid.value
   try {
     const r = await api.value.mySubmissions(roundId.value)
-    mine.value = r.list.filter((s) => s.pid === pid.value)
+    if (version !== mineVersion || pid.value !== current) return
+    mine.value = r.list.filter((s) => s.pid === current)
     revealed.value = r.revealed
   } catch {
-    mine.value = []
+    if (version === mineVersion) {
+      mine.value = []
+      revealed.value = false
+    }
   }
 }
 
@@ -190,7 +213,6 @@ async function handleSubmit(lang: string, code: string) {
     const r = await api.value.submit(roundId.value, pid.value, lang, code)
     ElMessage.success('已提交')
     showSubmit.value = false
-    showWorkbench.value = false
     await loadMine()
     // 赛时不轮询结果（不出分）；已公开时轮询刷新
     if (revealed.value) pollRevealed(r.id)
@@ -255,13 +277,12 @@ function pollRevealed(sid: number) {
 
 onMounted(load)
 
-// 序号切题：同路由复用组件实例，pid 变化需重载数据
-watch(
-  () => route.params.pid,
-  (nv, ov) => {
-    if (nv && nv !== ov) load()
-  },
-)
+// 同题不同场次也要重新取数，不能沿用上一场的公开状态或草稿。
+watch([roundId, pid], () => {
+  showWorkbench.value = false
+  showSubmitDetail.value = false
+  void load()
+})
 // 轮询生命周期由 usePolling 的 onScopeDispose 接管（v0.37 迁移后不再手工清理）
 </script>
 
@@ -281,7 +302,7 @@ watch(
         </template>
       </ProblemHeadCard>
 
-      <ProblemStatement :problem="problem" :file-io="round.file_io" />
+      <ProblemStatement :problem="problem" @favorite="setFavorite" :hide-favorite="!ended || !round.published" :file-io="round.file_io" />
 
       <!-- 客观题（v0.9.3）：作答区内联在题面下方；仅在赛中进行中可交 -->
       <ObjectiveAnswer
@@ -305,7 +326,7 @@ watch(
         <!-- 本题操作（用户拍板改造）：「我的提交」「所有代码」按钮退役——我的提交独立成
              mini 卡（题库同款卡片语言，点行开弹窗），榜单改比赛结束后全员可见（原所有代码
              仅 admin 恒显，赛时不下开防作弊） -->
-        <RailCard ov="提交" class="aside-card">
+        <RailCard class="aside-card">
           <template #title>
             <TipLabel
               label="本题操作"
@@ -347,19 +368,18 @@ watch(
           </div>
         </RailCard>
 
-        <!-- 我的提交 mini 卡（题库同款）：近 3 条，未揭榜状态位「已记录」，点行开完整弹窗 -->
+        <!-- 我的提交 mini 卡（题库同款）：近 3 条，未揭榜状态位「已记录」，点行直达详情 -->
         <MySubmissionsMiniCard
           v-if="userStore.token"
           :rows="(mine as unknown as Submission[])"
           :masked="!revealed"
-          @open="showMine = true"
+          @open="openMine"
         />
 
         <!-- 答案解析（v0.23）：视频讲解默认可看，文字题解满分∨老师门槛，两钮同款白底黑字；
              比赛/考试隐藏期（未揭榜）整卡不显示 -->
         <RailCard
           v-if="revealed && (problem.solution_video_url || problem.can_view_solutions)"
-          ov="解析"
           title="答案解析"
           class="aside-card"
         >
@@ -389,6 +409,9 @@ watch(
 
       <CodeWorkbench
         v-model="showWorkbench"
+        @favorite="setFavorite"
+        :hide-favorite="!ended || !round.published"
+        :draft-scope="`${kind}:${roundId}`"
         :title="`#${problem.id} ${problem.title}`"
         :problem="problem"
         :file-io="round.file_io"
@@ -405,7 +428,7 @@ watch(
 
       <!-- 我的提交（v0.90 收敛进 MySubmissionsDialog 赛时模式）：外部注入场内提交列表，
            隐藏期不出分（状态列「已记录」/耗时内存横杠/详情裁测试点与 AI），点行看自己代码 -->
-      <MySubmissionsDialog v-model="showMine" :problem-id="pid" :rows="mine" :revealed="revealed" />
+      <MySubmissionsDialog v-model="showMine" :initial-row="initialSubmission" :problem-id="pid" :rows="mine" :revealed="revealed" />
 
     <!-- 递交即弹窗（v0.98）：非隐藏场次本次提交状态全程跟随 -->
     <SubmissionDetailDialog v-model="showSubmitDetail" :submission-id="submitDetailId" />

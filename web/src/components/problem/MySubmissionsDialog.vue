@@ -21,6 +21,7 @@ import type { ContestMySubmission, Submission, SubPushEvent } from '@/types'
 
 const props = defineProps<{
   modelValue: boolean
+  initialRow?: Submission
   problemId: number
   /** 赛时模式（v0.90 统一批③收敛）：外部注入场内提交列表（含未公开提交）——
    *  不内部拉取不分页，数据由页面随场内 loadMine 更新；缺省 = 题库模式自查 */
@@ -86,7 +87,8 @@ watch(
     if (open) {
       mineView.value = 'list'
       mineSnap.value = null
-      loadMine(1)
+      void loadMine(1)
+      if (props.initialRow) void openMineDetail(props.initialRow)
     } else {
       minePoll.stop() // 关闭弹窗即停止重测轮询
     }
@@ -94,12 +96,15 @@ watch(
 )
 
 async function openMineDetail(s: Submission) {
-  if (!s.id) return // 补位的空白行不可点
+  if (!s.id) return
+  const pid = props.problemId
   // 赛时模式拆形（v0.64 口径）：已揭榜的列表行瘦身不带 code，点开按需拉详情；
   // 隐藏期行自带 code（考时回看唯一通道）直接展示
   if (props.rows && props.revealed && !s.code) {
     try {
-      mineSnap.value = await submissionApi.get(s.id)
+      const result = await submissionApi.get(s.id)
+      if (!props.modelValue || props.problemId !== pid || !isRevealed.value) return
+      mineSnap.value = result
     } catch {
       return // 拦截器已提示
     }
@@ -107,6 +112,7 @@ async function openMineDetail(s: Submission) {
     mineSnap.value = s
   }
   mineView.value = 'detail'
+  if (!isRevealed.value) return
   loadAiPrice()
   // 找 bug 结果常驻（2026-10-30 反馈）：按提交缓存；没拉过就向后端取历史分析。
   // 缓存值与生成同口径存 content_html——MdView 只认 html，存 md 原文回看就是源码

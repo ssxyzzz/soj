@@ -2,6 +2,8 @@
 import ListPager from '@/components/ListPager.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useListener } from '@/composables/useWindowListener'
+import { useMetaTreeStore } from '@/stores/metaTree'
 import { ArrowDown, CircleClose } from '@element-plus/icons-vue'
 
 import { authApi, problemApi, rankApi } from '@/api'
@@ -38,27 +40,42 @@ const loading = ref(false)
 const keyword = ref('')
 const tagSel = ref<number[]>([])
 const diffSel = ref<number[]>([])
-// 筛选面板展开（v3-full chips 形态）：难度 / 知识点 / 标签（标签树）三个独立面板
-// （2026-10-25：原「高级筛选」更名「标签」，与知识点（知识树）对称）
-const advOpen = ref(false)
-const tagOpen = ref(false)
-const diffOpen = ref(false)
+const metaStore = useMetaTreeStore()
 const metaSel = ref<number[]>([])
-const activeAdvCount = computed(() => metaSel.value.length)
 // 状态筛选（v0.47）：重复题/隐藏题精确过滤，仅「题库全量可见」视角可见（学生端这两类本就不可见）
 const canStateFilter = computed(() => userStore.can('problem.view.all'))
-const stateOpen = ref(false)
 const stateSel = ref<'' | 'duplicate' | 'hidden'>('')
 const stateOpts = [
   { v: 'duplicate', label: '重复题' },
   { v: 'hidden', label: '隐藏题' },
 ] as const
 
-function onStateChange(s: 'duplicate' | 'hidden') {
-  stateSel.value = stateSel.value === s ? '' : s // 点同值取消 = 全部
-  page.value = 1
-  qsync()
-  loadDebounced()
+type Panel = 'diff' | 'tags' | 'meta' | 'state'
+const panel = ref<Panel>()
+const filters = ref<HTMLElement>()
+const buttons = computed<{ id: Panel; name: string; count: number }[]>(() => [
+  { id: 'diff', name: '难度', count: diffSel.value.length },
+  { id: 'tags', name: '知识点', count: tagSel.value.length },
+  { id: 'meta', name: '标签', count: metaSel.value.length },
+  ...(canStateFilter.value ? [{ id: 'state' as const, name: '状态', count: Number(!!stateSel.value) }] : []),
+])
+const hasFilters = computed(() => buttons.value.some(b => b.count))
+function closeOutside(e: Event) {
+  if (!filters.value?.contains(e.target as Node)) panel.value = undefined
+}
+useListener(document, 'pointerdown', closeOutside, true)
+useListener(document, 'focusin', closeOutside)
+function dismiss() {
+  if (!panel.value) return
+  filters.value?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus()
+  panel.value = undefined
+}
+useListener<KeyboardEvent>(document, 'keydown', e => {
+  if (e.key === 'Escape' && !e.isComposing) dismiss()
+})
+function setState(state: typeof stateSel.value) {
+  stateSel.value = state === stateSel.value ? '' : state
+  search()
 }
 
 // ---- 多题打包导出（v0.18.1）：problem.data.download 权限者可见 ----
@@ -86,42 +103,61 @@ async function exportSelected() {
   }
 }
 
+// 键入、翻页与条件变更共用同一条查询链，失效请求不能提前移除新请求的加载提示。
+let activeRequest: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+const composing = ref(false)
+
+function cancelPending() {
+  clearTimeout(searchTimer)
+  activeRequest?.abort()
+  activeRequest = undefined
+  loading.value = false
+}
+
 async function load() {
+  cancelPending()
+  const request = new AbortController()
+  activeRequest = request
   loading.value = true
   try {
-    const my = ++loadSeq
     const r = await problemApi.list(
-      page.value,
-      pageSize,
-      keyword.value.trim() || undefined,
-      tagSel.value,
+      page.value, pageSize, keyword.value.trim() || undefined, tagSel.value,
       diffSel.value.length ? diffSel.value : undefined,
       metaSel.value.length ? metaSel.value : undefined,
-      stateSel.value || undefined,
+      stateSel.value || undefined, request.signal,
     )
-    if (my !== loadSeq) return // 已有更新的筛选请求在途，丢弃旧响应（v0.37 竞态保护）
+    if (request.signal.aborted) return
     list.value = r.list
     total.value = r.total
+  } catch {
+    // 请求层统一提示失败，主动取消静默退出。
   } finally {
-    loading.value = false
+    if (activeRequest === request) {
+      activeRequest = undefined
+      loading.value = false
+    }
   }
-}
-let loadSeq = 0
-// 筛选连点合并（v0.37）：快速勾一组标签/难度 = 每次即发请求；300ms 去抖只发末次，
-// 高延迟链路（~100ms/请求）下省一串无效往返
-let filterTimer: ReturnType<typeof setTimeout> | undefined
-function loadDebounced() {
-  if (filterTimer) clearTimeout(filterTimer)
-  filterTimer = setTimeout(() => {
-    filterTimer = undefined
-    load()
-  }, 300)
 }
 
 function search() {
   page.value = 1
   qsync()
-  load()
+  void load()
+}
+
+function typeKeyword(e: Event) {
+  if (composing.value || (e as InputEvent).isComposing) return
+  const value = (e.target as HTMLInputElement).value
+  if (value === keyword.value && e.type !== 'compositionend') return
+  keyword.value = value
+  cancelPending()
+  if (!value.trim()) search()
+  else searchTimer = setTimeout(search, 400)
+}
+
+function submitKeyword(e: KeyboardEvent) {
+  if (!composing.value && !e.isComposing && e.keyCode !== 229) search()
 }
 
 // 收藏星标（v0.86）：toggle 后按返回态回写行（不乐观更新，失败拦截器统一 toast 不翻星）；
@@ -142,27 +178,25 @@ async function onToggleFavorite(row: ProblemTableRow) {
 
 function resetSearch() {
   keyword.value = ''
+  search()
+}
+
+function clearFilters() {
   tagSel.value = []
   diffSel.value = []
   metaSel.value = []
   stateSel.value = ''
-  page.value = 1
-  qsync()
-  load()
+  search()
 }
 
 function onTagChange(ids: number[]) {
   tagSel.value = ids
-  page.value = 1
-  qsync()
-  loadDebounced()
+  search()
 }
 
 function onDiffChange(ids: number[]) {
   diffSel.value = ids
-  page.value = 1
-  qsync()
-  loadDebounced()
+  search()
 }
 
 // 难度胶囊面板（2026-10-25：el-select 换十档胶囊一字排开）单点切换
@@ -178,17 +212,7 @@ function toggleTagCol() {
 
 function onMetaChange(ids: number[]) {
   metaSel.value = ids
-  page.value = 1
-  qsync()
-  loadDebounced()
-}
-
-// 标签（标签树）一键清空（只清这一路，不动关键词/知识点/难度）
-function clearAdv() {
-  metaSel.value = []
-  page.value = 1
-  qsync()
-  load()
+  search()
 }
 
 // 常用标签 chips：一级节点前 9 个，点击 = 切换该标签筛选（v3 副列「常用标签」卡）
@@ -214,12 +238,16 @@ async function loadMyStats() {
   }
 }
 
-// spark 柱高（%）：七天分布对最大值归一，全 0 时给最小可见高度
-const sparkHeights = computed(() => {
-  const arr = myStats.value?.recent7 ?? []
-  const max = Math.max(...arr, 1)
-  return arr.map((n) => Math.max(3, Math.round((n / max) * 100)))
+const week = computed(() => {
+  const values = myStats.value?.recent7 ?? []
+  const max = Math.max(1, ...values)
+  const today = new Date().getDay()
+  return values.map((count, i) => ({
+    count, day: i === 6 ? '今天' : '日一二三四五六'[(today + i + 1) % 7],
+    height: (count / max) * 100 + '%',
+  }))
 })
+const weekTotal = computed(() => week.value.reduce((sum, d) => sum + d.count, 0))
 
 // 目标地址（v0.39 链接化）：标题列 RouterLink 与整行点击共用同一口径
 function rowHref(row: { id?: number; locked?: boolean; lock_kind?: string; contest_id?: number; exam_id?: number }) {
@@ -289,14 +317,18 @@ onMounted(() => {
   diffSel.value = lq.ids('diff')
   metaSel.value = lq.ids('meta')
   const st = lq.str('state')
-  stateSel.value = st === 'duplicate' || st === 'hidden' ? st : ''
+  stateSel.value = canStateFilter.value && (st === 'duplicate' || st === 'hidden') ? st : ''
+  void metaStore.ensure()
   load()
   loadMyStats()
   tagStore.ensure() // 标签树异步就绪后筛选区自动出现（v-if 响应 store）
   watchPagerEnd()
 })
 
-onBeforeUnmount(() => pagerEndIO?.disconnect())
+onBeforeUnmount(() => {
+  cancelPending()
+  pagerEndIO?.disconnect()
+})
 </script>
 
 <template>
@@ -308,102 +340,54 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
         </h1>
       </div>
 
-      <!-- v3 toolbar：胶囊搜索（flex 自适应）+ 筛选 chips（难度/知识点/标签，激活蓝底白字）
-           2026-10-25：去掉「高级筛选」名目，第三位改名「标签」（即标签树：地区/赛事/题库/年份/来源） -->
-      <div class="toolbar">
-        <div class="soj-input search-pill">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input
-            v-model="keyword"
-            aria-label="搜索题库"
-            placeholder="搜索标题、题号、知识点或标签"
-            @keyup.enter="search"
-          />
-          <button v-if="keyword" type="button" class="clear-btn" aria-label="清空搜索" @click="resetSearch">
-            <el-icon><CircleClose /></el-icon>
+      <div ref="filters" class="bank-filters">
+        <div class="toolbar">
+          <div class="soj-input search-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input
+              :value="keyword" aria-label="搜索题库" placeholder="搜索标题、题号、知识点或标签"
+              @focus="panel = undefined"
+              @compositionstart="composing = true; cancelPending()"
+              @compositionend="composing = false; typeKeyword($event)"
+              @input="typeKeyword" @keydown.enter="submitKeyword"
+            />
+            <button v-if="keyword" class="clear-btn" type="button" aria-label="清空搜索" @click="resetSearch">
+              <el-icon><CircleClose /></el-icon>
+            </button>
+          </div>
+          <button
+            v-for="b in buttons" :key="b.id" class="soj-sel" type="button"
+            :class="{ on: panel === b.id || b.count }" :aria-expanded="panel === b.id"
+            @click="panel = panel === b.id ? undefined : b.id"
+          >
+            {{ b.name }}<template v-if="b.count"> · {{ b.count }}</template>
+            <el-icon class="sel-arrow" :class="{ open: panel === b.id }"><ArrowDown /></el-icon>
           </button>
         </div>
-        <button
-          class="soj-sel"
-          :class="{ on: diffOpen || diffSel.length }"
-          @click="diffOpen = !diffOpen"
-        >
-          难度<template v-if="diffSel.length"> · {{ diffSel.length }}</template>
-          <el-icon class="sel-arrow" :class="{ open: diffOpen }"><ArrowDown /></el-icon>
-        </button>
-        <button
-          class="soj-sel"
-          :class="{ on: tagOpen || tagSel.length }"
-          @click="tagOpen = !tagOpen"
-        >
-          知识点<template v-if="tagSel.length"> · {{ tagSel.length }}</template>
-          <el-icon class="sel-arrow" :class="{ open: tagOpen }"><ArrowDown /></el-icon>
-        </button>
-        <button
-          class="soj-sel"
-          :class="{ on: advOpen || activeAdvCount }"
-          @click="advOpen = !advOpen"
-        >
-          标签<template v-if="activeAdvCount"> · {{ activeAdvCount }}</template>
-          <el-icon class="sel-arrow" :class="{ open: advOpen }"><ArrowDown /></el-icon>
-        </button>
-        <!-- 状态筛选（v0.47）：重复题/隐藏题精确过滤，仅题库全量可见视角 -->
-        <button
-          v-if="canStateFilter"
-          class="soj-sel"
-          :class="{ on: stateOpen || stateSel }"
-          @click="stateOpen = !stateOpen"
-        >
-          状态<template v-if="stateSel"> · {{ stateSel === 'duplicate' ? '重复题' : '隐藏题' }}</template>
-          <el-icon class="sel-arrow" :class="{ open: stateOpen }"><ArrowDown /></el-icon>
-        </button>
-      </div>
-
-      <!-- 状态面板：重复题（灰）/ 隐藏题（红）胶囊单选，点同值取消 -->
-      <div v-if="stateOpen && canStateFilter" class="panel-row state-panel">
-        <el-tag
-          v-for="s in stateOpts"
-          :key="s.v"
-          class="state-chip"
-          :type="s.v === 'duplicate' ? 'info' : 'danger'"
-          :effect="stateSel === s.v ? 'dark' : 'plain'"
-          @click="onStateChange(s.v)"
-        >
-          {{ s.label }}
-        </el-tag>
-        <el-button v-if="stateSel" link type="primary" class="adv-clear" @click="onStateChange(stateSel)">清空</el-button>
-      </div>
-
-      <!-- 难度面板：十档胶囊一字排开（即题表「难度」列同款 TierBadge，色随档位），点击多选 -->
-      <div v-if="diffOpen" class="panel-row diff-panel">
-        <div class="diff-chips">
-          <TierBadge
-            v-for="d in 10"
-            :key="d"
-            :tier="d"
-            kind="difficulty"
-            size="md"
-            class="diff-chip"
-            :class="{ sel: diffSel.includes(d) }"
-            @click="toggleDiff(d)"
-          />
+        <div v-if="panel" class="panel-row" role="group" :aria-label="buttons.find(b => b.id === panel)?.name">
+          <div v-if="panel === 'diff'" class="diff-chips">
+            <button v-for="d in 10" :key="d" type="button" :aria-pressed="diffSel.includes(d)" @click="toggleDiff(d)">
+              <TierBadge :tier="d" size="md" class="diff-chip" :class="{ sel: diffSel.includes(d) }" />
+            </button>
+          </div>
+          <TagFilter v-if="panel === 'tags'" :selected="tagSel" :show-selected="false" @change="onTagChange" />
+          <TagFilter v-if="panel === 'meta'" tree="meta" :selected="metaSel" :show-selected="false" @change="onMetaChange" />
+          <div v-if="panel === 'state' && canStateFilter" class="state-panel">
+            <button v-for="v in stateOpts" :key="v.v" type="button" :aria-pressed="stateSel === v.v" @click="setState(v.v)">
+              <el-tag :type="v.v === 'duplicate' ? 'info' : 'danger'" :effect="stateSel === v.v ? 'dark' : 'plain'">{{ v.label }}</el-tag>
+            </button>
+          </div>
         </div>
-        <el-button v-if="diffSel.length" link type="primary" class="adv-clear" @click="onDiffChange([])">
-          清空
-        </el-button>
       </div>
-      <!-- 知识点面板（chip 展开） -->
-      <div v-if="tagOpen && (tagStore.nodes.length || tagSel.length)" class="panel-row">
-        <TagFilter :selected="tagSel" @change="onTagChange" />
-      </div>
-      <!-- 标签面板（标签树：地区/赛事/题库/年份/来源，2026-10-25 双树；原「高级筛选」） -->
-      <div v-show="advOpen" class="panel-row">
-        <div class="adv-inline">
-          <TagFilter tree="meta" :selected="metaSel" @change="onMetaChange" />
-          <el-button v-if="activeAdvCount" link type="primary" class="adv-clear" @click="clearAdv">
-            清空
-          </el-button>
-        </div>
+      <div v-if="hasFilters" class="selected-row">
+        <span class="dim">已选</span>
+        <button v-for="d in diffSel" :key="d" class="chosen-diff" type="button" :aria-label="'移除' + levels.difficultyNameOf(d)" @click="toggleDiff(d)">
+          <TierBadge :tier="d" /><span>×</span>
+        </button>
+        <button v-for="id in tagSel" :key="'t'+id" type="button" class="soj-tagchip tagwrap" :class="'lv-' + tagStore.levelOf(id)" @click="toggleHotTag(id)">{{ tagStore.nameOf(id) }} ×</button>
+        <button v-for="id in metaSel" :key="'m'+id" type="button" class="soj-tagchip tagwrap" :class="'lv-' + metaStore.levelOf(id)" @click="onMetaChange(metaSel.filter(i => i !== id))">{{ metaStore.nameOf(id) }} ×</button>
+        <button v-if="stateSel" class="soj-tagchip" type="button" @click="setState('')">{{ stateOpts.find(v => v.v === stateSel)?.label }} ×</button>
+        <el-button type="primary" link @click="clearFilters">清空筛选</el-button>
       </div>
 
       <el-card class="tbl-card">
@@ -441,7 +425,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
       </el-card>
 
     <template #aside>
-      <RailCard v-if="userStore.can('problem.create') || userStore.can('problem.import') || canExport" ov="管理" class="aside-card">
+      <RailCard v-if="userStore.can('problem.create') || userStore.can('problem.import') || canExport" class="aside-card">
         <template #title>
           <TipLabel
             label="题目管理"
@@ -476,7 +460,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
       </RailCard>
 
       <!-- v3「我的 · 数据概览」：kv 四格 + 七天 spark（未登录给登录入口） -->
-      <RailCard v-if="userStore.token && myStats" ov="我的" title="数据概览" class="aside-card">
+      <RailCard v-if="userStore.token && myStats" title="数据概览" class="aside-card">
         <div class="soj-kv">
           <div class="k">
             <b>{{ myStats.solved }}<small>/{{ myStats.total }}</small></b>
@@ -495,22 +479,21 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
             <span>AC 率</span>
           </div>
         </div>
-        <div class="spark" title="最近七天提交">
-          <i
-            v-for="(h, i) in sparkHeights"
-            :key="i"
-            :class="{ hi: i === sparkHeights.indexOf(Math.max(...sparkHeights)) }"
-            :style="{ height: `${h}%` }"
-          />
+        <div class="spark-caption">最近七天提交 <b>共 {{ weekTotal }} 次</b></div>
+        <div class="spark">
+          <div v-for="(d, i) in week" :key="i" :class="{ today: i === 6 }">
+            <span class="spark-value">{{ d.count }}</span>
+            <i :style="{ height: d.height }"></i>
+            <span>{{ d.day }}</span>
+          </div>
         </div>
-        <p class="hint spark-hint">最近七天提交 · 峰值 {{ Math.max(...myStats.recent7, 0) }} 次</p>
       </RailCard>
-      <RailCard v-else-if="!userStore.token" ov="我的" title="数据概览" class="aside-card">
+      <RailCard v-else-if="!userStore.token" title="数据概览" class="aside-card">
         <p class="hint">登录后查看你的做题概览与七天提交分布。</p>
         <el-button type="primary" style="width: 100%" @click="router.push('/login')">去登录</el-button>
       </RailCard>
 
-      <RailCard v-if="hotTags.length" ov="筛选" title="常用知识点" class="aside-card">
+      <RailCard v-if="hotTags.length" title="常用知识点" class="aside-card">
         <span
           v-for="t in hotTags"
           :key="t.id"
@@ -520,7 +503,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
         >{{ t.name }}</span>
       </RailCard>
 
-      <RailCard ov="说明" title="难度说明" class="aside-card">
+      <RailCard title="难度说明" class="aside-card">
         <p class="hint">难度共十档，锚点对齐 NOI 大纲与教学进度。</p>
         <!-- 逐档难度说明（2026-10-26）：徽章 + 文案一行一档；后台「难度等级」页签逐档编辑，随 levels 配置全局同步；空档不显示 -->
         <div v-for="x in difficultyNotes" :key="x.name" class="diff-note">
@@ -542,7 +525,7 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   transform: scale(1.35);
 }
 
-/* toolbar 形态收编全局 .toolbar（flex/wrap/gap/mb），本地只留增量 */
+/* 保持全站工具栏的间距与折行。 */
 
 .search-pill {
   flex: 1;
@@ -572,21 +555,38 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   transform: rotate(180deg);
 }
 
-/* chip 展开面板（难度胶囊行 / 知识点卡片流 / 标签卡片流） */
+.bank-filters { position: relative; }
 .panel-row {
-  margin-bottom: var(--soj-sp-16);
-  padding: var(--soj-sp-12) var(--soj-sp-14);
-  background: var(--el-fill-color-light);
-  border-radius: 14px;
+  position: absolute;
+  inset: calc(100% + var(--soj-sp-6)) 0 auto;
+  z-index: 40;
+  padding: var(--soj-sp-14);
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--soj-line-2);
+  box-shadow: var(--soj-shadow-dialog);
+  max-height: min(50dvh, 440px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--soj-radius-card);
 }
-
-.diff-panel {
+.panel-row button:not([class]), .chosen-diff {
+  padding: 0;
+  background: none;
+  color: var(--soj-ink-2);
+  border: 0;
+  cursor: pointer;
+}
+.selected-row, .chosen-diff {
   display: flex;
   align-items: center;
-  gap: var(--soj-sp-4) var(--soj-sp-12);
-  width: fit-content;
-  max-width: 100%;
+  gap: var(--soj-sp-6);
 }
+.selected-row {
+  font-size: var(--soj-fs-13);
+  flex-wrap: wrap;
+  margin-bottom: var(--soj-sp-16);
+}
+.selected-row .tagwrap { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 /* 难度胶囊一字排开（TierBadge 同款胶囊，色随档位）：选中 = 底色加深 + 档位色实线描边，
    未选中即默认浅胶囊；窄屏自然折行。
@@ -626,35 +626,11 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   gap: var(--soj-sp-8);
 }
 
-.state-chip {
-  cursor: pointer;
-}
-
-/* 标签面板一字排开：标签等宽、控件统一宽；窄屏自然折行 */
-.adv-inline {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8) var(--soj-sp-10);
-  flex-wrap: wrap;
-}
-
-.adv-label {
-  flex: none;
-  font-size: var(--soj-fs-14);
-  color: var(--soj-ink-2);
-}
-
-.adv-select {
-  width: 200px;
-}
-
-.adv-select-year {
-  width: 150px;
-}
-
-/* 一键清空钉在行尾 */
-.adv-clear {
-  margin-left: auto;
+/* 仅压缩题库桌面行，窄屏重排和其他题目表仍用原间距。 */
+@container problems (min-width: 824px) {
+  .tbl-card :deep(.problem-table tbody td.el-table__cell) {
+    padding-block: var(--soj-sp-10);
+  }
 }
 
 /* 表格卡放开裁切（只题库页）：EP 的 .el-card 是 overflow:hidden、.el-card__body 是
@@ -751,30 +727,35 @@ onBeforeUnmount(() => pagerEndIO?.disconnect())
   margin-top: var(--soj-sp-16);
 }
 
-/* v3 .spark：七天提交柱状（18% 主蓝柱，峰值格渐变高亮） */
-.spark {
+.spark-caption {
+  margin-top: var(--soj-sp-16);
+  font-size: var(--soj-fs-13);
   display: flex;
-  align-items: flex-end;
-  gap: var(--soj-sp-6);
-  height: 44px;
-  margin-top: var(--soj-sp-14);
+  justify-content: space-between;
 }
-
+.spark {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--soj-sp-4);
+  font-size: var(--soj-fs-12);
+  color: var(--soj-ink-2);
+  text-align: center;
+  margin-top: var(--soj-sp-10);
+}
+.spark > div {
+  display: grid;
+  grid-template-rows: auto 48px auto;
+  align-items: end;
+  row-gap: var(--soj-sp-4);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 .spark i {
-  flex: 1;
-  border-radius: 4px 4px 2px 2px;
-  background: rgb(var(--soj-blue-rgb) / 0.18);
-  min-height: 3px;
-  transition: height 0.3s ease;
+  background: rgb(var(--soj-blue-rgb) / 0.2);
+  border-radius: 4px 4px 0 0;
 }
-
-.spark i.hi {
-  background: linear-gradient(180deg, var(--soj-blue-hi), var(--soj-blue-lo));
-}
-
-.spark-hint {
-  margin-top: var(--soj-sp-6);
-}
+.spark .today { color: var(--soj-blue-deep); font-weight: var(--soj-fw-emphasis); }
+.spark .today i { background: var(--soj-blue); }
 
 /* 常用标签 chips 换行间距（v3 tagchip margin sp-2 sp-4 sp-2 0） */
 /* 常用标签：五级层级色与题库列表统一（修复⑰，--lv 由全局 .lv-N 注入）；

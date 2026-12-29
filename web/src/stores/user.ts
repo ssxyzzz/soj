@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
+import { clearCodeDrafts } from '@/utils/codeDraft'
 import type { LevelBadgeInfo, UserPrefs } from '@/types'
 
 // 登录态持久化在 localStorage（soj_token / soj_nickname / soj_role / soj_perms）。
@@ -82,6 +83,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function setLogin(newToken: string, newNickname: string, newRole: string, newPerms: string[] = [], newUid = 0) {
+    if (uid.value !== newUid) clearCodeDrafts(uid.value)
     token.value = newToken
     uid.value = newUid
     nickname.value = newNickname
@@ -133,6 +135,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
+    clearCodeDrafts(uid.value)
     token.value = ''
     uid.value = 0
     nickname.value = ''

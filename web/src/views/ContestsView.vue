@@ -162,19 +162,19 @@ function openContest(c: ContestListItem) {
       </div>
 
     <template #aside>
-      <RailCard v-if="userStore.can('contest.bank.create')" ov="管理" class="aside-card">
+      <RailCard v-if="userStore.can('contest.bank.create')" class="aside-card">
         <template #title>
           <TipLabel label="赛事管理" tip="从题库挑选赛题成场；创建后可在详情页调整题目与各项设置" />
         </template>
         <el-button type="primary" class="rail-action" @click="showCreate = true">新建比赛</el-button>
       </RailCard>
 
-      <RailCard v-if="nextContest" ov="我的赛程" :title="`下一场 · ${nextContest.title}`" class="aside-card">
+      <RailCard v-if="nextContest" :title="`下一场 · ${nextContest.title}`" class="aside-card">
         <div class="soj-countdown">{{ countdown }}</div>
         <p class="hint center">{{ fmtShort(nextContest.start) }} 开赛</p>
       </RailCard>
 
-      <RailCard ov="说明" title="赛制与锁题" class="aside-card">
+      <RailCard title="赛制与锁题" class="aside-card">
         <div class="dim rule-text">
           <p>· OI 赛制：赛时正常评测但不出分，只记录提交次数；</p>
           <p>· 每题满分 100，编程题按测试点 / 子任务计分，客观题按题给分；</p>
