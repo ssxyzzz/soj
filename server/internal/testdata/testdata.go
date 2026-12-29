@@ -116,8 +116,8 @@ func (p *LocalFS) WriteFile(problemID int64, relPath string, data []byte) error 
 	return os.WriteFile(full, data, 0o644)
 }
 
-// MaxFileBytes 数据卷内单个文件的大小上限（v0.103 安全加固批）：判题、AI 助教、模板读取都把
-// 整个文件读进内存，此前 ReadAll 无界——导入整包上限放到 10GB 后，一个超大测试点就能把
+// MaxFileBytes 数据卷内单个文件的大小上限（v0.103 安全加固批）：判题答案比对按流读取。
+// 对仍需整文件读入内存的模板、AI 助教等路径，一个超大测试点就能把
 // 1g 内存上限的判题 / web 容器撑爆。取 256MB：现存最大测试点 143MB，留近一倍余量。
 // 导入 / 上传侧（repo.collectDataDir）超限即拒；本包读取侧超限报 ErrFileTooLarge、不读进内存。
 const MaxFileBytes = 256 << 20

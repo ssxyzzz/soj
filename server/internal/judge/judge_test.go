@@ -36,11 +36,18 @@ func TestWaker(t *testing.T) {
 	}
 }
 
+func compareText(t *testing.T, cmp outputComparer, a, b string) bool {
+	t.Helper()
+	equal, err := cmp.compare(strings.NewReader(a), strings.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return equal
+}
+
 func TestNormalizeOutput(t *testing.T) {
-	got := normalizeOutput("1 2  \r\n3\n\n\n")
-	want := "1 2\n3"
-	if got != want {
-		t.Errorf("normalizeOutput = %q, want %q", got, want)
+	if !compareText(t, outputComparer{}, "1 2  \r\n3\n\n\n", "1 2\n3") {
+		t.Error("应忽略行尾空白及文末换行")
 	}
 }
 
@@ -63,14 +70,7 @@ func TestTolerantEqual(t *testing.T) {
 		{"大小写敏感", "Yes", "yes", 1e-4, false},
 	}
 	for _, tc := range cases {
-		normalize := func(s string) string {
-			lines := strings.Split(s, "\n")
-			for i := range lines {
-				lines[i] = strings.TrimRight(lines[i], " \t\r")
-			}
-			return strings.TrimRight(strings.Join(lines, "\n"), "\n")
-		}
-		if got := tolerantEqual(normalize(tc.a), normalize(tc.b), tc.tol); got != tc.want {
+		if got := compareText(t, outputComparer{tolerant: true, tol: tc.tol}, tc.a, tc.b); got != tc.want {
 			t.Errorf("%s: tolerantEqual(%q, %q) = %v, want %v", tc.name, tc.a, tc.b, got, tc.want)
 		}
 	}
@@ -79,21 +79,21 @@ func TestTolerantEqual(t *testing.T) {
 func TestOutputComparerModes(t *testing.T) {
 	p := &repo.Problem{} // Compare 为空 = exact
 	exact := newOutputComparer(p)
-	if exact.equal("1\n", "1\n\n") != true {
+	if compareText(t, exact, "1\n", "1\n\n") != true {
 		t.Error("exact 应忽略文末换行")
 	}
-	if exact.equal("1.00001", "1.0") {
+	if compareText(t, exact, "1.00001", "1.0") {
 		t.Error("exact 不应有浮点容差")
 	}
 	p.Compare = "tolerant"
 	p.FloatTolerance = 1e-4
 	tol := newOutputComparer(p)
-	if !tol.equal("1.00001", "1.0") {
+	if !compareText(t, tol, "1.00001", "1.0") {
 		t.Error("tolerant 应按容差通过")
 	}
 	p.FloatTolerance = 0 // 非法值回退默认 1e-4
 	tol = newOutputComparer(p)
-	if !tol.equal("1.00001", "1.0") {
+	if !compareText(t, tol, "1.00001", "1.0") {
 		t.Error("tolerance 非法值应回退默认容差")
 	}
 }
@@ -149,7 +149,7 @@ func TestWAFileIOHint(t *testing.T) {
 
 func TestCaseVerdictMemoryLimit(t *testing.T) {
 	res := &sandbox.Result{Status: "Memory Limit Exceeded", ExitStatus: 9}
-	cs, status, msg := caseVerdict(res, "", "", outputComparer{})
+	cs, status, msg := caseVerdict(res)
 	if cs != "MLE" || status != repo.StatusMLE || !strings.Contains(msg, "栈空间上限与题目内存限制相同") || !strings.Contains(msg, "递归过深") {
 		t.Errorf("内存超限判定与提示异常：%s %s %q", cs, status, msg)
 	}
@@ -157,7 +157,6 @@ func TestCaseVerdictMemoryLimit(t *testing.T) {
 
 // 信号终止与自行非零退出应可区分，stderr 仅在非空时拼接。
 func TestCaseVerdictSignalHint(t *testing.T) {
-	cmp := outputComparer{}
 	cases := []struct {
 		name      string
 		res       sandbox.Result
@@ -202,7 +201,7 @@ func TestCaseVerdictSignalHint(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		_, _, got := caseVerdict(&c.res, "", "", cmp)
+		_, _, got := caseVerdict(&c.res)
 		for _, part := range c.wantParts {
 			if !strings.Contains(got, part) {
 				t.Errorf("%s: 明细 %q 缺少片段 %q", c.name, got, part)
@@ -213,7 +212,7 @@ func TestCaseVerdictSignalHint(t *testing.T) {
 		}
 	}
 	// StatusRE 契约：以上全部按 RE 收口
-	if _, st, _ := caseVerdict(&sandbox.Result{Status: "Signalled", ExitStatus: 11}, "", "", cmp); st != repo.StatusRE {
+	if _, st, _ := caseVerdict(&sandbox.Result{Status: "Signalled", ExitStatus: 11}); st != repo.StatusRE {
 		t.Errorf("Signalled 应收口为 %s，得到 %s", repo.StatusRE, st)
 	}
 }

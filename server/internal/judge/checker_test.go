@@ -31,7 +31,7 @@ func runResult(status string, exit int, stdout, stderr string) sandbox.Result {
 // 校验器命令契约：三个文件按 testlib 系顺序入参（输入、考生输出、答案）。
 func TestCheckerCmdOrder(t *testing.T) {
 	p := &repo.Problem{TimeLimitMS: 1000, MemoryLimitKB: 256}
-	cmd := checkerCmd(p, "fid-1", "3 4\n", "7\n", "SEVEN\n")
+	cmd := checkerCmd(p, "fid-1", sandbox.CopyContent("3 4\n"), sandbox.CopyContent("7\n"), sandbox.CopyContent("SEVEN\n"))
 	if got, want := strings.Join(cmd.Args, " "), "./main input output answer"; got != want {
 		t.Fatalf("Args = %q, want %q", got, want)
 	}
@@ -169,7 +169,7 @@ func TestCheckerTryRunWire(t *testing.T) {
 	}
 	run := func() (bool, string, error, bool) {
 		sent.Cmd = nil
-		return cr.tryRun(context.Background(), "fid-9", repo.CaseMeta{Index: 2}, "1 2\n", "3\n", "THREE\n")
+		return cr.tryRun(context.Background(), "fid-9", sandbox.CopyContent("1 2\n"), sandbox.CopyContent("3\n"), sandbox.CopyContent("THREE\n"))
 	}
 
 	ok, msg, sysErr, retry := run()

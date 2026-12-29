@@ -49,7 +49,7 @@ fi
 
 # G4：copyOutCached 获取点允许名单（v0.97.9 File Error 事故的复发路径封死）——
 # 沙箱文件仓库的缓存获取只允许出现在 judge/judge.go（释放单点 releaseResultFiles /
-# releaseBinary 同文件）与 sandbox 包（结构体定义）。别处新增获取点即 fail：先接好
+# releaseFile 同文件）与 sandbox 包（结构体定义）。别处新增获取点即 fail：先接好
 # 释放路径（defer 删 fileId），再 consciously 把文件加进本名单。判后即清 + 沙箱侧
 # -file-timeout TTL 是现状不变量，别在别的文件里开无释放的获取口。
 g4=$(grep -rn 'CopyOutCached' server/internal --include='*.go' 2>/dev/null \

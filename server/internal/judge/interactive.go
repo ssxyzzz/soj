@@ -152,8 +152,8 @@ func (j *Judger) evaluateInteractive(ctx context.Context, sub *repo.Submission, 
 			continue
 		}
 		// 交互器未判过：若是选手侧超限/崩溃，按选手状态计（TLE/MLE/RE 更有诊断价值）
-		if userRes.Status == "Time Limit Exceeded" || userRes.Status == "Memory Limit Exceeded" {
-			cs, fs, reason := caseVerdict(userRes, "", "", outputComparer{})
+		if userRes.Status == "Time Limit Exceeded" || userRes.Status == "Memory Limit Exceeded" || userRes.Status == repo.StatusOLE {
+			cs, fs, reason := caseVerdict(userRes)
 			detail = append(detail, &repo.CaseResult{Index: tc.Index, Status: cs, TimeMS: t, MemKB: m, Msg: reason})
 			prog.Add(detail[len(detail)-1])
 			if failStatus == "" {

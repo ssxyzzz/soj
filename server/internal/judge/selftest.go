@@ -6,6 +6,7 @@ package judge
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"soj/internal/lang"
@@ -13,11 +14,8 @@ import (
 	"soj/internal/sandbox"
 )
 
-// 自测运行的资源上限：输出管道 1MB（超出截断）、展示再截 64KB，
-// 时限取题目配置但墙钟至少 3s（给解释型语言启动留余地）。
+// 自测沿用正式判题的输出上限，页面仅拉取和展示开头 64 KiB。
 const (
-	selfTestStdoutMax  = 1 << 20
-	selfTestStderrMax  = 64 << 10
 	selfTestShowMax    = 64 << 10
 	selfTestClockFloor = 3 * time.Second
 )
@@ -47,35 +45,40 @@ func (j *Judger) SelfTestRun(ctx context.Context, langName, code, input string, 
 		if status != "" {
 			return &SelfTestResult{Status: repo.StatusCompileError, Stderr: info}, nil
 		}
-		defer j.releaseBinary(fileID)
+		defer j.releaseFile(fileID)
 	}
 	cmd := newRunCmd(l.RunArgs, tlMS, memKB)
 	cmd.ClockLimit = max(cmd.ClockLimit, int64(selfTestClockFloor))
-	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
-	cmd.Files = []sandbox.File{
-		sandbox.Stdin(input),
-		sandbox.Pipe("stdout", selfTestStdoutMax),
-		sandbox.Pipe("stderr", selfTestStderrMax),
-	}
-	cmd.CopyOut = []string{"stdout", "stderr"}
-	if l.NeedCompile {
-		cmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
-	} else {
-		cmd.CopyIn = map[string]sandbox.CopyFile{l.SourceFile: sandbox.CopyContent(code)}
-	}
-	results, err := j.Sandbox.Run(ctx, []sandbox.Cmd{cmd})
-	if err != nil || len(results) == 0 {
+	r, err := j.runProgram(ctx, cmd, l, fileID, code, sandbox.CopyContent(input), fileIOParams{})
+	if err != nil {
 		return nil, err
 	}
-	r := results[0]
-	out := r.Stdout()
+	defer j.releaseResultFiles(r)
+	var out string
+	if id, ok := r.FileID("stdout"); ok {
+		readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		// 超限时沙箱会多存 1 字节作为 OLE 依据。
+		body, err := j.Sandbox.OpenFile(readCtx, id, maxStdout+1)
+		if err != nil {
+			return nil, err
+		}
+		defer body.Close()
+		data, err := io.ReadAll(io.LimitReader(body, selfTestShowMax+1))
+		if err != nil {
+			return nil, err
+		}
+		out = string(data)
+	} else {
+		out = r.Stdout()
+	}
 	res := &SelfTestResult{
 		Status: r.Status,
-		Stdout: truncate(out, selfTestShowMax),
+		Stdout: out[:min(len(out), selfTestShowMax)],
 		Stderr: truncate(r.Stderr(), selfTestShowMax/4),
 		TimeMS: int(r.Time / int64(time.Millisecond)),
 		MemKB:  int(r.Memory / 1024),
 	}
-	res.Truncated = len(out) > len(res.Stdout)
+	res.Truncated = len(out) > selfTestShowMax
 	return res, nil
 }

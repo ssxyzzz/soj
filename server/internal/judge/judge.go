@@ -13,8 +13,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -29,7 +29,7 @@ import (
 const (
 	compileCPULimit    = 30 * int64(time.Second)
 	compileMemoryLimit = 1 << 30 // 1GiB
-	maxStdout          = 64 << 20
+	maxStdout          = 256 << 20
 	maxStderr          = 1 << 20
 	pollInterval       = time.Second
 	// 沙箱假死熔断（v0.66 批②）：连续 N 份 System Error 即暂停领取转入探测
@@ -342,7 +342,7 @@ func (j *Judger) evaluate(ctx context.Context, sub *repo.Submission) (status str
 			return compileStatus, 0, 0, 0, compileInfo, nil
 		}
 		fileID = id
-		defer j.releaseBinary(fileID)
+		defer j.releaseFile(fileID)
 		// 编译可能耗时数十秒，编译完再查一次取消/租约
 		if cancelReq, lost := j.checkStop(ctx, sub); lost {
 			return statusLeaseLost, 0, 0, 0, "", nil
@@ -403,57 +403,6 @@ func (s *evalState) observe(res *sandbox.Result) (timeMS, memKB int) {
 	return timeMS, memKB
 }
 
-// outputComparer 输出比对器：按题目比对模式判定选手输出与答案是否等价。
-// exact = 现状语义（normalizeOutput 后全文比对，行尾空白/文末换行无关）；
-// tolerant = 在 normalize 后按空白分词逐 token 比较，数字 token 按容差比较。
-type outputComparer struct {
-	tolerant bool
-	tol      float64
-}
-
-func newOutputComparer(p *repo.Problem) outputComparer {
-	c := outputComparer{}
-	if p.Compare == repo.CompareTolerant {
-		c.tolerant = true
-		c.tol = p.FloatTolerance
-		if c.tol <= 0 {
-			c.tol = repo.DefaultFloatTolerance
-		}
-	}
-	return c
-}
-
-func (c outputComparer) equal(out, ans string) bool {
-	outN, ansN := normalizeOutput(out), normalizeOutput(ans)
-	if !c.tolerant {
-		return outN == ansN
-	}
-	return tolerantEqual(outN, ansN, c.tol)
-}
-
-// tolerantEqual 分词比对：按空白切分后逐 token 比较；两侧都是合法数字时按容差判定，
-// 否则精确比较。token 数不同直接不等。
-func tolerantEqual(a, b string, tol float64) bool {
-	ta, tb := strings.Fields(a), strings.Fields(b)
-	if len(ta) != len(tb) {
-		return false
-	}
-	for i := range ta {
-		na, errA := strconv.ParseFloat(ta[i], 64)
-		nb, errB := strconv.ParseFloat(tb[i], 64)
-		if errA == nil && errB == nil {
-			if math.Abs(na-nb) > tol {
-				return false
-			}
-			continue
-		}
-		if ta[i] != tb[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // signalHints 把沙箱 Signalled 状态的信号编号翻成选手能读懂的成因提示。
 // 只覆盖选手代码实际会触发的常见信号面，未收录信号回退「异常信号 N」。
 // （信号编号即 go-judge Signalled 状态下的 ExitStatus 约定值）
@@ -479,13 +428,8 @@ func signalName(sig int) string {
 
 // caseVerdict 把沙箱单点结果归一为 (点位状态缩写, 终止状态, 原因)。
 // 终止状态非空表示该点导致整份提交按此状态失败（单点模式用）。
-func caseVerdict(res *sandbox.Result, progOut, ans string, cmp outputComparer) (caseStatus, finalStatus, reason string) {
+func caseVerdict(res *sandbox.Result) (caseStatus, finalStatus, reason string) {
 	switch res.Status {
-	case "Accepted":
-		if !cmp.equal(progOut, ans) {
-			return "WA", repo.StatusWrongAnswer, "输出与答案不一致"
-		}
-		return "AC", "", ""
 	case "Time Limit Exceeded":
 		return "TLE", repo.StatusTLE, "超出时间限制"
 	case "Memory Limit Exceeded":
@@ -503,8 +447,13 @@ func caseVerdict(res *sandbox.Result, progOut, ans string, cmp outputComparer) (
 			msg += "；stderr: " + truncate(s, 512)
 		}
 		return "RE", repo.StatusRE, msg
-	case "Output Limit Exceeded":
-		return "OLE", repo.StatusRE, "输出超过限制"
+	case repo.StatusOLE:
+		for _, f := range res.FileErrors {
+			if f.Name == "stderr" && f.Type == "CollectSizeExceeded" {
+				return "OLE", repo.StatusOLE, "标准错误输出超过 1 MiB"
+			}
+		}
+		return "OLE", repo.StatusOLE, "输出超过 256 MiB 限制"
 	default:
 		reason := "沙箱状态异常: " + res.Status
 		if res.Error != "" {
@@ -522,90 +471,85 @@ type fileIOParams struct {
 	outName string
 }
 
-// programOutput 取考生输出：优先响应内联内容；copyOutCached 形态（大输出走沙箱文件
-// 缓存、不经 /run 响应 JSON——MB 级输出会撑爆响应读取上限）按 fileID 拉取。
-// 只读不删：缓存文件的删除统一由 judgeCase 出口的 releaseResultFiles 收口（本函数
-// 原本的「取完即删」只在 AC 路径走到，正是 v0.97.9 前缓存泄漏的根因）。
-// err 非 nil 为基础设施错误（调用方判 System Error）。
-func (j *Judger) programOutput(ctx context.Context, res *sandbox.Result, fio fileIOParams) (string, bool, error) {
-	name := "stdout"
+// 文件 IO 的题目答案走独立的描述符，程序直接写 stdout 的内容不参与判分。
+func (fio fileIOParams) answerKey() string {
 	if fio.enabled {
-		name = fio.outName
+		return "answer"
 	}
-	if s, ok := res.Files[name]; ok {
-		return sandbox.DecodeContent(s), true, nil
-	}
-	id, ok := res.FileID(name)
-	if !ok {
-		return "", false, nil
-	}
-	fctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	data, err := j.Sandbox.FetchFile(fctx, id, maxStdout)
-	if err != nil {
-		return "", false, fmt.Errorf("拉取考生输出失败: %w", err)
-	}
-	return string(data), true, nil
+	return "stdout"
 }
 
-// releaseResultFiles 删除测试点结果里全部 copyOutCached 缓存文件（best-effort）。
-// 单点文件秒级生命周期：判定读取完即无用，逐个删除失败仅告警不中断（沙箱侧还有
-// -file-timeout TTL 兜底，见 docker-compose sandbox command）。
+// 成功、非 AC、取消、读取或比对失败时都清理本次运行的缓存文件。
 func (j *Judger) releaseResultFiles(res *sandbox.Result) {
-	for name, id := range res.FileIDs {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := j.Sandbox.DeleteFile(ctx, id)
-		cancel()
-		if err != nil {
-			slog.Warn("清理测试点缓存文件失败", "component", "judge", "file", name, "error", err)
-		}
+	for _, id := range res.FileIDs {
+		j.releaseFile(id)
 	}
 }
 
-// judgeCase 单测试点判定核心（v0.5.4 ③ 去重：evaluatePoints 与 evaluateSubtasks 原各持一份同构实现）。
-// input 为该点输入内容（runOne 已读，透传给 checker，省一次重复读盘——快赢批⑤）。
-// 返回 caseStatus（明细行）/ finalStatus（整体终态，空 = 继续）/ reason；err 非 nil 为致命错误
-// （答案读取/校验器异常），由调用方整体判 System Error。
-//
-// 缓存文件统一释放（v0.97.9）：defer 单出口，结果里全部 copyOutCached 文件
-// （stdio 的 stdout、文件 IO 的 stdout+输出文件）判定读取完毕即删。此前只有
-// programOutput 拉取路径删除且只在 AC 路径走到——非 AC 点（TLE/MLE/RE）的 stdout
-// 缓存在沙箱文件仓库（/dev/shm/go-judge）只进不出，仓库塞满后编译批量 File Error
-// （生产 2026-11-15 实锤：2.5 天攒满 256MB，所有 C/C++ 提交 CE）。
-func (j *Judger) judgeCase(ctx context.Context, tc repo.CaseMeta, res *sandbox.Result, input string, problem *repo.Problem, cmp outputComparer, chk *checkerRunner, fio fileIOParams) (caseStatus, finalStatus, reason string, err error) {
+// judgeCase 对成功执行的程序逐流判分，失败时直接采用沙箱判定。
+// 所有路径共用同一个释放点，校验器结束前保留选手的输出文件。
+func (j *Judger) judgeCase(ctx context.Context, tc repo.CaseMeta, res *sandbox.Result, input sandbox.CopyFile, problem *repo.Problem, cmp outputComparer, chk *checkerRunner, fio fileIOParams) (caseStatus, finalStatus, reason string, err error) {
 	defer j.releaseResultFiles(res)
+	defer j.releaseData(input)
 	if res.Status != "Accepted" {
-		if fio.enabled && res.Status == "File Error" {
-			// 文件模式：CopyOut 收集不到配置的输出文件（程序未写/freopen 名字错）
-			return "WA", repo.StatusWrongAnswer, fmt.Sprintf("未生成输出文件 %s", fio.outName), nil
-		}
-		caseStatus, finalStatus, reason = caseVerdict(res, res.Stdout(), "", cmp)
+		caseStatus, finalStatus, reason = caseVerdict(res)
 		return caseStatus, finalStatus, reason, nil
 	}
-	progOut, progOK, perr := j.programOutput(ctx, res, fio)
-	if perr != nil {
-		return "", "", "", fmt.Errorf("读取考生输出失败: %w", perr)
-	}
-	if !progOK {
-		return "WA", repo.StatusWrongAnswer, fmt.Sprintf("未生成输出文件 %s", fio.outName), nil
-	}
-	ans, err := testdata.ReadAll(j.Provider, problem.ID, tc.AnsName)
-	if err != nil {
-		return "", "", "", fmt.Errorf("读取答案文件失败: %w", err)
+	key := fio.answerKey()
+	id, ok := res.FileID(key)
+	if !ok || id == "" {
+		return "", "", "", fmt.Errorf("沙箱缺少输出流 %s", key)
 	}
 	if chk != nil {
-		ok, msg, serr := chk.run(ctx, tc, input, string(ans), progOut)
-		if serr != nil {
-			// 带测试点序号：校验器故障 / 崩溃时定位坏在哪个点上
-			return "", "", "", fmt.Errorf("测试点 %d 校验器异常: %w", tc.Index, serr)
+		ans, err := j.stageData(ctx, problem.ID, tc.AnsName, tc.AnsSize)
+		if err != nil {
+			return "", "", "", fmt.Errorf("读取答案文件: %w", err)
 		}
-		if ok {
-			return "AC", "", "", nil
+		defer j.releaseData(ans)
+		passed, msg, err := chk.run(ctx, input, ans, sandbox.CopyFile{FileID: id})
+		if err != nil {
+			return "", "", "", fmt.Errorf("测试点 %d 校验器异常: %w", tc.Index, err)
 		}
-		return "WA", repo.StatusWrongAnswer, msg, nil
+		if !passed {
+			return "WA", repo.StatusWrongAnswer, msg, nil
+		}
+		return "AC", "", "", nil
 	}
-	caseStatus, finalStatus, reason = caseVerdict(res, progOut, string(ans), cmp)
-	return caseStatus, finalStatus, reason, nil
+
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := j.Sandbox.OpenFile(readCtx, id, maxStdout)
+	if errors.Is(err, sandbox.ErrOutputTooLarge) {
+		return "OLE", repo.StatusOLE, "输出超过 256 MiB 限制", nil
+	}
+	if err != nil {
+		return "", "", "", fmt.Errorf("拉取考生输出失败: %w", err)
+	}
+	defer out.Close()
+	ans, err := j.Provider.Open(problem.ID, tc.AnsName)
+	if err != nil {
+		return "", "", "", fmt.Errorf("读取答案文件: %w", err)
+	}
+	defer ans.Close()
+	bounded := &io.LimitedReader{R: ans, N: testdata.MaxFileBytes + 1}
+	output := &io.LimitedReader{R: out, N: maxStdout + 1}
+	passed, err := cmp.compare(output, bounded)
+	if errors.Is(err, sandbox.ErrOutputTooLarge) {
+		return "OLE", repo.StatusOLE, "输出超过 256 MiB 限制", nil
+	}
+	if err != nil {
+		return "", "", "", fmt.Errorf("比对输出失败: %w", err)
+	}
+	if bounded.N == 0 {
+		return "", "", "", testdata.ErrFileTooLarge
+	}
+	if !passed {
+		if fio.enabled && output.N == maxStdout+1 {
+			return "WA", repo.StatusWrongAnswer, fmt.Sprintf("未向 %s 写入答案", fio.outName), nil
+		}
+		return "WA", repo.StatusWrongAnswer, "输出与答案不一致", nil
+	}
+	return "AC", "", "", nil
 }
 
 // evaluatePoints 单点等分模式：每点 100/n 分，按通过点数给分。全量评测——任何测试点
@@ -849,46 +793,72 @@ func newRunCmd(args []string, timeMS, memoryKB int) sandbox.Cmd {
 	}
 }
 
-// runOne 执行单个测试点；input 一并返回（judgeCase 的 checker 需要输入文件，
-// 复用本函数已读内容，省一次重复读盘——快赢批⑤）。
-func (j *Judger) runOne(ctx context.Context, l *lang.Language, fileID, code string, tc repo.CaseMeta, p *repo.Problem, fio fileIOParams) (*sandbox.Result, string, error) {
-	input, err := testdata.ReadAll(j.Provider, p.ID, tc.InName)
+// runOne 成功后把输入和全部输出文件的所有权交给 judgeCase。
+func (j *Judger) runOne(ctx context.Context, l *lang.Language, fileID, code string, tc repo.CaseMeta, p *repo.Problem, fio fileIOParams) (*sandbox.Result, sandbox.CopyFile, error) {
+	input, err := j.stageData(ctx, p.ID, tc.InName, tc.InSize)
 	if err != nil {
-		return nil, "", fmt.Errorf("读取输入文件: %w", err)
+		return nil, sandbox.CopyFile{}, fmt.Errorf("读取输入文件: %w", err)
 	}
 	cmd := newRunCmd(l.RunArgs, p.TimeLimitMS, p.MemoryLimitKB)
-	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
-	cmd.Files = []sandbox.File{
-		sandbox.Stdin(string(input)),      // 文件模式下程序不读 stdin，占位保持 fd 结构
-		sandbox.Pipe("stdout", maxStdout), // 文件模式下 stdout 仅留存展示，不参与比对
-		sandbox.Pipe("stderr", maxStderr),
+	r, err := j.runProgram(ctx, cmd, l, fileID, code, input, fio)
+	if err != nil {
+		j.releaseData(input)
+		return nil, sandbox.CopyFile{}, err
 	}
-	cmd.CopyOut = []string{"stderr"}
-	// 大输出走沙箱文件缓存，避免内联结果撑爆 /run 响应读取上限。
-	cmd.CopyOutCached = []string{"stdout"}
+	return r, input, nil
+}
+
+// runProgram 共用正式判题和自测的输出配置。答案经文件仓库读取，禁止大输出内联到 JSON。
+// 调用方使用完返回的结果后必须执行 releaseResultFiles。
+func (j *Judger) runProgram(ctx context.Context, cmd sandbox.Cmd, l *lang.Language, fileID, code string, input sandbox.CopyFile, fio fileIOParams) (*sandbox.Result, error) {
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
 	if l.NeedCompile {
 		cmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
 	} else {
 		cmd.CopyIn = map[string]sandbox.CopyFile{l.SourceFile: sandbox.CopyContent(code)}
 	}
+	cmd.Files = []sandbox.File{
+		{Content: input.Content, FileID: input.FileID},
+		sandbox.Pipe("stdout", maxStdout),
+		sandbox.Pipe("stderr", maxStderr),
+	}
+	cmd.CopyOut = []string{"stderr"}
+	cmd.CopyOutCached = []string{"stdout"}
 	if fio.enabled {
-		// 文件 IO：测试点输入按题目配置的文件名拷入工作目录，
-		// 程序 freopen 读入、把答案写到输出文件名，判题收集该文件比对（同样走缓存形态）
-		cmd.CopyIn[fio.inName] = sandbox.CopyContent(string(input))
-		cmd.CopyOutCached = append(cmd.CopyOutCached, fio.outName)
+		// 指定文件名接独立管道，freopen/ofstream/open 按原名顺序写入。
+		// 普通 stdout 不参与比对，漏写文件重定向的程序无法借此提交答案。
+		cmd.CopyIn[fio.outName] = descriptorLink(len(cmd.Files))
+		cmd.Files = append(cmd.Files, sandbox.Pipe(fio.answerKey(), maxStdout))
+		cmd.CopyOutCached = append(cmd.CopyOutCached, fio.answerKey())
+		bindData(&cmd, fio.inName, input)
 	}
 	results, err := j.Sandbox.Run(ctx, []sandbox.Cmd{cmd})
-	if err != nil || len(results) == 0 {
-		return nil, string(input), err
+	if err != nil {
+		return nil, err
 	}
-	return &results[0], string(input), nil
+	if len(results) != 1 {
+		for i := range results {
+			j.releaseResultFiles(&results[i])
+		}
+		return nil, errors.New("沙箱返回结果数量异常")
+	}
+	r := &results[0]
+	// go-judge 遇到超限后继续排空管道。若程序此后超时或异常退出，
+	// 顶层状态只保留退出原因，fileError 仍记录了已经发生的输出超限。
+	for _, f := range r.FileErrors {
+		if f.Type == "CollectSizeExceeded" {
+			r.Status = repo.StatusOLE
+			break
+		}
+	}
+	return r, nil
 }
 
-func (j *Judger) releaseBinary(fileID string) {
+func (j *Judger) releaseFile(fileID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := j.Sandbox.DeleteFile(ctx, fileID); err != nil {
-		slog.Warn("清理编译产物失败", "component", "judge", "file", fileID, "error", err)
+		slog.Warn("清理沙箱文件失败", "component", "judge", "file", fileID, "error", err)
 	}
 }
 
@@ -897,15 +867,6 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
-}
-
-// normalizeOutput 忽略每行行尾空白与文末空行后比较，是 OJ 常见的宽松比较。
-func normalizeOutput(s string) string {
-	lines := strings.Split(s, "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " \t\r")
-	}
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
 // waFileIOHint stdio 判题 WA 时的针对性提示：仅当本题不启用文件 IO 且源码

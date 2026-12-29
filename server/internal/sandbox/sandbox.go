@@ -7,26 +7,25 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
 
-// File 描述 stdio（stdin/stdout/stderr）三者的去向。
-// go-judge 语义：含 content 的条目被物化为绑定到该 fd 的文件；
-// 仅 name+max 的条目是内存收集管道（输出捕获必须用这种）。
-// 因此 stdin 用 Stdin()（内容可为空但字段必须存在），stdout/stderr 用 Pipe()。
-//
-// 跨 cmd 的命名管道（交互题）：生产端 Pipe(name, max)、消费端 PipeReader(name)。
-// 实测（go-judge v1.13.3）两端都必须显式带 max 键——消费端 max:0 也必须出现，
-// 否则 400 "file type is not valid"；故 Max 用指针而非 int64+omitempty。
+// File 按下标绑定文件描述符。只有显式传 pipe:true 的收集器才在选手进程外排空输出。
+// 省略时 go-judge 默认让选手写 tmpfs，文件页会计入选手内存。
 type File struct {
+	Pipe    bool    `json:"pipe,omitempty"`
+	FileID  string  `json:"fileId,omitempty"`
 	Content *string `json:"content,omitempty"`
 	Name    string  `json:"name,omitempty"`
 	Max     *int64  `json:"max,omitempty"`
@@ -36,32 +35,27 @@ type File struct {
 // 空对象会被沙箱以 400 拒绝）。
 func Stdin(content string) File { return File{Content: &content} }
 
-// Pipe 声明一个内存收集管道（用于捕获 stdout/stderr），同时可作为命名管道的生产端。
-func Pipe(name string, max int64) File { return File{Name: name, Max: &max} }
+// Pipe 将输出经管道交给 go-judge 收集。max 限制累计字节数。
+func Pipe(name string, max int64) File { return File{Name: name, Max: &max, Pipe: true} }
 
 // Null 不指定的 fd（JSON 序列化为 null）：交互题里由 pipeMapping 接管 stdin/stdout 时用。
 func Null() File { return File{} }
 
 // MarshalJSON 零值 File 输出 null——go-judge 对映射接管的 fd 要求未指定而非空对象。
 func (f File) MarshalJSON() ([]byte, error) {
-	if f.Content == nil && f.Name == "" && f.Max == nil {
+	if f.Content == nil && f.Name == "" && f.Max == nil && f.FileID == "" {
 		return []byte("null"), nil
 	}
 	type alias File
 	return json.Marshal(alias(f))
 }
 
-// PipeReader 命名管道的消费端（另一个 cmd 以此名字 Pipe 生产）。
-func PipeReader(name string) File {
-	zero := int64(0)
-	return File{Name: name, Max: &zero}
-}
-
-// CopyFile 描述 copyIn 的文件来源：内容或已缓存的 fileId 二选一。
+// CopyFile 为 copyIn 提供内容、缓存文件编号或符号链接，三选一。
 // Content 与 File.Content 同理用指针：string+omitempty 会把「空内容的合法拷入」
 // （如文件 IO 模式下 0 字节的测试点输入）整个丢成 {}，被沙箱以 400 拒绝
 // （2026-10-27 比赛文件 IO 判题 System Error 的根因）。经 CopyContent 构造。
 type CopyFile struct {
+	Symlink string  `json:"symlink,omitempty"`
 	Content *string `json:"content,omitempty"`
 	FileID  string  `json:"fileId,omitempty"`
 }
@@ -80,7 +74,13 @@ type Cmd struct {
 	ProcLimit     int64               `json:"procLimit,omitempty"`
 	CopyIn        map[string]CopyFile `json:"copyIn,omitempty"`
 	CopyOut       []string            `json:"copyOut,omitempty"`
-	CopyOutCached []string            `json:"copyOutCached,omitempty"` // 编译产物以 fileId 形式缓存
+	CopyOutCached []string            `json:"copyOutCached,omitempty"` // 编译产物与大输出以 fileId 形式缓存
+}
+
+// FileError 由 go-judge 指明错误所在的输出流。
+type FileError struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // Result 中 Time 为纳秒、Memory 为字节（go-judge 约定）；
@@ -88,8 +88,9 @@ type Cmd struct {
 // Output Limit Exceeded / Non Zero Exit Status / Signalled / File Error /
 // Dangerous Syscall / Internal Error（其中 Accepted 表示退出码为 0 且未超限）。
 type Result struct {
-	Status     string `json:"status"`
-	ExitStatus int    `json:"exitStatus"`
+	FileErrors []FileError `json:"fileError"`
+	Status     string      `json:"status"`
+	ExitStatus int         `json:"exitStatus"`
 	// Error go-judge 附加的错误说明：File Error 时给出根因（如文件仓库写满的
 	// "no space left on device"）。此前不解析，File Error 只报状态不报原因，
 	// 生产排查只能登机看 /dev/shm——2026-11-15 实锤后随缓存泄漏修复一并接上。
@@ -194,6 +195,17 @@ func (c *Client) RunPiped(ctx context.Context, cmds []Cmd, pipes []PipeMap) ([]R
 			return nil, fmt.Errorf("沙箱命令内存上限无效")
 		}
 		bytesNeeded += cmd.MemoryLimit
+		// 大输出经管道写入磁盘文件仓库。按最坏写入量为在途页缓存留额，
+		// 不把额度加进选手的 memoryLimit。编译产物及小诊断走容器预留。
+		for _, f := range cmd.Files {
+			if !f.Pipe || f.Max == nil || !slices.Contains(cmd.CopyOutCached, f.Name) {
+				continue
+			}
+			if *f.Max <= 0 || *f.Max > math.MaxInt64-bytesNeeded {
+				return nil, fmt.Errorf("沙箱输出预算无效")
+			}
+			bytesNeeded += *f.Max
+		}
 		clock = max(clock, cmd.ClockLimit)
 	}
 	// 墙钟加调度和 IO 余量，排队时间不占执行时限，调用方的取消仍优先。
@@ -233,7 +245,12 @@ func (c *Client) RunPiped(ctx context.Context, cmds []Cmd, pipes []PipeMap) ([]R
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// 两个进程各可有 1 MiB 诊断，JSON 转义最坏每字节 6 字节。答案始终走文件。
+	const maxReply = 13 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
+	if len(data) > maxReply {
+		return nil, fmt.Errorf("沙箱响应超过上限")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -255,10 +272,11 @@ func (c *Client) RunPiped(ctx context.Context, cmds []Cmd, pipes []PipeMap) ([]R
 	return nil, fmt.Errorf("无法解析沙箱响应: %s", truncate(string(data), 512))
 }
 
-// FetchFile 取回 copyOutCached 缓存的文件内容（原始字节直传，不经 /run 响应的 JSON 信封——
-// MB 级考生输出若内联在响应里会撑爆响应读取上限）。max 为内容字节上限，超出报错
-// （正常不会触发：收集管道的 Max 已先行封顶）。
-func (c *Client) FetchFile(ctx context.Context, fileID string, max int64) ([]byte, error) {
+// OpenFile 打开缓存文件的原始响应流。调用方负责关闭并在外层释放 fileId。
+func (c *Client) OpenFile(ctx context.Context, fileID string, max int64) (io.ReadCloser, error) {
+	if max < 0 || max == math.MaxInt64 {
+		return nil, errors.New("沙箱读取上限无效")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/file/"+url.PathEscape(fileID), nil)
 	if err != nil {
 		return nil, err
@@ -267,21 +285,70 @@ func (c *Client) FetchFile(ctx context.Context, fileID string, max int64) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
 		return nil, fmt.Errorf("拉取沙箱文件返回 %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
-	if err != nil {
-		return nil, err
+	if resp.ContentLength > max {
+		resp.Body.Close()
+		return nil, ErrOutputTooLarge
 	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("沙箱文件超过 %d 字节上限", max)
-	}
-	return data, nil
+	return &outputStream{ReadCloser: resp.Body, remaining: max}, nil
 }
 
-// DeleteFile 释放 copyOutCached 缓存的编译产物。
+var ErrOutputTooLarge = errors.New("沙箱输出超过上限")
+
+// 也校验无 Content-Length 的响应。恰好读满时仍允许 EOF。
+type outputStream struct {
+	io.ReadCloser
+	remaining int64
+}
+
+func (s *outputStream) Read(buf []byte) (int, error) {
+	n, err := s.ReadCloser.Read(buf[:min(int64(len(buf)), s.remaining+1)])
+	if int64(n) > s.remaining {
+		return 0, ErrOutputTooLarge
+	}
+	s.remaining -= int64(n)
+	return n, err
+}
+
+// UploadFile 以一段固定的 multipart 头尾包住有界数据流，避免把大文件复制进 JSON。
+// 调用方持有返回的临时 fileId，使用完毕后删除。
+func (c *Client) UploadFile(ctx context.Context, src io.Reader, size int64) (string, error) {
+	var envelope bytes.Buffer
+	mw := multipart.NewWriter(&envelope)
+	if _, err := mw.CreateFormFile("file", "data"); err != nil {
+		return "", err
+	}
+	split := envelope.Len()
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+	header, tail := envelope.Bytes()[:split], envelope.Bytes()[split:]
+	body := io.MultiReader(bytes.NewReader(header), io.LimitReader(src, size), bytes.NewReader(tail))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/file", body)
+	if err != nil {
+		return "", err
+	}
+	req.ContentLength = size + int64(envelope.Len())
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("上传沙箱文件返回 %d", resp.StatusCode)
+	}
+	var id string
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id == "" {
+		return "", fmt.Errorf("沙箱未返回文件编号")
+	}
+	return id, nil
+}
+
+// DeleteFile 释放临时数据、编译产物或输出缓存。
 func (c *Client) DeleteFile(ctx context.Context, fileID string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/file/"+url.PathEscape(fileID), nil)
 	if err != nil {

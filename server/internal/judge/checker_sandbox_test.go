@@ -40,14 +40,14 @@ func TestCheckerSandboxMatrix(t *testing.T) {
 			t.Fatalf("校验器编译失败：status %q，info %s，err %v（testlib 各例编译失败说明沙箱镜像没带 testlib.h，需重建）",
 				status, truncate(info, 300), err)
 		}
-		t.Cleanup(func() { j.releaseBinary(fileID) })
+		t.Cleanup(func() { j.releaseFile(fileID) })
 		return fileID
 	}
 	const in, ans = "1 2\n", "3\n"
 	run := func(t *testing.T, fileID, stdout string) (bool, string, error, bool) {
 		t.Helper()
 		cr := &checkerRunner{j: j, p: &repo.Problem{TimeLimitMS: 300, MemoryLimitKB: 262144}}
-		return cr.tryRun(ctx, fileID, repo.CaseMeta{Index: 1}, in, ans, stdout)
+		return cr.tryRun(ctx, fileID, sandbox.CopyContent(in), sandbox.CopyContent(ans), sandbox.CopyContent(stdout))
 	}
 
 	const testlibCmp = `#include "testlib.h"

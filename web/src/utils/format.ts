@@ -29,7 +29,7 @@ export const statusMap: Record<string, StatusStyle> = {
   TLE: { label: '超时', type: 'danger', dot: 'yellow', abbr: 'TLE' },
   MLE: { label: '超内存', type: 'danger', dot: 'yellow', abbr: 'MLE' },
   RE: { label: '运行错误', type: 'danger', dot: 'red', abbr: 'RE' },
-  OLE: { label: '答案超长', type: 'warning', dot: 'yellow', abbr: 'OLE' },
+  OLE: { label: '输出超限', type: 'warning', dot: 'yellow', abbr: 'OLE' },
   SE: { label: '系统错误', type: 'info', dot: 'gray', abbr: 'SE' },
 }
 
@@ -67,7 +67,7 @@ const statusDocMap: Record<string, StatusDoc> = {
   },
   'Output Limit Exceeded': {
     meaning: '输出超过限制',
-    cause: '可能存在死循环输出，检查输出是否无边界的循环',
+    cause: '每个测试点的标准输出和答案文件各限 256 MiB，标准错误限 1 MiB。请检查循环和调试输出',
   },
   'System Error': {
     meaning: '系统错误',

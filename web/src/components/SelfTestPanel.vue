@@ -66,7 +66,7 @@ const norm = (s: string) =>
     .trim()
 
 function passOf(g: SelfGroup): boolean | null {
-  if (!g.result || !g.expected.trim()) return null
+  if (!g.result || g.result.truncated || !g.expected.trim()) return null
   return norm(g.result.stdout) === norm(g.expected) && g.result.status === 'Accepted'
 }
 
@@ -105,7 +105,7 @@ async function runAll() {
         <span v-if="g.running" class="stest-meta">运行中…</span>
         <span v-else-if="g.result" class="stest-meta">
           {{ g.result.status }} · {{ g.result.time_ms }}ms · {{ g.result.mem_kb }}KB
-          <template v-if="g.result.truncated">（输出过长已截断）</template>
+          <template v-if="g.result.truncated">（仅展示前 64 KiB，未比对期望输出）</template>
           <template v-if="passOf(g) !== null">
             ·
             <b :class="passOf(g) ? 'pass' : 'fail'">{{

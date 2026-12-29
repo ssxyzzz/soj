@@ -63,12 +63,12 @@ func (cr *checkerRunner) ensureCompiled(ctx context.Context) (string, error) {
 
 // run 执行校验器，返回 (通过, 失败原因, 系统错误)。
 // input 由 runOne 透传（快赢批⑤：原 tryRun 重复读一次 runOne 已读过的输入文件）。
-func (cr *checkerRunner) run(ctx context.Context, tc repo.CaseMeta, input, ans, stdout string) (ok bool, msg string, sysErr error) {
+func (cr *checkerRunner) run(ctx context.Context, input, ans, stdout sandbox.CopyFile) (ok bool, msg string, sysErr error) {
 	fileID, err := cr.ensureCompiled(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	ok, msg, sysErr, retry := cr.tryRun(ctx, fileID, tc, input, ans, stdout)
+	ok, msg, sysErr, retry := cr.tryRun(ctx, fileID, input, ans, stdout)
 	if sysErr == nil {
 		return ok, msg, nil
 	}
@@ -81,13 +81,13 @@ func (cr *checkerRunner) run(ctx context.Context, tc repo.CaseMeta, input, ans, 
 		if err != nil {
 			return false, "", err
 		}
-		ok, msg, sysErr, _ = cr.tryRun(ctx, fileID, tc, input, ans, stdout)
+		ok, msg, sysErr, _ = cr.tryRun(ctx, fileID, input, ans, stdout)
 	}
 	return ok, msg, sysErr
 }
 
 // tryRun 执行一次校验器，结果分三路见 checkerResult。
-func (cr *checkerRunner) tryRun(ctx context.Context, fileID string, tc repo.CaseMeta, input, ans, stdout string) (ok bool, msg string, sysErr error, retry bool) {
+func (cr *checkerRunner) tryRun(ctx context.Context, fileID string, input, ans, stdout sandbox.CopyFile) (ok bool, msg string, sysErr error, retry bool) {
 	results, err := cr.j.Sandbox.Run(ctx, []sandbox.Cmd{checkerCmd(cr.p, fileID, input, stdout, ans)})
 	if err != nil || len(results) == 0 {
 		return false, "", fmt.Errorf("沙箱调用失败: %v", err), false
@@ -99,7 +99,7 @@ func (cr *checkerRunner) tryRun(ctx context.Context, fileID string, tc repo.Case
 // checkerCmd 拼装校验器的沙箱命令。三个文件按 testlib 系顺序入参：
 // input = 测试点输入、output = 考生输出、answer = 标准答案（产物约定名 main，
 // 相对工作目录——绝对路径会 go-judge Internal Error）。资源限额取题目自身的时限 / 内存。
-func checkerCmd(p *repo.Problem, fileID, input, output, answer string) sandbox.Cmd {
+func checkerCmd(p *repo.Problem, fileID string, input, output, answer sandbox.CopyFile) sandbox.Cmd {
 	cmd := newRunCmd([]string{"./main", "input", "output", "answer"}, p.TimeLimitMS, p.MemoryLimitKB)
 	// 保留 stdin 占位，确保 testlib 的反馈由 stderr 管道收集。
 	cmd.Files = []sandbox.File{
@@ -107,12 +107,10 @@ func checkerCmd(p *repo.Problem, fileID, input, output, answer string) sandbox.C
 		sandbox.Pipe("stdout", maxStderr),
 		sandbox.Pipe("stderr", maxStderr),
 	}
-	cmd.CopyIn = map[string]sandbox.CopyFile{
-		"main":   {FileID: fileID},
-		"input":  sandbox.CopyContent(input),
-		"output": sandbox.CopyContent(output),
-		"answer": sandbox.CopyContent(answer),
-	}
+	cmd.CopyIn = map[string]sandbox.CopyFile{"main": {FileID: fileID}}
+	bindData(&cmd, "input", input)
+	bindData(&cmd, "output", output)
+	bindData(&cmd, "answer", answer)
 	return cmd
 }
 

@@ -25,6 +25,7 @@ const (
 	StatusCompileError    = "Compile Error"
 	StatusTLE             = "Time Limit Exceeded"
 	StatusMLE             = "Memory Limit Exceeded"
+	StatusOLE             = "Output Limit Exceeded"
 	StatusRE              = "Runtime Error"
 	StatusSystemError     = "System Error"
 )

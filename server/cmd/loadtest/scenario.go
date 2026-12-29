@@ -15,7 +15,8 @@ import (
 var terminalStatus = map[string]bool{
 	"Accepted": true, "Wrong Answer": true, "Compile Error": true,
 	"Time Limit Exceeded": true, "Memory Limit Exceeded": true,
-	"Runtime Error": true, "System Error": true, "Cancelled": true,
+	"Output Limit Exceeded": true,
+	"Runtime Error":         true, "System Error": true, "Cancelled": true,
 }
 
 // loginOne 单用户登录（组织者造数用，不记指标）。
