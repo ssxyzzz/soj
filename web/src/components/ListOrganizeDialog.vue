@@ -9,6 +9,7 @@
 //   已挂题保持原挂载殿后——勾选 = 采纳建议，不勾不落。
 // 叶口径与后端一致：章无小节 = 章叶（ch:i），否则小节叶（sec:i-j）。
 // 弹窗重开时 status 探测：running 续看进度；done/cancelled 提示可查看上次结果。
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
@@ -363,6 +364,11 @@ function rewriteLeaf(
         tip="AI 结合题面与章节标题/描述的语义，把题库题目归入下方章/小节（难度、知识点、来源标签作参考），节内按难度升序排布。整理只产建议，预览勾选确认后才写入大纲草稿，点「保存」前可随时反悔"
       />
     </template>
+    <PageCrumbs
+      class="config-crumbs"
+      v-if="step === 'preview' || step === 'failed'"
+      :items="[{ label: '整理配置', select: () => step = 'config' }, { label: step === 'preview' ? '整理预览' : '整理失败' }]"
+    />
     <!-- ① 配置 -->
     <div v-if="step === 'config'" class="lo-config">
       <div v-if="hasLast" class="lo-last">
@@ -371,7 +377,7 @@ function rewriteLeaf(
       </div>
 
       <div class="lo-block">
-        <div class="fl">范围（不选 = 全库未隐藏未重复题）</div>
+        <div class="fl">筛选范围（默认排除隐藏题和重复题）</div>
         <div class="lo-chips">
           <TierBadge
             v-for="d in 10"
@@ -402,11 +408,11 @@ function rewriteLeaf(
         <div class="fl">已挂题目</div>
         <el-radio-group v-model="includeMounted">
           <el-radio :value="false">
-            保持原挂载，只加新题
+            保留原位置，只添加新题
             <TipLabel tip="已挂的题（含隐藏/重复）一律不动，只把题库里未挂的新题归入章/节" />
           </el-radio>
           <el-radio :value="true">
-            纳入 AI 重排（全单按难度重排）
+            按难度重新排列整份题单
             <TipLabel tip="已挂题（含隐藏/重复）全部进入 AI 重排；不勾选的建议题保持原挂载不动" />
           </el-radio>
         </el-radio-group>
@@ -495,19 +501,16 @@ function rewriteLeaf(
         <el-button type="warning" plain @click="cancelTask">取消任务</el-button>
       </template>
       <template v-else-if="step === 'preview'">
-        <el-button @click="step = 'config'">重新配置</el-button>
         <el-button type="primary" :disabled="!selCount" @click="apply">
           应用到大纲（{{ selCount }}）
         </el-button>
-      </template>
-      <template v-else>
-        <el-button type="primary" @click="step = 'config'">返回配置</el-button>
       </template>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+.config-crumbs { margin-bottom: var(--soj-sp-12); }
 .lo-last {
   display: flex;
   align-items: center;
@@ -681,5 +684,11 @@ function rewriteLeaf(
 .lo-failed {
   padding: var(--soj-sp-16) 0;
   text-align: center;
+}
+@media (max-width: 640px) {
+  .lo-result-bar, .lo-range, .lo-last { flex-wrap: wrap; gap: var(--soj-sp-8); }
+  .lo-range-input { width: 80px; }
+  .lo-group-head { flex-wrap: wrap; }
+  .g-label { overflow-wrap: anywhere; }
 }
 </style>

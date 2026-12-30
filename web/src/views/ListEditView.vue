@@ -1,17 +1,20 @@
 <script setup lang="ts">
 // 题单编辑器（2026-11-01 重构批，plan 讨论拍板）：
 // 主列 = 题单标题/简介 + 章节大纲（全部章/节平铺：拖拽排序含跨章、标题描述就地编辑、
-// hover 出操作、0 题警示）；右栏 = 题单管理卡（保存/预览/删除/隐藏 + 脏标记）+
+// 常显操作按钮、0 题警示）；右栏 = 题单管理卡（保存/预览/删除/隐藏 + 脏标记）+
 // 章节目录卡（迷你导航，点击滚动定位）。节点题目管理走大弹窗（SectionProblemsDialog：
 // 双栏选题 + 上一节/下一节 + 已挂他节的题加入即搬移），标题/描述只在大纲就地编辑（只留一处）。
 // 数据模型不动：两层章/节、单章不混挂、整体 PATCH；新增脏标记 + ⌘S + 离开拦截。
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
+import { ChevronDown, GripVertical, Plus, Sparkles } from 'lucide-vue-next'
 import MdEditor from '@/components/MdEditor.vue'
 import InlineEdit from '@/components/InlineEdit.vue'
 import ListOrganizeDialog from '@/components/ListOrganizeDialog.vue'
+import { listCrumbs } from '@/utils/crumbs'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import SectionProblemsDialog from '@/components/SectionProblemsDialog.vue'
@@ -19,7 +22,7 @@ import SwitchRow from '@/components/SwitchRow.vue'
 import { listApi } from '@/api'
 import { useDirtyFlag } from '@/composables/useDirtyFlag'
 import { useListener } from '@/composables/useWindowListener'
-import { draftToChapters } from '@/utils/listDraft'
+import { draftToChapters, outlineTitle } from '@/utils/listDraft'
 import type { ListDetail, ListEntryDraft } from '@/types'
 
 const route = useRoute()
@@ -27,6 +30,7 @@ const router = useRouter()
 
 const id = Number(route.params.id)
 const title = ref('')
+const savedTitle = ref('')
 const intro = ref('')
 const hidden = ref(false)
 const chs = ref<ListEntryDraft[]>([])
@@ -44,6 +48,7 @@ const { dirty, recheck: recheckDirty } = useDirtyFlag(
 )
 
 function takeSnapshot() {
+  savedTitle.value = title.value
   snapshot.value = JSON.stringify({ title: title.value, intro: intro.value, hidden: hidden.value, chs: chs.value })
   recheckDirty()
 }
@@ -89,16 +94,19 @@ useListener(window, 'keydown', onKeydown)
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault()
-    if (dirty.value) save()
+    recheckDirty()
+    if (dirty.value && !saving.value) save()
   }
 }
 
 // 离开拦截：有未保存改动时确认
 onBeforeRouteLeave(async () => {
+  recheckDirty()
   if (!dirty.value) return true
   try {
     await ElMessageBox.confirm('有未保存的改动，离开将丢失。确定离开？', '未保存', {
       type: 'warning',
+      confirmButtonType: 'danger',
       confirmButtonText: '离开',
       cancelButtonText: '留在本页',
     })
@@ -118,7 +126,7 @@ function addSection(ci: number) {
   const ch = chs.value[ci]
   if (!ch) return
   if (ch.problems.length) {
-    ElMessage.warning('该章已有直挂题目（单章不混挂），不能再加小节')
+    ElMessage.warning('该章已直接添加题目，请先移除这些题目再添加小节。')
     return
   }
   ch.children.push({ title: `${ci + 1}.${ch.children.length + 1} 小节`, desc: '', problems: [], children: [] })
@@ -132,9 +140,9 @@ async function removeChapter(ci: number) {
     : `${ch.problems.length} 道题`
   try {
     await ElMessageBox.confirm(
-      `删除章节「${ch.title}」？将一并移除 ${detail} 的挂载（题目本体不受影响）。`,
+      `删除章节「${ch.title}」及其中的 ${detail}？题库中的原题会保留。`,
       '删除章节',
-      { type: 'warning' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -148,9 +156,9 @@ async function removeSection(ci: number, si: number) {
   if (sec.problems.length) {
     try {
       await ElMessageBox.confirm(
-        `删除小节「${sec.title}」？将一并移除其下 ${sec.problems.length} 道题的挂载（题目本体不受影响）。`,
+        `删除小节「${sec.title}」及其中的 ${sec.problems.length} 道题？题库中的原题会保留。`,
         '删除小节',
-        { type: 'warning' },
+        { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '删除', cancelButtonText: '取消' },
       )
     } catch {
       return
@@ -265,6 +273,7 @@ interface TocRow {
   stat: string
   zero: boolean
   depth: 0 | 1
+  chapterIndex: number
 }
 
 const toc = computed<TocRow[]>(() => {
@@ -278,6 +287,7 @@ const toc = computed<TocRow[]>(() => {
       stat: c.children.length ? `${c.children.length} 小节` : `${c.problems.length} 题`,
       zero: !c.children.length && !c.problems.length,
       depth: 0,
+      chapterIndex: ci,
     })
     c.children.forEach((s, si) => {
       rows.push({
@@ -288,6 +298,7 @@ const toc = computed<TocRow[]>(() => {
         stat: `${s.problems.length} 题`,
         zero: !s.problems.length,
         depth: 1,
+        chapterIndex: ci,
       })
     })
   })
@@ -296,7 +307,17 @@ const toc = computed<TocRow[]>(() => {
 
 const flashId = ref('')
 
-function tocGo(row: TocRow) {
+function locateChapter(index: number) {
+  dialogKey.value = null
+  const row = toc.value.find(item => item.depth === 0 && item.chapterIndex === index)
+  if (row) void tocGo(row)
+}
+
+async function tocGo(row: TocRow) {
+  if (row.depth === 1) {
+    folded.value.delete(row.chapterIndex)
+    await nextTick()
+  }
   const el = document.getElementById(row.elId)
   if (!el) return
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -344,9 +365,10 @@ async function save() {
 
 async function removeList() {
   try {
-    await ElMessageBox.confirm(`删除题单「${title.value}」？删除后不可恢复。`, '删除题单', { type: 'warning' })
+    await ElMessageBox.confirm(`删除题单「${title.value}」？删除后不可恢复。`, '删除题单', { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '删除', cancelButtonText: '取消' })
     await ElMessageBox.confirm('再次确认：删除后立即从题单页消失，操作不可恢复。', '二次确认', {
       type: 'error',
+      confirmButtonType: 'danger',
       confirmButtonText: '确认删除',
     })
   } catch {
@@ -361,37 +383,38 @@ async function removeList() {
 <template>
   <div class="page" v-loading="loading">
     <div class="page-head">
-      <div class="kicker">EDITOR</div>
-      <h1 class="page-title">编辑题单<small>章节最多两层 · 单章不混挂 · 点小节行管理题目</small></h1>
+      <PageCrumbs :items="[...listCrumbs(id, savedTitle), { label: '编辑题单' }]" />
+      <div class="head">
+        <h1 class="page-title">编辑题单</h1>
+        <el-button class="quick-save" size="small" type="primary" :loading="saving" @click="save">保存题单</el-button>
+      </div>
     </div>
 
     <PageShell>
       <div>
         <div class="card meta-card">
-          <el-input v-model="title" maxlength="64" placeholder="题单名（1-64 字）" class="title-input" />
+          <label class="fl" for="list-name">题单名称</label>
+          <el-input id="list-name" v-model="title" maxlength="64" show-word-limit placeholder="输入题单名称" />
           <div class="intro-wrap">
-            <div class="fl">简介（Markdown）</div>
-            <MdEditor v-model="intro" variant="compact" auto-height height="200px" />
+            <div class="fl">题单简介 <span class="dim">支持 Markdown</span></div>
+            <MdEditor class="study-editor" v-model="intro" variant="compact" auto-height height="200px" />
           </div>
         </div>
 
         <div class="card outline-card">
-          <div class="outline-head">
-            <b>章节<TipLabel tip="⠿ 拖拽排序（小节可跨章移动）；点标题/描述就地编辑" /></b>
-            <span class="dim">{{ chs.length }} 章</span>
+          <div class="outline-head button-row">
+            <span class="outline-title"><b>章节大纲</b> <span class="dim">{{ chs.length }} 章</span></span>
             <el-tooltip content="AI 结合题面把题库题目归入章/节，预览确认后写入草稿" placement="top">
               <span class="head-organize">
-                <el-button size="small" plain :disabled="!chs.length" @click="organizeOpen = true">AI 整理</el-button>
+                <el-button size="small" class="study-icon-button" :disabled="!chs.length" @click="organizeOpen = true"><Sparkles :size="14" />AI 整理</el-button>
               </span>
             </el-tooltip>
-            <el-button size="small" type="primary" plain @click="addChapter">＋ 新章节</el-button>
+            <el-button size="small" type="primary" class="study-icon-button" @click="addChapter"><Plus :size="16" />添加章节</el-button>
           </div>
 
-          <el-empty v-if="!chs.length" description="还没有章节，先建第一章">
-            <el-button type="primary" @click="addChapter">＋ 新章节</el-button>
-          </el-empty>
-
+          <el-empty v-if="!chs.length" description="添加第一章后即可选择题目或创建小节。" :image-size="72" />
           <div v-else class="outline">
+            <p class="outline-tip">点击标题或描述可直接编辑。拖动左侧手柄排序，小节可以跨章移动。</p>
             <template v-for="(c, ci) in chs" :key="ci">
               <!-- 章行 -->
               <div
@@ -399,6 +422,7 @@ async function removeList() {
                 class="ol-row ch-row"
                 :class="{ 'drop-target': dropKey === `ch:${ci}`, flash: flashId === `ol-ch-${ci}` }"
                 draggable="true"
+                @dragend="dragKey = null; dropKey = null"
                 @dragstart="onDragStart(`ch:${ci}`)"
                 @dragenter="onDragEnter(`ch:${ci}`)"
                 @dragleave="onDragLeave(`ch:${ci}`)"
@@ -406,11 +430,19 @@ async function removeList() {
                 @drop="onDropChapter(ci)"
                 @click="c.children.length ? toggleFold(ci) : openDialog(`ch:${ci}`)"
               >
-                <span class="drag">⠿</span>
-                <span class="fold" @click.stop="toggleFold(ci)">{{ c.children.length ? (folded.has(ci) ? '▸' : '▾') : '' }}</span>
+                <GripVertical class="drag" :size="16" aria-hidden="true" />
+                <button
+                  v-if="c.children.length" type="button" class="fold"
+                  :aria-label="folded.has(ci) ? '展开章节' : '收起章节'"
+                  :aria-expanded="!folded.has(ci)" @click.stop="toggleFold(ci)"
+                >
+                  <ChevronDown :size="16" />
+                </button>
+                <span v-else class="fold" />
                 <span class="no mono">{{ ci + 1 }}</span>
                 <InlineEdit
                   :model-value="c.title"
+                  :display-value="outlineTitle(String(ci + 1), c.title)"
                   maxlength="32"
                   variant="title"
                   placeholder="未命名章节"
@@ -421,14 +453,15 @@ async function removeList() {
                   :model-value="c.desc"
                   maxlength="128"
                   variant="desc"
-                  placeholder="本章描述（选填，一句以内）"
+                  placeholder="添加章节描述"
                   class="ol-desc"
                   @update:model-value="c.desc = $event"
                 />
                 <span class="ol-stat dim">{{ c.children.length ? `${c.children.length} 小节` : `${c.problems.length} 题` }}</span>
-                <span class="ol-acts" @click.stop>
-                  <el-button v-if="!c.problems.length" link size="small" type="primary" @click="addSection(ci)">＋节</el-button>
-                  <el-button link size="small" type="danger" @click="removeChapter(ci)">删</el-button>
+                <span class="ol-acts button-row" @click.stop>
+                  <el-button v-if="!c.children.length" link size="small" type="primary" @click="openDialog(`ch:${ci}`)">管理题目</el-button>
+                  <el-button v-if="!c.problems.length" link size="small" type="primary" @click="addSection(ci)">添加小节</el-button>
+                  <el-button link size="small" type="danger" @click="removeChapter(ci)">删除</el-button>
                 </span>
               </div>
               <!-- 小节行 -->
@@ -440,6 +473,7 @@ async function removeList() {
                   class="ol-row sec-row"
                   :class="{ 'drop-target': dropKey === `sec:${ci}-${si}`, flash: flashId === `ol-sec-${ci}-${si}` }"
                   draggable="true"
+                  @dragend="dragKey = null; dropKey = null"
                   @dragstart="onDragStart(`sec:${ci}-${si}`)"
                   @dragenter="onDragEnter(`sec:${ci}-${si}`)"
                   @dragleave="onDragLeave(`sec:${ci}-${si}`)"
@@ -447,11 +481,12 @@ async function removeList() {
                   @drop="onDropSection(ci, si)"
                   @click="openDialog(`sec:${ci}-${si}`)"
                 >
-                  <span class="drag">⠿</span>
+                  <GripVertical class="drag" :size="16" aria-hidden="true" />
                   <span class="fold" />
                   <span class="no mono">{{ ci + 1 }}.{{ si + 1 }}</span>
                   <InlineEdit
                     :model-value="s.title"
+                    :display-value="outlineTitle(`${ci + 1}.${si + 1}`, s.title)"
                     maxlength="32"
                     variant="title"
                     placeholder="未命名小节"
@@ -462,16 +497,16 @@ async function removeList() {
                     :model-value="s.desc"
                     maxlength="128"
                     variant="desc"
-                    placeholder="小节描述（选填）"
+                    placeholder="添加小节描述"
                     class="ol-desc"
                     @update:model-value="s.desc = $event"
                   />
                   <span class="ol-stat dim" :class="{ 'zero-warn': !s.problems.length }">
                     {{ s.problems.length ? `${s.problems.length} 题` : '0 题' }}
                   </span>
-                  <span class="ol-acts" @click.stop>
-                    <el-button size="small" @click="openDialog(`sec:${ci}-${si}`)">管理题目 ›</el-button>
-                    <el-button link size="small" type="danger" @click="removeSection(ci, si)">删</el-button>
+                  <span class="ol-acts button-row" @click.stop>
+                    <el-button link type="primary" size="small" @click="openDialog(`sec:${ci}-${si}`)">管理题目</el-button>
+                    <el-button link size="small" type="danger" @click="removeSection(ci, si)">删除</el-button>
                   </span>
                 </div>
               </template>
@@ -485,17 +520,17 @@ async function removeList() {
         <RailCard title="题单管理" class="aside-card">
           <div class="mgmt-actions">
             <el-button type="primary" :loading="saving" @click="save">
-              保存<span v-if="dirty" class="dirty-dot" title="有未保存改动" />
+              保存题单<span v-if="dirty" class="dirty-dot" title="有未保存改动" />
             </el-button>
-            <el-button @click="router.push(`/lists/${id}`)">预览</el-button>
+            <el-button @click="router.push(`/lists/${id}`)">查看题单</el-button>
             <el-button type="danger" plain @click="removeList">删除题单</el-button>
           </div>
-          <div class="save-state">
-            <span v-if="dirty" class="dirty-text">● 有未保存改动（⌘S 保存）</span>
+          <div v-if="dirty || savedAt" class="save-state">
+            <span v-if="dirty" class="dirty-text">有未保存的修改</span>
             <span v-else-if="savedAt" class="dim">已保存 {{ savedAt }}</span>
           </div>
           <div class="aside-divider" />
-          <SwitchRow v-model="hidden" label="隐藏题单" tip="隐藏期间学生端不可见（列表与详情），仅你与 root 可见；可用于备题" />
+          <SwitchRow v-model="hidden" label="隐藏题单" tip="隐藏后，学生无法在列表中找到题单，也无法打开详情。" />
         </RailCard>
 
         <RailCard v-if="chs.length" title="章节目录" class="aside-card">
@@ -509,7 +544,7 @@ async function removeList() {
               @click="tocGo(row)"
             >
               <span class="toc-no mono">{{ row.no }}</span>
-              <span class="toc-title">{{ row.title }}</span>
+              <span class="toc-title">{{ outlineTitle(row.no, row.title) }}</span>
               <span class="toc-stat">{{ row.stat }}</span>
             </button>
           </div>
@@ -522,6 +557,7 @@ async function removeList() {
       :chs="chs"
       :node-key="dialogKey"
       @update:node-key="dialogKey = $event"
+      @locate-chapter="locateChapter"
       @close="dialogKey = null"
     />
 
@@ -530,6 +566,16 @@ async function removeList() {
 </template>
 
 <style scoped>
+.fl { font-size: var(--soj-fs-14); font-weight: var(--soj-fw-emphasis); color: var(--soj-heading); }
+.fl .dim { margin-left: var(--soj-sp-6); font-size: var(--soj-fs-13); font-weight: var(--soj-fw-regular); }
+.intro-wrap .fl { margin-bottom: var(--soj-sp-8); }
+.outline-tip {
+  margin: 0 0 var(--soj-sp-16);
+  color: var(--soj-ink-3);
+  font-size: var(--soj-fs-13);
+  line-height: 1.6;
+}
+
 .meta-card {
   padding: var(--soj-sp-16) var(--soj-sp-20);
   margin-bottom: var(--soj-sp-16);
@@ -564,20 +610,29 @@ async function removeList() {
   margin-bottom: var(--soj-sp-12);
 }
 
-.outline-head b {
-  color: var(--soj-heading);
+@media (min-width: 993px) {
+  .quick-save { display: none; }
 }
 
-/* auto margin 落在 AI 整理包裹层：与「＋ 新章节」成对靠右，AI 整理在其左侧（用户拍板） */
-.outline-head .head-organize {
-  margin-left: auto;
+.outline-head b { color: var(--soj-heading); }
+.outline-title .dim { margin-left: var(--soj-sp-8); font-size: var(--soj-fs-13); }
+
+.outline-head .head-organize { margin-left: auto; }
+
+@container (max-width: 380px) {
+  .outline-title { flex-basis: 100%; }
+  .outline-head .head-organize { margin-left: 0; }
 }
 
 .ol-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 16px 18px 42px minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "drag fold num title stat actions"
+    "drag fold num desc stat actions";
   align-items: center;
-  gap: var(--soj-sp-10);
-  padding: var(--soj-sp-8) var(--soj-sp-12);
+  gap: var(--soj-sp-4) var(--soj-sp-8);
+  padding: var(--soj-sp-12);
   border: 1px solid transparent;
   border-radius: var(--el-border-radius-base);
   cursor: pointer;
@@ -609,73 +664,53 @@ async function removeList() {
 }
 
 .ol-row.ch-row {
-  background: var(--el-fill-color-lighter);
+  background: var(--soj-surface-2);
+  margin-top: var(--soj-sp-8);
 }
 
-.ol-row.ch-row:hover {
-  background: var(--el-fill-color-light);
-}
+.ol-row.ch-row:hover { background: var(--soj-surface-3); }
+.ol-row.sec-row { margin-left: var(--soj-sp-20); border-bottom-color: var(--soj-line); }
 
-.ol-row.sec-row {
-  margin-left: var(--soj-sp-32);
-}
-
-.drag {
-  color: var(--el-text-color-placeholder);
-  cursor: grab;
-  flex: none;
-}
-
+.drag { grid-area: drag; color: var(--soj-ink-3); cursor: grab; }
 .fold {
-  width: 12px;
-  flex: none;
-  color: var(--el-text-color-secondary);
+  grid-area: fold;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--soj-ink-2);
+  padding: 0;
   cursor: pointer;
-  text-align: center;
 }
+
+.fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 
 .no {
-  flex: none;
-  width: 34px;
-  color: var(--el-text-color-secondary);
+  grid-area: num;
+  color: var(--soj-ink-3);
   font-size: var(--soj-fs-13);
 }
 
-.ol-title {
-  flex: 0 1 auto;
-  min-width: 120px;
-  max-width: 45%;
-}
-
-.ol-desc {
-  flex: 1 1 120px;
-  min-width: 60px;
-}
-
-.ol-stat {
-  flex: none;
-  font-size: var(--soj-fs-13);
-}
+.ch-row .no { color: var(--soj-blue); font-weight: var(--soj-fw-bold); }
+.ol-title { grid-area: title; }
+.ol-desc { grid-area: desc; }
+.ol-stat { grid-area: stat; font-size: var(--soj-fs-13); margin-right: var(--soj-sp-10); }
 
 .zero-warn {
   color: var(--el-color-warning);
 }
 
 .ol-acts {
-  flex: none;
+  grid-area: actions;
   display: inline-flex;
   align-items: center;
-  opacity: 0;
-  transition: opacity 0.15s;
+  gap: var(--soj-sp-12);
+  flex-wrap: wrap;
 }
 
-.ol-row:hover .ol-acts,
-.ol-row:focus-within .ol-acts {
-  opacity: 1;
-}
-
-.ol-acts .el-button + .el-button {
-  margin-left: var(--soj-sp-8);
+/* 为目录吸附留出整列滚动行程。 */
+@media (min-width: 993px) {
+  .page-shell :deep(.side-col) { align-self: stretch; }
 }
 
 /* ---- 右栏 ---- */
@@ -768,22 +803,19 @@ async function removeList() {
   color: var(--el-text-color-placeholder);
 }
 
-@media (hover: none), (pointer: coarse) {
-  .ol-acts { opacity: 1; }
-}
-
-@container (max-width: 640px) {
+@container (max-width: 680px) {
   .ol-row {
-    flex-wrap: wrap;
-    gap: var(--soj-sp-8);
-    padding: var(--soj-sp-10) var(--soj-sp-8);
+    grid-template-columns: 14px 16px auto minmax(0, 1fr);
+    grid-template-areas:
+      "drag fold num title"
+      ". . . desc"
+      "stat stat stat actions";
+    padding: var(--soj-sp-10) var(--soj-sp-6);
+    gap: var(--soj-sp-6);
   }
 
-  .ol-row.sec-row { margin-left: var(--soj-sp-12); }
-  .ol-title { flex: 1 1 50%; min-width: 0; max-width: none; }
-  .ol-desc { flex-basis: 100%; min-width: 0; }
-  .ol-acts { margin-left: auto; opacity: 1; }
-  .ol-acts .el-button { min-height: 34px; }
-  .no { width: auto; }
+  .ol-row.sec-row { margin-left: var(--soj-sp-8); }
+  .ol-acts { justify-content: flex-end; gap: var(--soj-sp-8); }
+  .ol-stat { margin-right: 0; white-space: nowrap; }
 }
 </style>

@@ -1,13 +1,12 @@
 <script setup lang="ts">
-// 做题页统一头卡（v0.90 统一批③收编）：面包屑 + 切题序号，作业做题头（题库页 assignment
-// 分支）与赛事做题头（比赛/考试）共用——原两份实现 + `.sw-btn` 样式整段复制，此处唯一实现。
-// 结构：首行 = 面包屑（左）+ meta 插槽（右，赛事放时间段+状态）；次行 = sub 插槽（赛事放
-// OI 赛制提示）+ 切题序号。纯壳组件不拉数据，切题导航由页面处理（两个场景路由形态不同）。
+// 作业、考试、比赛共用题面导航。首行放面包屑和场次倒计时、状态，
+// 次行放成绩可见性说明和切题按钮。数据和切题路由由页面处理。
+import type { CrumbItem } from '@/utils/crumbs'
 import PageCrumbs from '@/components/PageCrumbs.vue'
 
 defineProps<{
   /** 面包屑段（PageCrumbs items 形状） */
-  crumbs: { label: string; to?: string }[]
+  crumbs: CrumbItem[]
   /** 切题按钮组：题目 id 列表 */
   problemIds: number[]
   /** 当前题 id（高亮） */
@@ -53,6 +52,7 @@ function go(pid: number) {
 
 /* 首行 = 面包屑（左）+ meta 插槽（右）；v0.81 赛事拍板重排口径收编 */
 .rh-top {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -65,6 +65,10 @@ function go(pid: number) {
   align-items: center;
   gap: var(--soj-sp-12);
   flex-wrap: wrap;
+}
+
+@container (max-width: 280px) {
+  .rh-meta { gap: var(--soj-sp-6); }
 }
 
 /* 次行 = sub 插槽（OI 赛制提示等）+ 切题序号 */

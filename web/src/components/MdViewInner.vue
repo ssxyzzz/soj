@@ -13,6 +13,7 @@ import { useStatementMark } from '@/composables/useStatementMark'
 import { bindCopyFeedback } from '@/utils/md'
 
 const props = defineProps<{ html: string; annotatable?: boolean }>()
+const emit = defineEmits<{ rendered: [root: HTMLElement] }>()
 
 const el = ref<HTMLDivElement>()
 let unbindCopy: (() => void) | null = null
@@ -72,6 +73,7 @@ async function highlightCode(root: HTMLElement) {
 async function render() {
   if (!el.value) return
   el.value.innerHTML = props.html ?? ''
+  emit('rendered', el.value)
   mark?.hide() // 重渲染即抹标注（innerHTML 重写本就清掉），工具条随之撤
   if (!el.value.childNodes.length) return
   try {

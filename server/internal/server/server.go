@@ -226,6 +226,7 @@ func Run(ctx context.Context, deps *Deps) {
 		// 题单（v0.18.3，登录可见）：公开读列表/详情/排名 + 作业复制拍平；写走创建者/root
 		api.GET("/lists", AuthRequired(h), h.GetLists)
 		api.GET("/lists/:id", AuthRequired(h), h.GetListDetail)
+		api.GET("/lists/:id/problems/:pid", AuthRequired(h), h.GetListProblem)
 		api.GET("/lists/:id/rank", AuthRequired(h), h.GetListRank)
 		api.GET("/lists/:id/flat", AuthRequired(h), h.GetListFlat)
 		api.POST("/lists", AuthRequired(h), RequirePerm(repo.PermListManage), h.CreateList)
@@ -438,7 +439,7 @@ func Run(ctx context.Context, deps *Deps) {
 				adminG.DELETE("/roles/:id", RequireRoot(), h.AdminDeleteRole)
 
 				// 备份面板（v0.4.9）：按权限位鉴权；离线私钥接口的响应含一次性私钥
-				adminG.GET("/backup", RequirePerm(repo.PermBackupRun), h.BackupStatus)
+				adminG.GET("/backup", RequirePermAny(repo.PermBackupRun, repo.PermBackupKeys), h.BackupStatus)
 				adminG.POST("/backup/run", RequirePerm(repo.PermBackupRun), h.BackupRun)
 				adminG.POST("/backup/cancel", RequirePerm(repo.PermBackupRun), h.BackupCancel)
 				adminG.GET("/backup/download", RequirePerm(repo.PermBackupRun), h.BackupDownload)

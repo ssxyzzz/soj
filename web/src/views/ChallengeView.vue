@@ -10,6 +10,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { playPerfect } from '@/utils/gameSounds'
 
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import { useProblemContext } from '@/composables/useProblemContext'
 import CodeEditor from '@/components/CodeEditor.vue'
 import ProblemStatement from '@/components/problem/ProblemStatement.vue'
 import SelfTestPanel from '@/components/SelfTestPanel.vue'
@@ -25,6 +27,7 @@ import type { ClassRaceView, ProblemDetail, RacePushEvent, SubPushEvent } from '
 const route = useRoute()
 const router = useRouter()
 const pid = Number(route.params.id)
+const context = useProblemContext()
 
 // 恒白岛（v0.102）：挑战 / 课堂 PK 作答页不参与深色，根节点自带 data-theme（取站点色相、恒为明色），
 // 页内的卡片 / 题面 / 编辑器 / 自测面板随之保持浅色
@@ -114,6 +117,7 @@ const raceRemainText = computed(() => {
 })
 
 async function loadRace() {
+  if (context.origin.value?.kind === 'pk') return
   const rid = Number(route.query.race)
   if (!rid) return
   try {
@@ -228,7 +232,13 @@ function clearDraft() {
 // ---------- 流程 ----------
 onMounted(async () => {
   try {
-    const [p, st] = await Promise.all([problemApi.detail(pid), challengeApi.status(pid), loadRace()])
+    const [p, st] = await Promise.all([context.read(pid), challengeApi.status(pid), loadRace()])
+    if (!p) return
+    if (context.parent.value?.race) {
+      raceInfo.value = context.parent.value.race
+      raceAnchorAt = Date.now()
+      startRacePoll()
+    }
     problem.value = p
     challengeSec.value = p.challenge?.sec ?? 0
     const active = st.active as { id?: number; remaining_ms?: number; deadline_at?: number }
@@ -250,7 +260,7 @@ onMounted(async () => {
     }
   } catch {
     ElMessage.error('题目加载失败')
-    router.replace(`/problems/${pid}`)
+    router.replace(context.path(pid))
   }
   startTick()
 })
@@ -332,11 +342,13 @@ async function quitChallenge() {
   stopSnapshots()
   clearDraft()
   await challengeApi.quit(pid).catch(() => {})
-  router.push(`/problems/${pid}`)
+  router.push(context.path(pid))
 }
 
+const crumbs = computed(() => problem.value ? context.crumbs(problem.value, '挑战模式') : [])
+
 function backToProblem() {
-  router.push(`/problems/${pid}`)
+  router.push(context.path(pid))
 }
 
 // ---------- 递交（走正常判题管道，带挑战会话） ----------
@@ -591,6 +603,7 @@ function swallow(e: Event) {
     <!-- idle 遮罩：开场说明 + 开始挑战 -->
     <div class="chal-overlay" v-if="phase === 'idle' || phase === 'loading'">
       <div class="chal-overlay-card" v-if="phase === 'idle'">
+        <PageCrumbs :items="crumbs" />
         <div class="chal-kicker">CHALLENGE</div>
         <h2 class="chal-overlay-title">准备好了吗？</h2>
         <p class="chal-overlay-desc">
@@ -606,7 +619,6 @@ function swallow(e: Event) {
         <el-button type="primary" size="large" class="chal-begin" @click="beginChallenge">
           ⚡ 开始挑战
         </el-button>
-        <el-button text @click="backToProblem">先不做，返回题目</el-button>
       </div>
       <div v-else class="chal-overlay-loading">加载中…</div>
     </div>
@@ -632,11 +644,11 @@ function swallow(e: Event) {
     </div>
     <div class="chal-overlay" v-if="phase === 'fail'">
       <div class="chal-overlay-card fail">
+        <PageCrumbs :items="crumbs" />
         <div class="chal-result-emoji">💪</div>
         <h2 class="chal-overlay-title">本次挑战未完成</h2>
         <p class="chal-overlay-desc">{{ lastFailMsg }}</p>
         <p class="chal-overlay-desc sub">别灰心，欲速则不达——理清思路，再战一次！</p>
-        <el-button type="primary" @click="backToProblem">返回题目</el-button>
       </div>
     </div>
   </div>
@@ -790,7 +802,10 @@ function swallow(e: Event) {
   background: color-mix(in srgb, var(--soj-surface-2) 86%, var(--soj-heading) 14%);
   backdrop-filter: blur(3px);
 }
+.chal-overlay-card > .soj-crumbs { margin-bottom: var(--soj-sp-16); }
+
 .chal-overlay-card {
+  box-sizing: border-box;
   width: 460px;
   max-width: calc(100vw - 48px);
   padding: var(--soj-sp-32) var(--soj-sp-32);

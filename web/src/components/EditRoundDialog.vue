@@ -68,7 +68,7 @@ function reset() {
 
 // 全量编辑只有「时间」会影响赛中作答/榜单；改名/说明/开关不弹确认。
 function timeChanged(): boolean {
-  if (range.value.length !== 2) return false
+  if (range.value?.length !== 2) return false
   const start = new Date(range.value[0]).getTime()
   const end = new Date(range.value[1]).getTime()
   return start !== new Date(props.round.start).getTime() || end !== new Date(props.round.end).getTime()
@@ -91,7 +91,7 @@ async function save() {
       ElMessage.warning(`请填写${name.value}名称`)
       return
     }
-    if (range.value.length !== 2) {
+    if (range.value?.length !== 2) {
       ElMessage.warning('请选择起止时间')
       return
     }
@@ -169,7 +169,7 @@ watch(
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
   >
     <template v-if="mode === 'full'">
-      <el-form label-position="top">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item :label="`${name}名称`" required>
           <el-input v-model="title" maxlength="64" />
         </el-form-item>
@@ -183,7 +183,7 @@ watch(
           />
         </el-form-item>
         <el-form-item :label="`${name}说明`">
-          <MdEditor v-model="intro" height="150px" variant="compact" />
+          <MdEditor class="study-editor" v-model="intro" height="150px" variant="compact" />
         </el-form-item>
         <el-form-item>
           <SwitchRow
@@ -236,8 +236,8 @@ watch(
     </template>
 
     <template #footer>
-      <div class="dialog-footer">
-        <el-button v-if="mode === 'full'" plain @click="openPaper">打印试卷</el-button>
+      <div class="dialog-footer button-row">
+        <el-button v-if="mode === 'full'" class="print-paper" plain @click="openPaper">打印试卷</el-button>
         <span class="footer-spacer" />
         <el-button @click="emit('update:modelValue', false)">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
@@ -249,6 +249,8 @@ watch(
 <style scoped>
 .dialog-footer {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--soj-sp-8);
   width: 100%;
@@ -256,5 +258,9 @@ watch(
 
 .footer-spacer {
   flex: 1;
+}
+@media (max-width: 400px) {
+  .dialog-footer .print-paper { flex-basis: 100%; }
+  .footer-spacer { display: none; }
 }
 </style>

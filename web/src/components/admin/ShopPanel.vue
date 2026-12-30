@@ -66,7 +66,7 @@ async function saveItem() {
 async function removeItem(it: ShopItem) {
   try {
     await ElMessageBox.confirm(`删除物品「${it.name}」？（历史订单不受影响）`, '删除物品', {
-      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
+      type: 'warning', confirmButtonType: 'danger', confirmButtonText: '删除', cancelButtonText: '取消',
     })
   } catch {
     return
@@ -83,7 +83,7 @@ async function resolve(o: ShopOrder, action: 'fulfill' | 'reject') {
     await ElMessageBox.confirm(
       `订单 #${o.id}「${o.item_name}」（${o.uname}，${o.price} 玉）${verb}？`,
       '订单处理',
-      { type: action === 'reject' ? 'warning' : 'info', confirmButtonText: verb, cancelButtonText: '取消' },
+      { type: action === 'reject' ? 'warning' : 'info', confirmButtonType: action === 'reject' ? 'danger' : 'primary', confirmButtonText: verb, cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -103,21 +103,21 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card v-loading="loading">
-    <div class="panel-h panel-head">
-      <span class="pt">实物兑换</span>
-      <span class="dim count">物品 {{ items.length }} · 待处理 {{ statusMeta ? '' : '' }}{{ orders.filter((o) => o.status === 'pending').length }}</span>
-      <div class="acts">
-        <el-button type="primary" @click="newItem">新建物品</el-button>
-      </div>
-    </div>
+  <AdminCard v-loading="loading" title="兑换商店">
+    <template #meta>
+      物品 {{ items.length }} · 本页待处理 {{ orders.filter(o => o.status === 'pending').length }} 单
+    </template>
+    <template #actions>
+      <el-button type="primary" @click="newItem">新建物品</el-button>
+    </template>
 
-    <el-table :data="items" size="small">
+    <h3 class="section-title">兑换物品</h3>
+    <el-table :data="items" size="small" empty-text="暂无兑换物品">
       <el-table-column prop="id" label="ID" width="60" />
       <el-table-column label="物品" min-width="160">
         <template #default="{ row }"><b>{{ row.name }}</b></template>
       </el-table-column>
-      <el-table-column label="价（玉）" width="90">
+      <el-table-column label="价格（玉）" width="100">
         <template #default="{ row }">{{ row.price }}</template>
       </el-table-column>
       <el-table-column label="库存" width="90">
@@ -139,7 +139,7 @@ onMounted(load)
       </el-table-column>
     </el-table>
 
-    <el-divider content-position="left">兑换订单</el-divider>
+    <h3 class="section-title">兑换订单</h3>
     <div class="order-filter">
       <el-radio-group v-model="orderStatus" size="small" @change="orderPage = 1; load()">
         <el-radio-button value="">全部</el-radio-button>
@@ -173,58 +173,44 @@ onMounted(load)
         </template>
       </el-table-column>
     </el-table>
-    <div v-if="orderTotal > 20" class="order-pager">
-      <el-pagination layout="prev, pager, next" :total="orderTotal" :page-size="20" :current-page="orderPage" @current-change="(p: number) => { orderPage = p; load() }" />
+    <div v-if="orderTotal > 20" class="pager">
+      <ListPager :total="orderTotal" :page-size="20" :current-page="orderPage" @current-change="(p: number) => { orderPage = p; load() }" />
     </div>
 
     <!-- 物品编辑弹窗 -->
     <el-dialog v-model="showItem" :title="itemForm.id ? '编辑物品' : '新建物品'" width="520">
-      <el-form label-width="100px">
+      <AdminForm label-width="100px">
         <el-form-item label="名称" required>
           <el-input v-model="itemForm.name" maxlength="40" />
         </el-form-item>
-        <el-form-item label="图片 URL">
-          <el-input v-model="itemForm.image" placeholder="可空；建议站内 /uploads 或题面资产直链" maxlength="512" />
+        <el-form-item label="图片地址">
+          <el-input v-model="itemForm.image" placeholder="选填，填写图片链接" maxlength="512" />
         </el-form-item>
         <el-form-item label="价格（玉）">
           <el-input-number v-model="itemForm.price" :min="1" :max="1000000" />
         </el-form-item>
         <el-form-item label="库存">
           <el-input-number v-model="itemForm.stock" :min="-1" :max="1000000" />
-          <span class="dim" style="margin-left: var(--soj-sp-8)">-1 = 不限量</span>
+          <span class="form-note">填 -1 不限库存</span>
         </el-form-item>
         <el-form-item label="每人限购">
           <el-input-number v-model="itemForm.per_user_limit" :min="0" :max="1000" />
-          <span class="dim" style="margin-left: var(--soj-sp-8)">0 = 不限购</span>
+          <span class="form-note">填 0 不限购</span>
         </el-form-item>
-        <el-form-item label="上架">
-          <el-switch v-model="itemForm.active" />
+        <el-form-item label="立即上架">
+          <SettingSwitch v-model="itemForm.active" aria-label="立即上架" />
         </el-form-item>
-      </el-form>
+      </AdminForm>
       <template #footer>
         <el-button @click="showItem = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="saveItem">保存</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.panel-head {
-  padding: var(--soj-sp-16) var(--soj-sp-20);
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-10);
-}
-.acts {
-  margin-left: auto;
-}
 .order-filter {
   margin-bottom: var(--soj-sp-10);
-}
-.order-pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--soj-sp-10);
 }
 </style>

@@ -233,7 +233,7 @@ export const authApi = {
       ...(email !== undefined ? { email } : {}),
       ...(code !== undefined ? { code } : {}),
     }),
-  me: () => get<{ id: number; username: string; nickname: string; role: string; perms: string[] }>('/me'),
+  me: () => get<{ id: number; username: string; nickname: string; role: string; perms: string[]; email: string }>('/me'),
   // 本人修改密码（v0.14）：验旧密码后落库并 pwdVer+1，全部登录态（含当前）立即失效，
   // 成功后前端主动登出跳登录页；新密码二次确认在 UI 层做
   changePassword: (oldPassword: string, newPassword: string) =>
@@ -495,6 +495,8 @@ export const userApi = {
   lookup: (kw: string) => get<LookupUser[]>('/users/lookup', { kw }),
   // 用户公开主页（v0.17）：登录可见，本人与他人统一视图
   profile: (id: number) => get<UserPage>(`/users/${id}/profile`),
+  rank: (id: number, signal?: AbortSignal) =>
+    get<{ rank: UserPage['rank'] | null }>(`/users/${id}/profile`, { view: 'rank' }, signal),
 }
 
 export const rankApi = {
@@ -514,6 +516,7 @@ export const levelsApi = {
 export const listApi = {
   all: () => get<{ items: ListCard[]; can_create: boolean }>('/lists'),
   detail: (id: number) => get<ListDetail>(`/lists/${id}`),
+  problem: (id: number, pid: number) => get<ProblemDetail>(`/lists/${id}/problems/${pid}`),
   rank: (id: number, page: number) => get<ListRankResult>(`/lists/${id}/rank`, { page }),
   // 作业「从题单复制」：去重保序、跳过隐藏题（服务端一律剔除并计数）；
   // chapter/section（详情接口的 no）圈定范围——不传 = 整单，section 需与 chapter 同给
@@ -877,10 +880,10 @@ export interface DiscussTopicBody {
 }
 
 export const discussApi = {
-  listGlobal: (params?: { category?: string; q?: string; page?: number }) =>
-    get<DiscussListResult>('/discuss', params),
+  listGlobal: (params?: { category?: string; q?: string; page?: number; page_size?: number }, signal?: AbortSignal) =>
+    get<DiscussListResult>('/discuss', params, signal),
   createGlobal: (body: DiscussTopicBody) => post<{ id: number }>('/discuss', body),
-  detail: (tid: number, page = 1) => get<DiscussTopicDetail>(`/discuss/${tid}`, { page }),
+  detail: (tid: number, page = 1, signal?: AbortSignal) => get<DiscussTopicDetail>(`/discuss/${tid}`, { page }, signal),
   update: (tid: number, body: DiscussTopicBody) => patch<{ updated: number }>(`/discuss/${tid}`, body),
   remove: (tid: number) => del<{ deleted: number }>(`/discuss/${tid}`),
   reply: (tid: number, content: string, replyTo?: number) =>
@@ -901,10 +904,12 @@ export const discussApi = {
       target_id: targetId,
       reason,
     }),
-  listProblem: (pid: number, page = 1) => get<DiscussListResult>(`/problems/${pid}/discuss`, { page }),
+  listProblem: (pid: number, page = 1, pageSize?: number, signal?: AbortSignal) =>
+    get<DiscussListResult>(`/problems/${pid}/discuss`, { page, page_size: pageSize }, signal),
   createProblem: (pid: number, body: DiscussTopicBody) =>
     post<{ id: number }>(`/problems/${pid}/discuss`, body),
-  listContest: (cid: number, page = 1) => get<DiscussListResult>(`/contests/${cid}/discuss`, { page }),
+  listContest: (cid: number, page = 1, pageSize?: number, signal?: AbortSignal) =>
+    get<DiscussListResult>(`/contests/${cid}/discuss`, { page, page_size: pageSize }, signal),
   createContest: (cid: number, body: DiscussTopicBody) =>
     post<{ id: number; private: boolean }>(`/contests/${cid}/discuss`, body),
 }
@@ -959,6 +964,8 @@ export interface AiHintLevel {
   has_content: boolean
 }
 
+export type AiDebugSource = { assignment_id: number } | { exam_id: number }
+
 export const aiTutorApi = {
   status: (pid: number) =>
     get<{
@@ -983,13 +990,15 @@ export const aiTutorApi = {
         }>
       >(`/problems/${pid}/ai/hint/${level}`, {}, { timeout: 130000 })
       .then((r) => r.data.data),
-  debug: (sid: number) =>
+  debug: (sid: number, source?: AiDebugSource) =>
     // 真生成常超 20s（后端 AI 客户端上限 120s）：全局 20s 超时会先断、后端却继续跑完
     //（审计佐证：失败全为配置错误、无超时）——生成类请求放开到 130s 对齐后端
     client
-      .post<ApiResponse<{ content: string; content_html: string; price: number; balance: number }>>(`/submissions/${sid}/ai-debug`, {}, { timeout: 130000 })
+      .post<ApiResponse<{ content: string; content_html: string; price: number; balance: number }>>(
+        `/submissions/${sid}/ai-debug`, {}, { params: source, timeout: 130000 },
+      )
       .then((r) => r.data.data),
-  // 回看本人对该提交的最近一次找 bug 结果（无记录 content 为空串）
+  // 提交者看最近一次分析，其他人仅看自己发起的最近一次分析。
   result: (sid: number) => get<{ content: string; content_html: string }>(`/submissions/${sid}/ai-debug`),
 }
 

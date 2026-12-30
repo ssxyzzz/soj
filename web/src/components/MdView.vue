@@ -7,8 +7,9 @@ import { defineAsyncComponent } from 'vue'
 const MdViewInner = defineAsyncComponent(() => import('./MdViewInner.vue'))
 
 defineProps<{ html: string; annotatable?: boolean }>()
+const emit = defineEmits<{ rendered: [root: HTMLElement] }>()
 </script>
 
 <template>
-  <MdViewInner :html="html" :annotatable="annotatable" />
+  <MdViewInner :html="html" :annotatable="annotatable" @rendered="emit('rendered', $event)" />
 </template>

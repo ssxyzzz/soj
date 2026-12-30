@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import ListPager from '@/components/ListPager.vue'
-// 用户管理面板（v3-full 重制）：panel-h（标题 + 搜索胶囊 + 新建）+ 按角色分组的用户表
+// 用户管理面板：搜索、新建与按角色分组的用户表
 //（2026-10-27 拍板：普通用户组默认收起，其余展开；组头点击折叠）。
 // 数据一次拉全量（循环分页，page_size 100）后本地分组/过滤——搜索零请求、组不会被分页切碎。
 // v0.63 挂载冻结扫尾批：搜索命中封顶（SEARCH_CAP，防首键全站用户整表挂载）+ 组内分页
@@ -9,17 +8,19 @@ import ListPager from '@/components/ListPager.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, Search } from '@element-plus/icons-vue'
 
 import { adminApi } from '@/api'
 import { downloadFile } from '@/api/download'
 import { verifyApi } from '@/api/verify'
 import TierBadge from '@/components/TierBadge.vue'
+import { useMediaQuery } from '@/composables/useWindowListener'
 import { useAdminRolesStore } from '@/stores/adminRoles'
 import { useUserStore } from '@/stores/user'
 import type { AdminUser, UserImportRow, UserLevelInfo } from '@/types'
 import { GRADE_OPTIONS } from '@/utils/grades'
 
+const compact = useMediaQuery('(max-width: 600px)')
 const roleStore = useAdminRolesStore()
 const userStore = useUserStore()
 
@@ -350,7 +351,7 @@ async function unbindEmail() {
     await ElMessageBox.confirm(
       `确认解绑用户 ${editForm.originUsername} 的邮箱 ${editForm.email}？（学生换邮箱场景，解绑后可重新绑定）`,
       '解绑邮箱',
-      { type: 'warning', confirmButtonText: '解绑', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '解绑', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -446,7 +447,7 @@ async function submitChangeId() {
     await ElMessageBox.confirm(
       `确认把用户 ${editForm.originUsername} 的 ID 从 #${editForm.id} 改为 #${editForm.newId}？全部提交、玉、帖子、班级记录将一并迁移，其当前登录态立即失效（重新登录即恢复）。`,
       '确认改 ID',
-      { type: 'warning', confirmButtonText: '确认改 ID', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '确认改 ID', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -574,39 +575,45 @@ defineExpose({ refresh: () => load() })
 </script>
 
 <template>
-  <el-card>
-    <!-- v3 panel-h：标题 + 计数 + 右侧搜索胶囊 + 新建 -->
-    <div class="panel-h panel-head">
-      <span class="pt">编辑用户</span>
-      <span class="dim count">
-        <template v-if="hiddenByCap > 0">匹配 {{ filtered.length }} 人，仅显示前 {{ SEARCH_CAP }}（请把关键词打长一点）</template>
-        <template v-else>共 {{ filtered.length }} 人</template>
-      </span>
-      <div class="acts user-actions button-row">
-        <label class="soj-input compact head-search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input v-model="keyword" placeholder="搜索用户（用户名 / 昵称）" />
-        </label>
-        <el-button size="small" @click="showImport = true; resetImport()">批量导入</el-button>
-        <el-button type="primary" size="small" @click="showCreate = true">新建用户</el-button>
-      </div>
-    </div>
+  <AdminCard title="用户管理">
+    <template #meta>
+      <template v-if="hiddenByCap > 0">匹配 {{ filtered.length }} 人，仅显示前 {{ SEARCH_CAP }}（请把关键词打长一点）</template>
+      <template v-else>共 {{ filtered.length }} 人</template>
+    </template>
+    <template #tools>
+      <el-input
+        v-model="keyword"
+        class="admin-search"
+        :prefix-icon="Search"
+        placeholder="搜索用户名或昵称"
+        aria-label="搜索用户"
+        clearable
+      />
+    </template>
+    <template #actions>
+      <el-button @click="showImport = true; resetImport()">批量导入</el-button>
+      <el-button type="primary" @click="showCreate = true">新建用户</el-button>
+    </template>
 
     <!-- 按角色分组（2026-10-27 拍板）：组头点击折叠，default 组默认收起；搜索时强制展开 -->
     <template v-for="g in groups" :key="g.role">
-      <button type="button" class="group-h" @click="toggle(g.role)">
+      <button type="button" class="group-h" :aria-expanded="expanded(g.role)" @click="toggle(g.role)">
         <span class="soj-role-chip" :class="roleClass(g.role)">{{ g.name }}</span>
         <span class="dim gcount">{{ g.users.length }} 人</span>
         <el-icon class="chev" :class="{ open: expanded(g.role) }"><ArrowDown /></el-icon>
       </button>
-      <el-table v-if="expanded(g.role)" v-loading="loading" :data="groupSlice(g.role, g.users)">
-        <el-table-column label="ID" width="80">
+      <el-table v-if="expanded(g.role)" v-loading="loading" :data="groupSlice(g.role, g.users)" size="small">
+        <el-table-column v-if="!compact" label="ID" width="100">
           <template #default="{ row }">
             <span class="mono dim">{{ row.id }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="username" label="用户名" min-width="150">
+        <el-table-column prop="username" :label="compact ? '用户' : '用户名'" min-width="130">
           <template #default="{ row }">
+            <div v-if="compact" class="user-summary">
+              <b class="nickname">{{ row.nickname }}</b>
+              <span class="mono dim">#{{ row.id }}</span>
+            </div>
             <span :class="{ 'username-bold': row.id === userStore.uid }">{{ row.username }}</span>
             <el-tag
               v-if="row.locked_until && new Date(row.locked_until) > new Date()"
@@ -618,19 +625,19 @@ defineExpose({ refresh: () => load() })
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="昵称" min-width="150">
+        <el-table-column v-if="!compact" label="昵称" min-width="150">
           <template #default="{ row }">
             <b class="nickname">{{ row.nickname }}</b>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80">
+        <el-table-column label="操作" width="64" align="center">
           <template #default="{ row }">
             <el-button size="small" link type="primary" @click="openEdit(row as AdminUser)">编辑</el-button>
           </template>
         </el-table-column>
       </el-table>
       <!-- 组内分页（v0.63）：大组 50/页，防无界渲染 -->
-      <div v-if="expanded(g.role) && g.users.length > GROUP_PAGE" class="group-pager">
+      <div v-if="expanded(g.role) && g.users.length > GROUP_PAGE" class="pager">
         <ListPager
           :total="g.users.length"
           :page-size="GROUP_PAGE"
@@ -651,7 +658,7 @@ defineExpose({ refresh: () => load() })
       <template #header>
         <TipLabel label="批量导入用户" :tip="importTip" />
       </template>
-      <el-steps :active="importStep" align-finish style="margin-bottom: var(--soj-sp-16)">
+      <el-steps :active="importStep === 3 ? 3 : importStep - 1" align-center style="margin-bottom: var(--soj-sp-16)">
         <el-step title="上传花名册" />
         <el-step title="预览确认" />
         <el-step title="建号完成" />
@@ -660,7 +667,7 @@ defineExpose({ refresh: () => load() })
       <!-- 第一步：下载模板 → 填表 → 上传识别 -->
       <template v-if="importStep === 1">
         <div class="import-actions">
-          <el-button @click="downloadTemplate">⬇ 下载模板</el-button>
+          <el-button @click="downloadTemplate">下载模板</el-button>
           <el-upload
             :file-list="importFile"
             accept=".csv"
@@ -685,7 +692,7 @@ defineExpose({ refresh: () => load() })
         </p>
         <el-table :data="previewRows" size="small" max-height="380" :row-class-name="importRowClass">
           <el-table-column label="行号" prop="row" width="64" />
-          <el-table-column label="ID" width="130">
+          <el-table-column label="ID" width="160">
             <template #default="{ row }">
               <el-input v-model.number="row.id" size="small" :disabled="!!row.problems?.length" style="width: 78px" />
               <el-tag v-if="row.auto_id" size="small" type="info" style="margin-left: var(--soj-sp-4)">自动</el-tag>
@@ -719,9 +726,8 @@ defineExpose({ refresh: () => load() })
           <b class="ok">{{ importResult?.success ?? 0 }}</b> · 失败
           <b class="bad">{{ importResult?.failed.length ?? 0 }}</b>
         </p>
-        <el-button type="success" :disabled="!importResult?.success" @click="exportAccounts">
-          ⬇ 导出已建账号（用户名 / ID / 姓名 / 初始密码）
-        </el-button>
+        <el-button :disabled="!importResult?.success" @click="exportAccounts">导出已建账号</el-button>
+        <p class="dim">包含用户名、ID、姓名和初始密码</p>
         <el-table v-if="importResult?.failed.length" :data="importResult.failed" size="small" max-height="240" style="margin-top: var(--soj-sp-10)">
           <el-table-column label="表格行号" prop="row" width="90" />
           <el-table-column label="用户名" prop="username" width="180" show-overflow-tooltip />
@@ -730,7 +736,9 @@ defineExpose({ refresh: () => load() })
       </template>
 
       <template #footer>
-        <el-button @click="showImport = false">关闭</el-button>
+      </template>
+    <template #actions>
+      <el-button @click="showImport = false">关闭</el-button>
         <el-button v-if="importStep === 2" @click="importStep = 1">上一步</el-button>
         <el-button v-if="importStep === 1" type="primary" :loading="importing" @click="runPreview">识别表格</el-button>
         <el-button v-else-if="importStep === 2" type="primary" :loading="importing" @click="runCommit">
@@ -753,13 +761,13 @@ defineExpose({ refresh: () => load() })
           <el-input v-model="createForm.password" placeholder="至少 8 位" />
         </el-form-item>
         <el-form-item label="昵称">
-          <el-input v-model="createForm.nickname" maxlength="6" placeholder="与用户名二选一；留空默认与用户名相同（6 字以内）" />
+          <el-input v-model="createForm.nickname" maxlength="6" placeholder="最多 6 个字，留空使用用户名" />
         </el-form-item>
         <!-- 详细资料（v0.97.8，选填）：控件/字段顺序/截断口径与编辑弹窗一致，建号一步到位免二次补录 -->
         <el-divider content-position="left">详细资料（选填）</el-divider>
         <div class="edit-grid">
           <el-form-item label="性别">
-            <el-select v-model="createForm.gender" clearable placeholder="未填写" style="width: 160px">
+            <el-select v-model="createForm.gender" clearable placeholder="未填写">
               <el-option value="男" label="男" />
               <el-option value="女" label="女" />
             </el-select>
@@ -771,7 +779,7 @@ defineExpose({ refresh: () => load() })
             <el-input v-model="createForm.school" maxlength="64" placeholder="选填" />
           </el-form-item>
           <el-form-item label="年级">
-            <el-select v-model="createForm.grade" clearable placeholder="未设置" style="width: 160px">
+            <el-select v-model="createForm.grade" clearable placeholder="未设置">
               <el-option v-for="g in GRADE_OPTIONS" :key="g" :value="g" :label="g" />
             </el-select>
           </el-form-item>
@@ -855,7 +863,7 @@ defineExpose({ refresh: () => load() })
           <!-- 角色（v0.59 并入编辑弹窗）：选项与建号弹窗同源；初始管理员 ID=1 的 root 受保护禁改（后端兜底）；
                够不着的账号只读（v0.103 越权闸） -->
           <el-form-item label="角色">
-            <el-select v-model="editForm.role" :disabled="editForm.id === 1 || !targetReachable" style="width: 200px">
+            <el-select v-model="editForm.role" :disabled="editForm.id === 1 || !targetReachable">
               <el-option v-for="r in reachableRoles" :key="r.id" :value="r.id" :label="`${r.name}（${r.id}）`" />
             </el-select>
             <span v-if="editForm.id === 1" class="dim" style="margin-left: var(--soj-sp-8)">初始管理员 root 受保护</span>
@@ -869,10 +877,10 @@ defineExpose({ refresh: () => load() })
             />
           </el-form-item>
           <el-form-item label="昵称">
-            <el-input v-model="editForm.nickname" maxlength="6" placeholder="用于榜单、题解等公开页面展示（6 字以内）" />
+            <el-input v-model="editForm.nickname" maxlength="6" placeholder="公开显示，最多 6 个字" />
           </el-form-item>
           <el-form-item label="性别">
-            <el-select v-model="editForm.gender" clearable placeholder="未填写" style="width: 160px">
+            <el-select v-model="editForm.gender" clearable placeholder="未填写">
               <el-option value="男" label="男" />
               <el-option value="女" label="女" />
             </el-select>
@@ -884,7 +892,7 @@ defineExpose({ refresh: () => load() })
             <el-input v-model="editForm.school" maxlength="64" placeholder="选填" />
           </el-form-item>
           <el-form-item label="年级">
-            <el-select v-model="editForm.grade" clearable placeholder="未设置" style="width: 160px">
+            <el-select v-model="editForm.grade" clearable placeholder="未设置">
               <el-option v-for="g in GRADE_OPTIONS" :key="g" :value="g" :label="g" />
             </el-select>
           </el-form-item>
@@ -927,12 +935,12 @@ defineExpose({ refresh: () => load() })
         <span v-else class="xp-loading">读取等级中…</span>
       </div>
       <div class="adj-row">
-        <el-input-number v-model="xpForm.delta" :step="50" :step-strictly="false" style="width: 150px" />
+        <el-input-number v-model="xpForm.delta" :step="50" :step-strictly="false" style="width: 160px" />
         <el-input
           v-model="xpForm.reason"
           maxlength="100"
           show-word-limit
-          placeholder="备注（可选，随调整流水留档，如：竞赛奖励 / 违规扣减）"
+          placeholder="调整备注（选填）"
         />
         <el-button type="primary" :loading="xpSaving" @click="submitXp">调整经验</el-button>
       </div>
@@ -947,62 +955,26 @@ defineExpose({ refresh: () => load() })
           <span v-else class="xp-loading">读取余额中…</span>
         </div>
         <div class="adj-row">
-          <el-input-number v-model="jadeForm.delta" :step="10" :step-strictly="false" style="width: 150px" />
+          <el-input-number v-model="jadeForm.delta" :step="10" :step-strictly="false" style="width: 160px" />
           <el-input
             v-model="jadeForm.reason"
             maxlength="200"
             show-word-limit
-            placeholder="原因（必填，随流水留审计，如：比赛奖励 / 兑现 / 违规扣减）"
+            placeholder="调整原因（必填）"
           />
-          <el-button type="success" :loading="jadeSaving" @click="submitJade">调整玉</el-button>
+          <el-button type="primary" :loading="jadeSaving" @click="submitJade">调整玉</el-button>
         </div>
       </template>
 
       <template #footer>
         <el-button @click="showEdit = false">取消</el-button>
-        <el-button type="primary" :loading="editSaving" @click="submitEdit">确认修改</el-button>
+        <el-button type="primary" :loading="editSaving" @click="submitEdit">保存修改</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-/* v3 panel-h 头部：标题 + 计数 + 右侧动作（搜索胶囊 + 新建） */
-.panel-head {
-  padding: var(--soj-sp-16) 0;
-  flex-wrap: wrap;
-}
-
-.panel-head .pt {
-  flex: none;
-}
-
-.panel-head .user-actions {
-  max-width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.head-search {
-  width: 260px;
-  max-width: 100%;
-}
-
-@media (max-width: 640px) {
-  .panel-head .user-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .head-search {
-    width: 100%;
-  }
-}
-
-.count {
-  font-size: var(--soj-fs-13);
-}
-
 .username-bold {
   font-weight: var(--soj-fw-bold);
 }
@@ -1028,11 +1000,15 @@ defineExpose({ refresh: () => load() })
   font-size: var(--soj-fs-13);
 }
 
-/* 组内分页条（v0.63）：右贴组头下沿，小号不抢戏 */
-.group-pager {
+.user-summary {
   display: flex;
-  justify-content: flex-end;
-  padding: var(--soj-sp-4) var(--soj-sp-6) var(--soj-sp-8);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--soj-sp-6);
+}
+
+.user-summary .mono {
+  font-size: var(--soj-fs-12);
 }
 
 .chev {
@@ -1058,20 +1034,34 @@ defineExpose({ refresh: () => load() })
   margin-bottom: var(--soj-sp-14);
 }
 
-/* 编辑/新建弹窗资料字段两列排（编辑加宽后用满 720，新建 560 内同款网格） */
+/* 弹窗横向空间不足时，资料网格退回单列，调整原因保留独立一行。 */
 .edit-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: var(--soj-sp-16); /* 18px→sp-16 就近 */}
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  column-gap: var(--soj-sp-16);
+}
 
-/* 改 ID 字段行（v0.59 并入网格首格）：当前 ID | 新 ID 输入 | 危险按钮一行放下 */
+.edit-grid .el-select {
+  width: 100%;
+}
+
+/* 长 ID 与绑定信息允许换行。 */
+.id-row,
+.adj-row,
+.bind-row,
+.import-actions,
+.xp-current {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
 .id-row {
   display: flex;
   align-items: center;
   gap: var(--soj-sp-8);
 }
 
-/* 经验/玉调整行：数值 | 原因 | 提交，一行放下 */
+/* 经验和玉的调整共用同一排版。 */
 .adj-row {
   display: flex;
   align-items: center;
@@ -1079,7 +1069,13 @@ defineExpose({ refresh: () => load() })
 }
 
 .adj-row .el-input {
-  flex: 1;
+  flex: 1 1 200px;
+}
+
+@media (max-width: 600px) {
+  .adj-row .el-input {
+    flex-basis: 100%;
+  }
 }
 
 /* 绑定信息行（v0.16）：信息在左、root 解绑按钮在右 */

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// 文字题解独立页（v0.104.4 去弹窗化，替代 SolutionsDialog）：路由 /problems/:id/solution，
-// 题目详情页与比赛 / 考试做题页「答案解析」卡的「文字题解」钮跳入。
+// 文字题解复用题面来源，面包屑可回到原题单、作业或场次。
 // 置顶优先 10 条/页；发表 / 编辑就地内联（编辑器嵌在列表位，不再套二层弹窗）；
 // 置顶 / 删他人需 solution.manage（列表接口下发 can_manage）。
 // 点赞（v0.104.4）：每条题解左票栏「计数 + 拇指」，只有赞、没有踩；再点一次取消。
@@ -14,6 +13,8 @@ import { LoaderCircle, Pin, SquarePen, ThumbsUp, Trash2 } from 'lucide-vue-next'
 import { problemApi } from '@/api'
 import MdEditor from '@/components/MdEditor.vue'
 import MdView from '@/components/MdView.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import { useProblemContext } from '@/composables/useProblemContext'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
@@ -27,6 +28,7 @@ import type { ProblemLockInfo } from '@/utils/problemLock'
 import type { ProblemDetail, SolutionItem } from '@/types'
 
 const route = useRoute()
+const context = useProblemContext()
 const router = useRouter()
 const userStore = useUserStore()
 const pid = computed(() => Number(route.params.id))
@@ -66,14 +68,14 @@ function authorName(s: SolutionItem) {
 
 async function load() {
   const id = pid.value
+  const path = route.path
   loading.value = true
   problem.value = null
   editing.value = null
   solutions.value = []
   try {
-    const p = await problemApi.detail(id)
-    // 竞态守卫：慢响应落地时路由已换题则丢弃
-    if (id !== pid.value) return
+    const p = await context.read(id)
+    if (!p || path !== route.path) return
     const redirect = roundProblemRoute(id, p)
     if (redirect) {
       router.replace(redirect)
@@ -82,12 +84,12 @@ async function load() {
     problem.value = p
     if (p.can_view_solutions) await loadSolutions(1)
   } catch (err) {
-    if (id !== pid.value) return
+    if (path !== route.path) return
     // 隐藏期 404 带锁信息（failData）：引导进赛事做题页；其余（不存在 / 无权可见）回题库
     const lock = (err as Error & { data?: ProblemLockInfo })?.data
-    router.replace(roundProblemRoute(id, lock) || '/problems')
+    router.replace(roundProblemRoute(id, lock) || (context.origin.value?.kind === 'list' ? '/lists' : '/problems'))
   } finally {
-    if (id === pid.value) loading.value = false
+    if (path === route.path) loading.value = false
   }
 }
 
@@ -222,15 +224,10 @@ async function toggleLike(s: SolutionItem) {
   }
 }
 
-// 同组件实例复用（仅 :id 段变化，如历史记录前进后退切到另一题的题解页）：换题即重载；
-// immediate 兼管首屏进入
-watch(
-  pid,
-  (nv, ov) => {
-    if (nv !== ov) load()
-  },
-  { immediate: true },
-)
+// 同题不同来源的跳转也需要恢复正确的上级路径。
+watch(() => route.path, () => {
+  if (String(route.name).endsWith('problem-solution')) void load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -238,18 +235,13 @@ watch(
     <PageShell v-if="problem">
       <div ref="mainEl" class="sol-main">
         <div class="page-head">
-          <div class="kicker">SOLUTION</div>
-          <h1 class="page-title">
-            文字题解
-            <small>P{{ problem.id }} · {{ problem.title }}</small>
-          </h1>
+          <PageCrumbs :items="context.crumbs(problem, '文字题解')" />
+          <h1 class="page-title">文字题解</h1>
         </div>
 
         <!-- 未达门槛（非满分 / 非老师 / 未玉解锁）直达：锁态卡，不发列表请求 -->
         <el-card v-if="!canView" class="sol-card">
-          <el-empty :image-size="80" :description="lockedText">
-            <el-button type="primary" @click="router.push(`/problems/${problem.id}`)">返回题目</el-button>
-          </el-empty>
+          <el-empty :image-size="80" :description="lockedText" />
         </el-card>
 
         <el-card v-else class="sol-card">
@@ -379,12 +371,8 @@ watch(
       <template #aside>
         <ProblemMaintainCard v-if="problem.can_edit_statement" :problem-id="problem.id" />
 
-        <!-- 答案解析：视频讲解与文字题解并列（与题目页同一对入口），回到题目做题 -->
-        <RailCard title="答案解析" class="aside-card">
-          <div class="entry-actions">
-            <el-button v-if="problem.solution_video_url" @click="showVideo = true">视频讲解</el-button>
-            <el-button @click="router.push(`/problems/${problem.id}`)">返回题目</el-button>
-          </div>
+        <RailCard v-if="problem.solution_video_url" title="答案解析" class="aside-card">
+          <el-button class="rail-action" @click="showVideo = true">视频讲解</el-button>
         </RailCard>
 
         <RailCard title="题解须知" class="aside-card">

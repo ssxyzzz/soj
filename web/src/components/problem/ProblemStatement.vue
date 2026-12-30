@@ -7,7 +7,8 @@ import FavoriteStar from './FavoriteStar.vue'
 // 结构 = kicker PROBLEM + 右上 96px 描边空心题号 + 32/800 标题（pid 胶囊 + 标题 +
 // 题型）+ prob-meta 分格条（时间/内存/通过数/收藏/难度/知识点/标签）+ 提示区 + 题面正文。
 // 详情页主列、在线编程左栏共用。
-import { Maximize2, Minimize2 } from 'lucide-vue-next'
+import { FileText, Maximize2, Minimize2 } from 'lucide-vue-next'
+import CopyButton from '@/components/CopyButton.vue'
 import MdView from '@/components/MdView.vue'
 import TierBadge from '@/components/TierBadge.vue'
 import { useImmersiveMode } from '@/composables/useImmersiveMode'
@@ -22,7 +23,7 @@ const { focused: stmtFocus, toggle: toggleStmtFocus } = useImmersiveMode()
 const props = defineProps<{
   problem: ProblemDetail
   hideFavorite?: boolean
-  fileIo?: boolean // 比赛/考试启用文件 IO 时显示提示（做题页主列与在线编程左栏同款）
+  fileIo?: boolean
 }>()
 
 const tagStore = useTagTreeStore()
@@ -40,6 +41,15 @@ const objectiveLabel = computed(() => {
   if (kinds.size > 1) return `客观题 · ${qs.length} 题`
   const map: Record<string, string> = { single: '单选题', multiple: '多选题', judge: '判断题', blank: '填空题' }
   return map[qs[0].kind] ?? '客观题'
+})
+
+// 客观题直接判分，交互题通过管道通信，两者都不使用场次的文件读写设置。
+const ioFiles = computed(() => {
+  if (!props.fileIo || isObjective.value || props.problem.type === 'interactive') return []
+  return [
+    { label: '输入文件', name: props.problem.file_io_input || 'problem.in' },
+    { label: '输出文件', name: props.problem.file_io_output || 'problem.out' },
+  ]
 })
 
 // 函数题/交互题徽章（v0.9.1/v0.9.2）
@@ -150,34 +160,38 @@ const labelTags = computed(() =>
       >
         <component :is="stmtFocus ? Minimize2 : Maximize2" :size="16" />
       </button>
+      <div v-if="ioFiles.length" class="file-io">
+        <span class="io-title"><FileText :size="16" aria-hidden="true" />文件读写</span>
+        <div class="io-files">
+          <div v-for="file in ioFiles" :key="file.label + file.name" class="io-file">
+            <span>{{ file.label }}</span>
+            <code class="mono">{{ file.name }}</code>
+            <CopyButton
+              class="io-copy" :text="file.name"
+              :aria-label="`复制${file.label}名`" :success-msg="`${file.label}名已复制`"
+            />
+          </div>
+        </div>
+      </div>
     </div>
 
-    <el-alert
-      v-if="fileIo"
-      type="warning"
-      :closable="false"
-      class="fileio-alert notice-alert"
-      show-icon
-      title="本题请以文件 IO 方式提交"
-      :description="`输入输出文件名是 ${problem.file_io_input || 'problem.in'} / ${problem.file_io_output || 'problem.out'}`"
-    />
     <!-- 交互题（v0.9.2）：交互方式说明（选手不读输入文件，通过 stdin/stdout 与交互器通信）；
          ptype-alert = 题型徽章同族浅青（main.css） -->
     <el-alert
       v-if="problem.type === 'interactive'"
       type="info"
       :closable="false"
-      class="fileio-alert ptype-alert"
+      class="statement-alert ptype-alert"
       show-icon
       title="本题为交互题：通过标准输入输出与评测器交互"
       description="评测器会实时读取你的输出并回应，按题面约定的协议交替读写；不要使用文件读写。仅支持 C / C++。"
     />
-    <!-- 无测试数据空壳题（v0.6.1 验收反馈）：提示样式与文件 IO 提示同款，分角色文案 -->
+    <!-- 尚未上传测试数据的编程题保留独立提示。 -->
     <el-alert
       v-if="!isObjective && problem.has_cases === false"
       type="warning"
       :closable="false"
-      class="fileio-alert notice-alert"
+      class="statement-alert notice-alert"
       show-icon
       title="本题暂无测试数据，不可提交"
     />
@@ -283,12 +297,67 @@ const labelTags = computed(() =>
   .soj-prob-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .soj-prob-meta .focus-btn, .soj-prob-meta .fav-btn.cell { width: 100%; }
   .soj-prob-meta .cell { gap: var(--soj-sp-4); flex-wrap: wrap; }
-  .soj-prob-meta > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .soj-prob-meta .focus-btn:nth-child(odd) { grid-column: 1 / -1; }
 }
 
-.fileio-alert {
-  margin-top: 16px;
+.file-io {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--soj-sp-8) var(--soj-sp-24);
+  min-width: 0;
+  border-top: 1px solid var(--soj-line);
+  padding: var(--soj-sp-10) var(--soj-sp-20);
+  font-size: var(--soj-fs-13);
+  color: var(--soj-ink-2);
 }
+
+/* 两个文件按实际名称宽度整组换行，单个文件名过长才在内部折行。 */
+.io-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--soj-sp-8) var(--soj-sp-24);
+  min-width: 0;
+}
+
+.io-title, .io-file {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-8);
+  min-width: 0;
+}
+
+.io-title { color: var(--soj-heading); font-weight: var(--soj-fw-emphasis); }
+.io-title svg { color: var(--soj-blue); }
+.io-file > span, .io-copy { flex: none; }
+.io-copy { min-width: 44px; }
+.io-file code {
+  min-width: 0;
+  padding: var(--soj-sp-2) var(--soj-sp-8);
+  border-radius: var(--el-border-radius-small);
+  background: var(--soj-blue-soft);
+  color: var(--soj-blue-deep);
+  font-weight: var(--soj-fw-emphasis);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+@container statement (max-width: 600px) {
+  .file-io {
+    column-gap: var(--soj-sp-16);
+    padding-inline: var(--soj-sp-12);
+  }
+}
+
+@container statement (max-width: 340px) {
+  .file-io { grid-template-columns: minmax(0, 1fr); }
+}
+
+.statement-alert { margin-top: var(--soj-sp-16); }
 
 .meta-chip {
   height: 20px;

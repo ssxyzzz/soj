@@ -79,6 +79,11 @@ func (h *Handlers) backupOptions() backup.Options {
 // v0.15.1 起分层各报各的最近一次（db 日备 / media 周备），面板按 25 小时红灯规则巡检。
 func (h *Handlers) BackupStatus(c *gin.Context) {
 	st := backup.Inspect(h.cfg.KeysDir, h.cfg.BackupDir)
+	if !hasPerm(c, repo.PermBackupRun) {
+		// 仅管理密钥时只需要当前模式，不暴露归档文件、时间或任务信息。
+		ok(c, gin.H{"mode": st.Mode})
+		return
+	}
 	fmtTime := func(t time.Time) any {
 		if t.IsZero() {
 			return nil

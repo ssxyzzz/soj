@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
 
+import { useProblemContext } from '@/composables/useProblemContext'
 import { problemApi } from '@/api'
 import ProblemForm from '@/components/ProblemForm.vue'
 import type { ProblemFormPayload } from '@/components/ProblemForm.vue'
@@ -16,6 +17,7 @@ import type { ObjectiveKind, ProblemDetail } from '@/types'
 const route = useRoute()
 const router = useRouter()
 const pid = Number(route.params.id)
+const context = useProblemContext()
 
 const problem = ref<ProblemDetail | null>(null)
 const loading = ref(true)
@@ -57,10 +59,11 @@ const fileIOHint = computed(() => ({
 
 onMounted(async () => {
   try {
-    const p = await problemApi.detail(pid)
+    const p = await context.read(pid)
+    if (!p) return
     if (!p.can_edit_statement) {
       ElMessage.warning('没有编辑此题目的权限')
-      router.replace(`/problems/${pid}`)
+      router.replace(context.path(pid))
       return
     }
     problem.value = p
@@ -91,6 +94,8 @@ onMounted(async () => {
         score: q.score ?? 0,
       })),
     }
+  } catch {
+    router.replace(context.path(pid))
   } finally {
     loading.value = false
   }
@@ -223,7 +228,7 @@ async function onSubmit(p: ProblemFormPayload) {
       })
       const notes = await saveFlags(p)
       ElMessage.success(['题目已保存', ...notes].join('；'))
-      router.push(`/problems/${pid}`)
+      router.push(context.path(pid))
       return
     }
     await problemApi.updateMeta(pid, {
@@ -246,14 +251,14 @@ async function onSubmit(p: ProblemFormPayload) {
       await problemApi.replaceTestdata(pid, fd)
     }
     ElMessage.success(['题目已保存', ...notes].join('；'))
-    router.push(`/problems/${pid}`)
+    router.push(context.path(pid))
   } finally {
     savingEdit.value = false
   }
 }
 
 function onCancel() {
-  router.push(`/problems/${pid}`)
+  router.push(context.path(pid))
 }
 </script>
 
@@ -263,6 +268,7 @@ function onCancel() {
       v-if="problem"
       mode="edit"
       :pid="pid"
+      :crumbs="context.crumbs(problem, '编辑题目')"
       :saving="savingEdit"
       confirm-text="确认修改"
       :initial="editInitial"

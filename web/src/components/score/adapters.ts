@@ -1,4 +1,5 @@
-import type { AssignmentDetail, AssignmentProblem, ContestDetail, LeaderRow, ProgressRow } from '@/types'
+import { assignmentProblemRoute, scopedProblemPath } from '@/utils/study'
+import type { AssignmentDetail, ContestDetail, LeaderRow, ProgressRow } from '@/types'
 
 import type { ScoreBoardView, ScoreCellView, ScoreProblemView, ScoreRowView } from './types'
 import { progressPct, scoreState } from './types'
@@ -12,10 +13,10 @@ export function buildRoundBoard(
 ): ScoreBoardView {
   const problems: ScoreProblemView[] = (round.problems ?? []).map((cp, i) => ({
     pid: cp.id,
-    label: `T${i + 1}`,
+    label: String(i + 1),
     title: cp.title,
     fullScore: cp.score > 0 ? cp.score : 100,
-    route: `/${kind}s/${round.id}/problems/${cp.id}`,
+    route: scopedProblemPath(cp, { kind, id: round.id }),
   }))
   const rows: ScoreRowView[] = leaders.map((leader) => {
     const byPid = new Map(leader.problems.map((c) => [c.pid, c]))
@@ -57,10 +58,10 @@ export function buildAssignmentBoard(
 ): ScoreBoardView {
   const problems: ScoreProblemView[] = assignment.problems.map((ap, i) => ({
     pid: ap.id,
-    label: `T${i + 1}`,
+    label: String(i + 1),
     title: ap.title,
     fullScore: 100,
-    route: assignmentProblemRoute(ap),
+    route: assignmentProblemRoute(assignment.id, ap),
   }))
   const rows: ScoreRowView[] = progress.map((row) => {
     const byPid = new Map(row.problems.map((c) => [c.pid, c]))
@@ -90,11 +91,4 @@ export function buildAssignmentBoard(
     }
   })
   return { problems, rows, canInspect, showRank }
-}
-
-// 作业题跳转：比赛/考试来源直接进对应轮次的题目页；普通题进题库详情。
-export function assignmentProblemRoute(ap: AssignmentProblem): string {
-  if (ap.exam_id) return `/exams/${ap.exam_id}/problems/${ap.id}`
-  if (ap.contest_id) return `/contests/${ap.contest_id}/problems/${ap.id}`
-  return `/problems/${ap.id}`
 }

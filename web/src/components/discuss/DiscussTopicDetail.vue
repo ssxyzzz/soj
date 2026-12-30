@@ -1,21 +1,23 @@
 <script setup lang="ts">
-// 话题详情（v0.24）：主楼 + 两层楼中楼回复 + 点赞/采纳/举报/管理动作 + 题内剧透确认层。
-// 题内代码块由服务端按分数门槛裁剪（未达标视角收到占位提示），前端只做确认层与展示。
-import { computed, onMounted, ref } from 'vue'
+// 独立详情和题目、比赛内的弹窗共用主楼、楼中楼和操作权限。
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { RouterLink } from 'vue-router'
 
 import MdEditor from '@/components/MdEditor.vue'
-import MdView from '@/components/MdView.vue'
+import ListPager from '@/components/ListPager.vue'
 import { discussApi } from '@/api'
 import { useUserStore } from '@/stores/user'
-import { fmtRel } from '@/utils/format'
 import type { DiscussReply, DiscussTopic } from '@/types'
-import { discussKind, discussKindLabel } from './discussMeta'
-import DiscussPostDialog from './DiscussPostDialog.vue'
+import { discussKind, discussKindLabel, topicActions, type TopicHeading } from './discussMeta'
+import DiscussAuthor from './DiscussAuthor.vue'
+import DiscussFrame from './DiscussFrame.vue'
+import DiscussReplyItem from './DiscussReplyItem.vue'
+import DiscussProse from './DiscussProse.vue'
 
 const props = defineProps<{
   tid: number
-  /** 弹窗内嵌时隐藏面包屑（返回列表由容器控制） */
+  /** 弹窗内嵌时由容器处理列表导航 */
   embedded?: boolean
 }>()
 
@@ -25,6 +27,9 @@ const userStore = useUserStore()
 const loading = ref(false)
 const topic = ref<DiscussTopic | null>(null)
 const replies = ref<DiscussReply[]>([])
+const headings = shallowRef<TopicHeading[]>([])
+const editor = ref<HTMLElement>()
+const replyList = ref<HTMLElement>()
 
 // 主楼分页（v0.26）：顶层回复按页加载（楼中楼随本页主楼带出），replies 仍是扁平列表
 const REPLY_PAGE_SIZE = 20
@@ -35,24 +40,36 @@ const replyTotal = ref(0)
 const replyTarget = ref(0)
 const replyContent = ref('')
 const replySubmitting = ref(false)
-const editing = ref(false)
 
-// 顶层回复与楼中楼分组（保持楼层序）
+// 同一页只分组一次，保留服务端楼层顺序。
 const topLevel = computed(() => replies.value.filter((r) => !r.reply_to))
-function childrenOf(rid: number): DiscussReply[] {
-  return replies.value.filter((r) => r.reply_to === rid)
-}
+const nested = computed(() => {
+  const groups = new Map<number, DiscussReply[]>()
+  for (const r of replies.value) {
+    if (!r.reply_to) continue
+    const group = groups.get(r.reply_to)
+    if (group) group.push(r)
+    else groups.set(r.reply_to, [r])
+  }
+  return groups
+})
+const replyTo = computed(() => topLevel.value.find(r => r.id === replyTarget.value))
+const canReply = computed(() => userStore.can('discussion.create') && !!topic.value &&
+  !topic.value.deleted && !topic.value.locked && !topic.value.reply_blocked)
+const showManagement = computed(() => topic.value &&
+  topicActions(topic.value, userStore.uid, userStore.can('discussion.create')).allowed)
 
 async function load() {
   loading.value = true
   try {
     const r = await discussApi.detail(props.tid, replyPage.value)
+    if (r.topic.deleted || r.topic.content_html !== topic.value?.content_html) headings.value = []
     topic.value = r.topic
     replies.value = r.replies
     replyTotal.value = r.reply_total ?? r.replies.length
-    editing.value = false
   } catch {
     topic.value = null
+    headings.value = []
   } finally {
     loading.value = false
   }
@@ -85,20 +102,30 @@ async function toggleLikeReply(rep: DiscussReply) {
   }
 }
 
-function startReply(rid = 0) {
+async function changePage(page: number) {
+  replyPage.value = page
+  await load()
+  await nextTick()
+  replyList.value?.scrollIntoView({ block: 'start' })
+}
+
+async function startReply(rid = 0) {
   if (!userStore.token) {
     ElMessage.warning('请先登录')
     return
   }
+  if (!canReply.value) return
   replyTarget.value = rid
-  replyContent.value = ''
+  await nextTick()
+  editor.value?.scrollIntoView({ block: 'center' })
+  editor.value?.querySelector<HTMLElement>('.cm-content, textarea')?.focus({ preventScroll: true })
 }
 
 async function submitReply() {
-  if (!topic.value || !replyContent.value.trim()) return
+  if (!topic.value || !canReply.value || replySubmitting.value || !replyContent.value.trim()) return
   replySubmitting.value = true
   try {
-    await discussApi.reply(topic.value.id, replyContent.value, replyTarget.value)
+    const { id } = await discussApi.reply(topic.value.id, replyContent.value, replyTarget.value)
     ElMessage.success('回复成功')
     replyContent.value = ''
     // 新主楼排在楼层末尾：跳到最后一页看自己的楼层；楼中楼留在本页
@@ -108,6 +135,8 @@ async function submitReply() {
       replyPage.value = Math.max(1, Math.ceil((replyTotal.value + 1) / REPLY_PAGE_SIZE))
     }
     await load()
+    await nextTick()
+    replyList.value?.querySelector(`[data-reply="${id}"]`)?.scrollIntoView({ block: 'center' })
     emit('changed')
   } catch {
     // 拦截器已提示
@@ -133,8 +162,6 @@ async function accept(rep: DiscussReply) {
   emit('changed')
 }
 
-// 发讨论贴权限位（v0.48）：三区主楼+回复通用，无位者不显示回复入口与回复框
-const canPost = computed(() => userStore.can('discussion.create'))
 // 悬赏打赏（v0.33-②）：发帖人专属；输入金额从托管池划给回复作者
 const canTip = computed(() => !!topic.value?.bounty_remaining && topic.value.uid === userStore.uid)
 // 打赏 in-flight 守卫（v0.37）：扣玉操作，慢网双击 = 双扣；后端余额条件扣减只是防
@@ -172,30 +199,12 @@ async function tipReply(rep: DiscussReply) {
   }
 }
 
-async function removeTopic() {
-  if (!topic.value) return
-  try {
-    await ElMessageBox.confirm('删除后保留楼层结构（显示「该帖已删除」），确定？', '删除话题', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-    })
-  } catch {
-    return
-  }
-  await discussApi.remove(topic.value.id)
-  ElMessage.success('已删除')
-  emit('changed')
-  if (props.embedded) {
-    await load()
-  }
-}
-
 async function removeReply(rep: DiscussReply) {
   try {
     await ElMessageBox.confirm('确定删除这条回复？', '删除回复', {
       type: 'warning',
       confirmButtonText: '删除',
+      confirmButtonType: 'danger',
       cancelButtonText: '取消',
     })
   } catch {
@@ -222,344 +231,158 @@ async function report(targetType: 'topic' | 'reply', targetId: number) {
   }
 }
 
-async function mod(action: 'pin' | 'feature' | 'lock' | 'publish') {
-  if (!topic.value) return
-  const body: Record<string, boolean> = {}
-  if (action === 'pin') body.pinned = !topic.value.pinned
-  if (action === 'feature') body.featured = !topic.value.featured
-  if (action === 'lock') body.locked = !topic.value.locked
-  if (action === 'publish') body.private = false
-  await discussApi.mod(topic.value.id, body)
-  ElMessage.success('已更新')
-  await load()
-  emit('changed')
-}
-
 onMounted(load)
 </script>
 
 <template>
-  <div v-loading="loading" class="dtd">
-    <template v-if="topic">
-      <!-- 主楼 -->
-      <div class="dtd-main">
-          <div class="dtd-tags">
-            <el-tag v-if="topic.pinned" type="danger" size="small" effect="dark" round>置顶</el-tag>
-            <el-tag v-if="topic.featured" type="warning" size="small" effect="plain" round>精华</el-tag>
-            <el-tag v-if="topic.private" type="info" size="small" effect="plain" round>仅组织者可见</el-tag>
+  <DiscussFrame :topic="topic" :headings="headings" :embedded="embedded">
+    <template #heading><slot name="heading" :topic="topic" /></template>
+    <template v-if="topic && showManagement" #management>
+      <el-button :tag="RouterLink" :to="{ name: 'discuss-edit', params: { tid: topic.id } }" type="primary" class="rail-action">编辑</el-button>
+    </template>
+
+    <div v-loading="loading" class="discussion" :class="{ embedded }">
+      <template v-if="topic">
+        <article class="topic" :class="{ card: !embedded }">
+          <div class="tags">
             <el-tag :type="discussKind(topic.scope, topic.kind).tag" size="small" effect="plain" round>
               {{ discussKindLabel(topic.scope, topic.kind) }}
             </el-tag>
-            <el-tag v-if="topic.official" type="success" size="small" effect="plain" round>已官方解答</el-tag>
-            <!-- 悬赏（v0.33-②）：冻结托管徽章；剩余为 0 显示「已打光」 -->
-            <el-tag v-if="topic.bounty" type="warning" size="small" effect="dark" round>
+            <el-tag v-if="topic.pinned" type="danger" size="small" round>置顶</el-tag>
+            <el-tag v-if="topic.featured" type="warning" size="small" round>精华</el-tag>
+            <el-tag v-if="topic.private" type="info" size="small" round>仅组织者可见</el-tag>
+            <el-tag v-if="topic.locked" type="info" size="small" round>已锁定</el-tag>
+            <el-tag v-if="topic.official" type="success" size="small" round>已官方解答</el-tag>
+            <el-tag v-if="topic.accepted_reply_id" type="success" size="small" round>已解决</el-tag>
+            <el-tag v-if="topic.bounty" type="warning" size="small" round>
               ◈ 悬赏 {{ topic.bounty }} 玉
               <template v-if="topic.bounty_remaining">（剩 {{ topic.bounty_remaining }}）</template>
               <template v-else-if="topic.bounty_paid">（已打光）</template>
             </el-tag>
           </div>
-          <h2 class="dtd-title">
-            {{ topic.deleted ? '该帖已删除' : topic.title }}
-            <span v-if="topic.accepted_reply_id" class="solved">✓已解决</span>
-          </h2>
-          <div class="dtd-meta">
-            <span class="author">{{ topic.nickname || `用户${topic.uid}` }}</span>
-            <span>{{ topic.created_at.slice(0, 16).replace('T', ' ') }}</span>
+          <component :is="embedded ? 'h2' : 'h1'" class="topic-title">{{ topic.deleted ? '该帖已删除' : topic.title }}</component>
+          <DiscussAuthor :author="topic">
+            <time :datetime="topic.created_at">{{ topic.created_at.slice(0, 16).replace('T', ' ') }}</time>
             <span v-if="topic.edited">已编辑</span>
+          </DiscussAuthor>
+          <p v-if="topic.deleted" class="dim">内容已删除，以下回复保留。</p>
+          <template v-else>
+            <DiscussProse class="content" :html="topic.content_html" :article="!embedded" @outline="headings = $event" />
+            <div class="actions button-row">
+              <el-button
+                size="small" round :type="topic.liked ? 'primary' : 'default'"
+                :aria-pressed="!!topic.liked" @click="toggleLikeTopic"
+              >
+                👍 {{ topic.like_count }}
+              </el-button>
+              <el-button v-if="canReply" size="small" round @click="startReply()">回复</el-button>
+              <el-button v-if="topic.uid !== userStore.uid" size="small" text @click="report('topic', topic.id)">举报</el-button>
+            </div>
+          </template>
+        </article>
+
+        <section ref="replyList" class="replies" :class="{ card: !embedded }">
+          <div class="section-heading">
+            <h2>全部回复 <span class="count mono">{{ topic.reply_count }}</span></h2>
+            <span v-if="topic.locked || topic.reply_blocked" class="hint">{{ topic.locked ? '话题已锁定' : topic.reply_blocked }}</span>
           </div>
-          <MdView
-            v-if="!topic.deleted"
-            :html="topic.content_html || ''"
-            variant="compact"
-            auto-height
-            class="dtd-content"
-          />
-          <div v-else class="dtd-deleted-hint">内容已删除，以下回复保留</div>
-          <div class="dtd-actions button-row">
-            <el-button
-              size="small"
-              :type="topic.liked ? 'primary' : 'default'"
-              :disabled="topic.deleted"
-              @click="toggleLikeTopic"
-            >
-              👍 {{ topic.like_count }}
-            </el-button>
-            <el-button v-if="canPost && !topic.locked && !topic.deleted" size="small" @click="startReply(0)">
-              回复
-            </el-button>
-            <el-button v-if="topic.can_edit" size="small" @click="editing = !editing">编辑</el-button>
-            <el-button v-if="topic.can_manage || topic.uid === userStore.uid" size="small" type="danger" plain @click="removeTopic">
-              删除
-            </el-button>
-            <el-button v-if="topic.uid !== userStore.uid" size="small" text @click="report('topic', topic.id)">
-              举报
-            </el-button>
-            <template v-if="topic.can_manage">
-              <el-divider direction="vertical" />
-              <el-button size="small" text :type="topic.pinned ? 'primary' : ''" @click="mod('pin')">
-                {{ topic.pinned ? '取消置顶' : '置顶' }}
-              </el-button>
-              <el-button size="small" text :type="topic.featured ? 'primary' : ''" @click="mod('feature')">
-                {{ topic.featured ? '取消精华' : '加精' }}
-              </el-button>
-              <el-button size="small" text :type="topic.locked ? 'primary' : ''" @click="mod('lock')">
-                {{ topic.locked ? '解锁' : '锁定' }}
-              </el-button>
+          <p v-if="!topLevel.length" class="empty">{{ canReply ? '暂无回复，来发表第一条回复吧。' : '暂无回复。' }}</p>
+          <DiscussReplyItem
+            v-for="r in topLevel" :key="r.id" :reply="r" :topic="topic" :can-reply="canReply" :can-tip="canTip"
+            @like="toggleLikeReply(r)" @respond="startReply(r.id)" @accept="accept(r)" @tip="tipReply(r)"
+            @remove="removeReply(r)" @report="report('reply', r.id)"
+          >
+            <template v-if="nested.has(r.id)" #default>
+              <DiscussReplyItem
+                v-for="child in nested.get(r.id)" :key="child.id" :reply="child" :topic="topic"
+                :can-reply="false" :can-tip="false"
+                @like="toggleLikeReply(child)" @remove="removeReply(child)" @report="report('reply', child.id)"
+              />
             </template>
-            <el-button
-              v-if="topic.is_organizer && topic.private"
-              size="small"
-              text
-              type="warning"
-              @click="mod('publish')"
-            >
-              升格为公开答复
-            </el-button>
-          </div>
-          <!-- 编辑弹窗（作者）：复用发帖表单 -->
-          <DiscussPostDialog
-            v-model="editing"
-            :scope="topic.scope"
-            :scope-id="topic.scope_id"
-            :edit-topic="topic"
-            @done="load(); emit('changed')"
+          </DiscussReplyItem>
+          <ListPager
+            v-if="replyTotal > REPLY_PAGE_SIZE" :current-page="replyPage" :page-size="REPLY_PAGE_SIZE"
+            :total="replyTotal" class="reply-pages" @current-change="changePage"
           />
-        </div>
+        </section>
 
-        <!-- 回复区 -->
-        <div class="dtd-replies">
-          <div class="dtd-replies-head">
-            回复 <span class="n">{{ replyTotal }}</span>
-            <span v-if="topic.locked" class="lock-hint">（话题已锁定，不能回复）</span>
-          </div>
-          <el-empty v-if="!topLevel.length" description="还没有回复" :image-size="60" />
-          <div v-for="r in topLevel" :key="r.id" class="dtd-reply">
-            <div class="dtd-reply-head button-row">
-              <span class="author">{{ r.nickname || `用户${r.uid}` }}</span>
-              <el-tag v-if="r.accepted" type="success" size="small" effect="dark" round>✓ 采纳</el-tag>
-              <span class="time">{{ fmtRel(r.created_at) }}</span>
-              <span v-if="r.edited" class="edited">已编辑</span>
-              <span class="grow"></span>
-              <el-button v-if="canPost" text size="small" @click="startReply(r.id)">回复</el-button>
-            </div>
-            <MdView v-if="!r.deleted" :html="r.content_html || ''" variant="compact" auto-height class="dtd-reply-content" />
-            <div v-else class="dtd-deleted-hint sm">该回复已删除</div>
-            <div class="dtd-reply-actions button-row">
-              <el-button text size="small" :type="r.liked ? 'primary' : ''" @click="toggleLikeReply(r)">
-                👍 {{ r.like_count }}
-              </el-button>
-              <el-button v-if="topic.can_accept && !r.deleted && topic.accepted_reply_id !== r.id" text size="small" type="success" @click="accept(r)">
-                采纳
-              </el-button>
-              <el-button v-if="canTip && !r.deleted && r.uid !== userStore.uid" text size="small" type="warning" @click="tipReply(r)">
-                ◈ 打赏
-              </el-button>
-              <el-button v-if="r.uid === userStore.uid || topic.can_manage" text size="small" type="danger" plain @click="removeReply(r)">
-                删除
-              </el-button>
-              <el-button v-if="r.uid !== userStore.uid && !r.deleted" text size="small" @click="report('reply', r.id)">
-                举报
-              </el-button>
-            </div>
-            <!-- 楼中楼 -->
-            <div v-if="childrenOf(r.id).length" class="dtd-nested">
-              <div v-for="c in childrenOf(r.id)" :key="c.id" class="dtd-nested-item">
-                <div class="dtd-reply-head button-row">
-                  <span class="author">{{ c.nickname || `用户${c.uid}` }}</span>
-                  <el-tag v-if="c.accepted" type="success" size="small" effect="dark" round>✓</el-tag>
-                  <span class="time">{{ fmtRel(c.created_at) }}</span>
-                  <span class="grow"></span>
-                  <el-button text size="small" :type="c.liked ? 'primary' : ''" @click="toggleLikeReply(c)">
-                    👍 {{ c.like_count }}
-                  </el-button>
-                  <el-button
-                    v-if="c.uid === userStore.uid || topic.can_manage"
-                    text
-                    size="small"
-                    type="danger"
-                    plain
-                    @click="removeReply(c)"
-                  >
-                    删除
-                  </el-button>
-                </div>
-                <MdView v-if="!c.deleted" :html="c.content_html || ''" variant="compact" auto-height class="dtd-nested-content" />
-                <div v-else class="dtd-deleted-hint sm">该回复已删除</div>
-              </div>
-            </div>
-          </div>
-          <!-- 主楼分页（v0.26）：超过一页才出现 -->
-          <el-pagination
-            v-if="replyTotal > REPLY_PAGE_SIZE"
-            :current-page="replyPage"
-            :page-size="REPLY_PAGE_SIZE"
-            :total="replyTotal"
-            layout="prev, pager, next"
-            class="dtd-pager"
-            @current-change="
-              (p: number) => {
-                replyPage = p
-                load()
-              }
-            "
-          />
-        </div>
-
-        <!-- 回复框 -->
-        <div v-if="canPost && !topic.deleted && !topic.locked" class="dtd-editor">
-          <div class="dtd-editor-tip">
-            {{ replyTarget ? '回复楼层 #' + replyTarget : '回复本帖' }}
-            <el-button v-if="replyTarget" text size="small" @click="replyTarget = 0">改为回复主楼</el-button>
+        <section v-if="canReply" ref="editor" class="composer" :class="{ card: !embedded }">
+          <div class="section-heading">
+            <h2>{{ replyTarget ? '回复 ' + (replyTo?.nickname || '#' + replyTarget) : '发表回复' }}</h2>
+            <el-button v-if="replyTarget" link type="primary" size="small" @click="replyTarget = 0">改为回复主楼</el-button>
           </div>
           <MdEditor v-model="replyContent" height="180px" variant="compact" />
-          <div class="dtd-editor-foot">
-            <el-button type="primary" :loading="replySubmitting" @click="submitReply">回复</el-button>
+          <div class="submit-row">
+            <el-button type="primary" :loading="replySubmitting" :disabled="!replyContent.trim()" @click="submitReply">回复</el-button>
           </div>
-        </div>
-    </template>
-  </div>
+        </section>
+      </template>
+      <el-empty v-else-if="!loading" description="暂时无法查看此话题" :image-size="64">
+        <el-button @click="load">重试</el-button>
+      </el-empty>
+    </div>
+  </DiscussFrame>
 </template>
 
 <style scoped>
-.dtd {
+.discussion {
+  container: discussion / inline-size;
   min-height: 160px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--soj-sp-16);
 }
-.dtd-tags {
-  display: flex;
-  gap: var(--soj-sp-6);
-  flex-wrap: wrap;
-  margin-bottom: var(--soj-sp-6);
-}
-.dtd-title {
-  font-size: var(--soj-fs-18);
-  margin: var(--soj-sp-4) 0 var(--soj-sp-8);
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-10);
-}
-.dtd-title .solved {
-  font-size: var(--soj-fs-13);
-  font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-success-deep);
-}
-.dtd-meta {
-  display: flex;
-  gap: var(--soj-sp-12);
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-  margin-bottom: var(--soj-sp-10);
-}
-.dtd-meta .author {
-  font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-ink);
-}
-.dtd-content {
-  border-top: 1px solid var(--soj-line);
-  padding-top: var(--soj-sp-12);
-}
-.dtd-deleted-hint {
-  color: var(--soj-ink-3);
-  font-size: var(--soj-fs-13);
-  padding: var(--soj-sp-8) 0;
-}
-.dtd-deleted-hint.sm {
-  padding: var(--soj-sp-2) 0;
-}
-.dtd-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-4);
-  margin-top: var(--soj-sp-12);
-  flex-wrap: wrap;
-}
-.dtd-replies {
-  margin-top: var(--soj-sp-16);
-  border-top: 1px solid var(--soj-line);
-  padding-top: var(--soj-sp-14);
-}
-.dtd-replies-head {
-  font-weight: var(--soj-fw-emphasis);
-  margin-bottom: var(--soj-sp-12);
-}
-.dtd-replies-head .n {
-  color: var(--soj-ink-3);
-  font-weight: var(--soj-fw-regular);
-}
-.lock-hint {
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-  font-weight: var(--soj-fw-regular);
-  margin-left: var(--soj-sp-8);
-}
-.dtd-reply {
-  border: 1px solid var(--soj-line);
-  border-radius: 10px;
-  padding: var(--soj-sp-10) var(--soj-sp-12);
-  margin-bottom: var(--soj-sp-10);
-}
-/* 主楼分页器：钉死宽度防 flex 祖先被撑开（与全站定宽列同款三件套） */
-.dtd-pager {
-  width: 100%;
+.discussion > .card {
   min-width: 0;
-  box-sizing: border-box;
-  justify-content: center;
-  margin-top: var(--soj-sp-4);
+  padding: var(--soj-sp-24) var(--soj-sp-32);
 }
-.dtd-reply-head {
+.topic-title {
+  margin: var(--soj-sp-12) 0;
+  font-weight: var(--soj-fw-heavy);
+  font-size: var(--soj-fs-28);
+  line-height: 1.4;
+  color: var(--soj-heading);
+  overflow-wrap: anywhere;
+}
+.tags, .actions, .section-heading {
   display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  font-size: var(--soj-fs-13);
-}
-.dtd-reply-head .author {
-  font-weight: var(--soj-fw-emphasis);
-}
-.dtd-reply-head .time,
-.dtd-reply-head .edited {
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-}
-.dtd-reply-head .grow {
-  flex: 1;
-}
-.dtd-reply-content {
-  margin-top: var(--soj-sp-6);
-}
-.dtd-reply-actions {
-  display: flex;
-  gap: var(--soj-sp-2);
-  margin-top: var(--soj-sp-2);
-}
-.dtd-nested {
-  margin-top: var(--soj-sp-8);
-  border-left: 2px solid var(--soj-line);
-  padding-left: var(--soj-sp-12);
-  display: flex;
-  flex-direction: column;
-  gap: var(--soj-sp-8);
-}
-.dtd-nested-item {
-  background: color-mix(in srgb, var(--soj-line) 28%, transparent);
-  border-radius: 8px;
-  padding: var(--soj-sp-8) var(--soj-sp-10);
-}
-.dtd-nested-content {
-  margin-top: var(--soj-sp-4);
-}
-.dtd-editor {
-  margin-top: var(--soj-sp-16);
-}
-.dtd-editor-tip {
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-  margin-bottom: var(--soj-sp-6);
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-8);
 }
-.dtd-editor-foot {
-  margin-top: var(--soj-sp-10);
+.content {
+  border-block: 1px solid var(--soj-line);
+  margin-top: var(--soj-sp-20);
+  padding-block: var(--soj-sp-24);
+}
+.actions { margin-top: var(--soj-sp-16); }
+.replies { scroll-margin-top: var(--soj-sticky-top); }
+.section-heading { justify-content: space-between; }
+.section-heading h2 {
+  margin: 0;
+  font-size: var(--soj-fs-18);
+  font-weight: var(--soj-fw-bold);
+  color: var(--soj-heading);
+  overflow-wrap: anywhere;
+}
+.count, .hint, .empty { color: var(--soj-ink-3); font-size: var(--soj-fs-14); }
+.count { margin-left: var(--soj-sp-4); font-weight: var(--soj-fw-medium); }
+.empty { margin: var(--soj-sp-12) 0 0; }
+.reply-pages, .submit-row {
   display: flex;
   justify-content: flex-end;
+  margin-top: var(--soj-sp-16);
+}
+.composer .section-heading { margin-bottom: var(--soj-sp-16); }
+.embedded .topic-title { font-size: var(--soj-fs-20); }
+.embedded .replies, .embedded .composer {
+  border-top: 1px solid var(--soj-line);
+  padding-top: var(--soj-sp-16);
+}
+@container discussion (max-width: 640px) {
+  .discussion > .card { padding: var(--soj-sp-16); }
+  .topic-title { font-size: var(--soj-fs-22); }
+  .topic { --portrait: 32px; }
+  .content { margin-top: var(--soj-sp-16); padding-block: var(--soj-sp-16); }
 }
 </style>

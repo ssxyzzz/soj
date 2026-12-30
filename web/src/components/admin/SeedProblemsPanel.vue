@@ -66,7 +66,7 @@ async function clear() {
     await ElMessageBox.confirm(
       '将删除全部种子题及其数据卷、提交、挑战、题解与题目讨论，不可恢复；等级/榜单随提交删除同步回落。题单/比赛/作业中的引用会自动剔除展示。确定清除？',
       '清除种子题',
-      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '清除', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -88,19 +88,14 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card v-loading="loading">
-    <template #header>
-      <div class="panel-header">
-        <TipLabel label="种子题管理" tip="重部署与启动播种同口径（数字前缀按题号、无前缀按标题；补缺不覆盖）；清除将连带删除提交/挑战/题解/题目讨论" />
-        <div class="panel-actions">
-          <el-button size="small" :loading="deploying" :disabled="!rows.length" @click="deploy">
-            重新部署种子题
-          </el-button>
-          <el-button size="small" type="danger" plain :loading="clearing" :disabled="!deployedCount" @click="clear">
-            清除种子题
-          </el-button>
-        </div>
-      </div>
+  <AdminCard v-loading="loading" title="种子题管理" tip="重部署与启动播种同口径（数字前缀按题号、无前缀按标题；补缺不覆盖）；清除将连带删除提交/挑战/题解/题目讨论">
+    <template #actions>
+      <el-button :loading="deploying" :disabled="!rows.length" @click="deploy">
+        重新部署种子题
+      </el-button>
+      <el-button type="danger" plain :loading="clearing" :disabled="!deployedCount" @click="clear">
+        清除种子题
+      </el-button>
     </template>
 
     <el-alert
@@ -154,22 +149,12 @@ onMounted(load)
         </el-table-column>
       </el-table>
     </template>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.panel-actions {
-  display: flex;
-  gap: var(--soj-sp-8);
-}
-
 .seed-hint {
+  overflow-wrap: anywhere;
   margin-bottom: var(--soj-sp-12);
 }
 

@@ -65,12 +65,9 @@ onMounted(scan)
 </script>
 
 <template>
-  <el-card v-loading="loading">
-    <template #header>
-      <div class="panel-header">
-        <TipLabel label="重复题扫描" tip="扫描口径：标题与题面（markdown）归一化后相似度 ≥80% 视为一组疑似重复。行内一键标重复/取消（学生端立即不可见），也可点题号进编辑页改题——系统不会自动删除" />
-        <el-button size="small" :loading="loading" @click="scan">重新扫描</el-button>
-      </div>
+  <AdminCard v-loading="loading" title="重复题扫描" tip="扫描口径：标题与题面（markdown）归一化后相似度 ≥80% 视为一组疑似重复。行内一键标重复/取消（学生端立即不可见），也可点题号进编辑页改题——系统不会自动删除">
+    <template #actions>
+      <el-button :loading="loading" @click="scan">重新扫描</el-button>
     </template>
 
     <el-alert
@@ -82,7 +79,7 @@ onMounted(scan)
     />
     <template v-else>
       <div v-for="(g, i) in groups" :key="i" class="dup-group">
-        <button type="button" class="dup-title dup-toggle" @click="toggleGroup(i)">
+        <button type="button" class="dup-title dup-toggle" :aria-expanded="openGroups.has(i)" @click="toggleGroup(i)">
           <el-tag type="danger" size="small">{{ g.problems.length }} 题重复</el-tag>
           <el-tag type="warning" size="small">相似度 {{ Math.round((g.similarity ?? 0) * 100) }}%</el-tag>
           <span class="dup-name">{{ g.title || '（无标题）' }}</span>
@@ -125,28 +122,26 @@ onMounted(scan)
         </el-table>
       </div>
     </template>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.dup-group + .dup-group {
+  margin-top: var(--soj-sp-12);
 }
 
 .dup-group {
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--soj-line);
   border-radius: var(--el-border-radius-base);
   padding: var(--soj-sp-12);
-  margin-bottom: var(--soj-sp-12);
 }
 
 .dup-title {
   display: flex;
   align-items: center;
   gap: var(--soj-sp-8);
-  margin-bottom: var(--soj-sp-6);
+  flex-wrap: wrap;
+  color: var(--soj-heading);
 }
 
 /* 组头即折叠钮（v0.63）：整行可点展开/收起，右侧提示文本 */
@@ -172,10 +167,20 @@ onMounted(scan)
 }
 
 .dup-name {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
   font-weight: var(--soj-fw-emphasis);
 }
 
+@media (max-width: 600px) {
+  .dup-name {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
 .dup-preview {
+  margin-top: var(--soj-sp-10);
   font-size: var(--soj-fs-small);
   margin-bottom: var(--soj-sp-8);
   word-break: break-all;

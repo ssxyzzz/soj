@@ -13,11 +13,11 @@ import { pushActive, useTopic } from '@/composables/useEventStream'
 import { useCasePlayback } from '@/composables/useCasePlayback'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { submissionApi, aiTutorApi } from '@/api'
+import { submissionApi } from '@/api'
 import { judgeQueueApi } from '@/api/judgeQueue'
 import CaseLiveBar from '@/components/CaseLiveBar.vue'
 import CodePane from '@/components/CodePane.vue'
-import MdView from '@/components/MdView.vue'
+import AiDebugButton from '@/components/AiDebugButton.vue'
 import SubStatus from '@/components/SubStatus.vue'
 import { fmtDate, fmtMem, fmtSec, isQueueStatus, statusDescFor } from '@/utils/format'
 import { settleCasePlayback } from '@/utils/casePlayback'
@@ -63,59 +63,6 @@ const canCancelScore = computed(
 )
 const canRestoreScore = computed(() => canScoreCancel.value && !!sub.value?.score_cancelled)
 
-// AI 找 bug（v0.33-④）：非 AC 提交可分析（本人提交；服务端赛时封锁/计费/审计全把关）。
-// 结果 MdView 渲染在弹窗尾部（存 content_html：MdView 只认 html）；失败自动退费（服务端），拦截器 toast。
-const canAiDebug = computed(
-  () => !!sub.value && sub.value.status !== 'Accepted' && !isQueueStatus(sub.value.status) && !!userStore.token,
-)
-const aiDebugging = ref(false)
-const aiDebugContent = ref('')
-const aiDebugPrice = ref(0)
-
-async function onAiDebug() {
-  if (!sub.value) return
-  try {
-    await ElMessageBox.confirm(
-      `花 ${aiDebugPrice.value} 玉让 AI 分析这份代码的错误？（对照标程定位根因，附完整修正代码）`,
-      'AI 找 bug',
-      { confirmButtonText: `${aiDebugPrice.value} 玉分析`, cancelButtonText: '再想想', type: 'info' },
-    )
-  } catch {
-    return
-  }
-  aiDebugging.value = true
-  aiDebugContent.value = ''
-  try {
-    const r = await aiTutorApi.debug(sub.value.id)
-    aiDebugContent.value = r.content_html
-    userStore.setJade(r.balance, userStore.jadeCurrency || '玉')
-    ElMessage.success('分析完成')
-  } catch {
-    // 拦截器统一提示（余额不足/每日上限/赛时封锁/生成失败已退费）
-  } finally {
-    aiDebugging.value = false
-  }
-}
-
-// 打开弹窗时拉找 bug 单价（题目难度计价；AI 未配置静默隐藏按钮）。
-// 两个 getter 分开侦听：sub 是回放展示快照，判题中每点亮一枚就换一个对象——合成一个
-// 数组当侦听源会让本监听每拍重拉一次（v0.99.1 上线后生产日志实锤：一份提交多出
-// 十余次 /ai 请求）；分开写则只在弹窗开合或换题时触发
-const aiReady = ref(false)
-watch(
-  [() => props.modelValue, () => sub.value?.problem_id],
-  async ([open, pid]) => {
-    if (!open || !pid || !userStore.token) return
-    try {
-      const r = await aiTutorApi.status(pid)
-      aiReady.value = r.enabled
-      aiDebugPrice.value = r.debug_price ?? 0
-    } catch {
-      aiReady.value = false
-    }
-  },
-  { immediate: true },
-)
 const judging = computed(() => isQueueStatus(sub.value?.status)) // 展示口径：回放收尾前仍算判题中
 // 取消评测只认真实队列态：回放收尾的瞬间真实可能已终态（服务端会拒），按钮置灰
 const liveJudging = computed(() => isQueueStatus(live.value?.status))
@@ -431,17 +378,7 @@ watch(
             >
               取消评测
             </el-button>
-            <el-button
-              v-if="canAiDebug && aiReady"
-              link
-              type="warning"
-              size="small"
-              class="lk-btn"
-              :loading="aiDebugging"
-              @click="onAiDebug"
-            >
-              AI 找 bug（{{ aiDebugPrice }} 玉）
-            </el-button>
+            <AiDebugButton v-if="modelValue" :submission="sub" />
           </div>
           <div class="dcell">语言<b>{{ sub.language }}</b></div>
           <div class="dcell">总耗时<b class="mono">{{ fmtSec(sub.time_ms) }}</b></div>
@@ -503,12 +440,6 @@ watch(
         <template v-else-if="sub.error_info">
           <div class="detail-sub">错误信息</div>
           <pre class="soj-codepane mono">{{ sub.error_info }}</pre>
-        </template>
-
-        <!-- AI 找 bug 结果（v0.33-④）：错误定位 → 原因 → 最小修复建议 -->
-        <template v-if="aiDebugContent">
-          <div class="detail-sub ai-debug-sub">✦ AI 找 bug</div>
-          <MdView :html="aiDebugContent" variant="compact" auto-height />
         </template>
       </template>
     </div>

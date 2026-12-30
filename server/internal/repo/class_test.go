@@ -153,3 +153,31 @@ func TestGenInviteCode(t *testing.T) {
 		t.Fatalf("200 次采样仅 %d 种取值，随机性可疑", len(seen))
 	}
 }
+
+func TestClassDifficulties(t *testing.T) {
+	r := openTestRepo(t)
+	ctx := context.Background()
+	for id, level := range map[int64]int{1: 1, 2: 4, 3: 7, 4: 10, 5: 0} {
+		if _, err := r.problems.InsertOne(ctx, bson.M{"_id": id, "difficulty": level, "hidden": id == 4}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, ids := range [][]int64{{1, 2, 2, 3, 4, 5, 99}, {2, 3}, {4, 5}, {}} {
+		if _, err := r.db.Collection("assignments").InsertOne(ctx, bson.M{"_id": i + 1, "classId": i + 1, "problems": ids}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		restricted map[int64][]int64
+		one, two   int
+	}{
+		{nil, 7, 7},
+		{map[int64][]int64{1: {3}}, 4, 7},
+		{map[int64][]int64{0: {3}, 1: {2}}, 1, 4},
+	} {
+		got, err := r.ClassDifficulties(ctx, []int64{1, 2, 3, 4}, tc.restricted)
+		if err != nil || len(got) != 2 || got[1] != tc.one || got[2] != tc.two {
+			t.Fatalf("difficulty = %v, %v", got, err)
+		}
+	}
+}

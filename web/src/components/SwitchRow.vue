@@ -18,10 +18,11 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
   <div class="switch-row">
     <TipLabel v-if="tip" :label="label" :tip="tip" />
     <span v-else>{{ label }}</span>
-    <el-switch
+    <SettingSwitch
+      :aria-label="label"
       :model-value="modelValue"
       :disabled="disabled"
-      @update:model-value="(v: string | number | boolean) => emit('update:modelValue', !!v)"
+      @update:model-value="(v: boolean) => emit('update:modelValue', v)"
     />
   </div>
 </template>

@@ -17,6 +17,7 @@ const props = defineProps<{
   /** URL 即状态（v0.39）：仅路由级宿主（导航栏讨论页）开启——页码进 query、
    * 标题渲染 RouterLink；弹窗宿主（题内/比赛）无路由语义，保持原样 */
   syncQuery?: boolean
+  category?: string
 }>()
 
 const emit = defineEmits<{ (e: 'open', topic: DiscussTopic): void }>()
@@ -31,7 +32,7 @@ const banner = ref('')
 const lq = useListQuery()
 
 async function load(p = 1) {
-  if (props.syncQuery) lq.sync({ page: p > 1 ? p : undefined })
+  if (props.syncQuery) lq.sync({ category: props.category, page: p > 1 ? p : undefined })
   loading.value = true
   try {
     const r = await props.fetcher(p)

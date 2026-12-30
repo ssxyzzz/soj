@@ -60,6 +60,11 @@ func (h *Handlers) aiTutorGate(c *gin.Context, pid int64) (*repo.Problem, bool) 
 		fail(c, http.StatusForbidden, "AI 助教暂未开放")
 		return nil, false
 	}
+	return h.aiTutorProblem(c, pid)
+}
+
+// aiTutorProblem 生成和回看共用的题目可见性与赛时封锁。回看不依赖供应商在线。
+func (h *Handlers) aiTutorProblem(c *gin.Context, pid int64) (*repo.Problem, bool) {
 	p, err := h.repo.GetProblemMeta(c.Request.Context(), pid)
 	if respondRepoErr(c, err, "题目不存在", "读取题目失败") {
 		return nil, false
@@ -333,6 +338,49 @@ func (h *Handlers) generateHint(c *gin.Context, p *repo.Problem, level int) (*ai
 	return h.aiCall(c, aiHintPrompt, user)
 }
 
+// allowDebugSource 只用成绩表来源定位权限，题目与提交者一律取自实际提交。
+// 未指定来源时保持本人和查看全部提交的原有授权范围。
+func (h *Handlers) allowDebugSource(c *gin.Context, uid int64, sub *repo.Submission) bool {
+	assignment, fromAssignment := c.GetQuery("assignment_id")
+	exam, fromExam := c.GetQuery("exam_id")
+	if !fromAssignment && !fromExam {
+		if uid == sub.UID || hasPerm(c, repo.PermSubmissionViewAll) {
+			return true
+		}
+		fail(c, http.StatusForbidden, "无权分析这份提交")
+		return false
+	}
+	if fromAssignment && fromExam {
+		fail(c, http.StatusBadRequest, "只能指定一个成绩表")
+		return false
+	}
+	if !sub.Published {
+		fail(c, http.StatusForbidden, "该提交尚未公开")
+		return false
+	}
+	if fromAssignment {
+		id := int64(atoiDefault(assignment, 0))
+		if id == 0 {
+			fail(c, http.StatusBadRequest, "作业编号无效")
+			return false
+		}
+		return h.allowAssignmentInspection(c, id, sub.ProblemID, sub.UID)
+	}
+	if sub.ExamID <= 0 || int64(atoiDefault(exam, 0)) != sub.ExamID {
+		fail(c, http.StatusForbidden, "该提交不属于本场考试")
+		return false
+	}
+	ct, err := h.repo.GetRound(c.Request.Context(), repo.KindExam, sub.ExamID)
+	if respondRepoErr(c, err, "考试不存在", "读取考试失败") {
+		return false
+	}
+	if _, included := ct.ProblemScore(sub.ProblemID); !included || !ct.Published || !canInspectRound(c, ct) {
+		fail(c, http.StatusForbidden, "无法从本场考试分析这份提交")
+		return false
+	}
+	return h.allowRoundBoard(c, scopeExam, ct)
+}
+
 // AiDebug POST /api/submissions/:id/ai-debug —— 对一次未 AC 提交找 bug。
 func (h *Handlers) AiDebug(c *gin.Context) {
 	uid, _, _, logged := currentUser(c)
@@ -344,13 +392,15 @@ func (h *Handlers) AiDebug(c *gin.Context) {
 	if !okID {
 		return
 	}
-	ctx := c.Request.Context()
+	// 该路由不走默认超时，除上游调用外还需给校验、计费和落档设置总时限。
+	ctx, cancel := context.WithTimeout(c.Request.Context(), apiDefaultTimeout+aiCallTimeout)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
 	sub, err := h.repo.GetSubmission(ctx, sid)
 	if respondRepoErr(c, err, "提交不存在", "读取提交失败") {
 		return
 	}
-	if sub.UID != uid && !hasPerm(c, repo.PermSubmissionViewAll) {
-		fail(c, http.StatusForbidden, "只能分析自己的提交")
+	if !h.allowDebugSource(c, uid, sub) {
 		return
 	}
 	// 赛时封锁先行（v0.87）：AC 检查曾在本 gate 之前，赛时对 AC 提交返回
@@ -360,6 +410,10 @@ func (h *Handlers) AiDebug(c *gin.Context) {
 	}
 	if sub.Status == repo.StatusAccepted {
 		fail(c, http.StatusBadRequest, "这份提交已通过，无需找 bug")
+		return
+	}
+	if repo.IsQueueStatus(sub.Status) || sub.Status == "" || sub.Code == "" || len(sub.ObjectiveAnswers) != 0 {
+		fail(c, http.StatusBadRequest, "仅支持已完成评测的代码提交")
 		return
 	}
 	// 素材要题面正文：瘦读不含 statement，补全量读
@@ -372,27 +426,38 @@ func (h *Handlers) AiDebug(c *gin.Context) {
 	if !okC {
 		return
 	}
+	var resp *ai.Response
 	user, err := h.buildDebugUser(c, p, sub)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "组装素材失败")
-		return
-	}
-	resp, err := h.aiCall(c, aiDebugPrompt, user)
-	if err != nil {
-		if price > 0 {
-			_ = h.repo.JadeCredit(ctx, uid, price, repo.JadeKindAiDebug, "AI 找 bug 失败自动退回", sid)
+	if err == nil {
+		resp, err = h.aiCall(c, aiDebugPrompt, user)
+		if err == nil && strings.TrimSpace(resp.Content) == "" {
+			err = fmt.Errorf("AI 返回空分析")
 		}
-		fail(c, http.StatusInternalServerError, "AI 分析失败，已退回费用："+err.Error())
+	}
+	if err == nil {
+		err = h.repo.SaveAiDebugResult(ctx, uid, sid, sub.ProblemID, resp.Content)
+	}
+	if err != nil {
+		msg := "未能生成并保存分析，请稍后再试"
+		if price > 0 {
+			// 上游超时或客户端断开后，退款仍有独立的短时限。
+			refundCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if refundErr := h.repo.JadeCredit(refundCtx, uid, price, repo.JadeKindAiDebug, "AI 找 bug 失败自动退回", sid); refundErr != nil {
+				msg = "AI 分析失败，退款异常，请联系管理员"
+			} else {
+				msg = "AI 分析失败，已退回费用，请稍后再试"
+			}
+		}
+		fail(c, http.StatusInternalServerError, msg)
 		return
 	}
 	h.recordAiCall(c, uid, sub.ProblemID, "debug", price, resp.TotalTokens, resp.PromptChars, true, "")
-	_ = h.repo.SaveAiDebugResult(ctx, uid, sid, sub.ProblemID, resp.Content)
 	bal, _ := h.repo.JadeBalance(ctx, uid)
 	ok(c, gin.H{"content": resp.Content, "content_html": mdrender.Render(resp.Content), "price": price, "balance": bal})
 }
 
-// AiDebugResult 回看找 bug 结果（GET，2026-10-30 反馈：分析过的解释要常驻可回看）。
-// 结果按（分析者 uid, 提交 sid）落档，天然只读得到本人的分析，无需额外权限门槛。
+// AiDebugResult 免费回看。成绩表查看权本身不授予读取他人分析的权限。
 func (h *Handlers) AiDebugResult(c *gin.Context) {
 	uid, _, _, logged := currentUser(c)
 	if !logged {
@@ -403,13 +468,19 @@ func (h *Handlers) AiDebugResult(c *gin.Context) {
 	if !okID {
 		return
 	}
-	res, err := h.repo.GetAiDebugResult(c.Request.Context(), uid, sid)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), apiDefaultTimeout)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	res, err := h.repo.GetAiDebugResult(ctx, uid, sid)
 	if err != nil && !repo.IsNotFound(err) {
 		fail(c, http.StatusInternalServerError, "读取分析结果失败")
 		return
 	}
 	content, contentHtml := "", ""
 	if res != nil {
+		if _, allowed := h.aiTutorProblem(c, res.PID); !allowed {
+			return
+		}
 		content = res.Content
 		contentHtml = res.ContentHtml
 	}
@@ -495,6 +566,8 @@ func caseStatusSummary(sub *repo.Submission) string {
 	return strings.Join(pts, " ")
 }
 
+const aiCallTimeout = 60 * time.Second
+
 // aiCall 统一外呼（取启用档构造客户端；记录审计由调用方）。
 // v0.37 独立 60s 超时：gin 请求 ctx 无 deadline，http client 120s 只是兜底——
 // 上游半死时学生侧最多转圈 60s 即失败退款，不再陪满 2 分钟。
@@ -504,7 +577,7 @@ func (h *Handlers) aiCall(c *gin.Context, system, user string) (*ai.Response, er
 	if p == nil {
 		return nil, ai.ErrNoProvider
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), aiCallTimeout)
 	defer cancel()
 	resp, err := ai.NewClient(p).Chat(ctx, system, user)
 	if err != nil {

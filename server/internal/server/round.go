@@ -109,12 +109,12 @@ func (h *Handlers) collectRoundProblems(c *gin.Context, s roundScope, ids []int6
 		if seen[pid] {
 			continue
 		}
-			seen[pid] = true
-			if _, err := h.repo.GetProblemMeta(ctx, pid); err != nil { // v0.38 瘦读（存在性检查不带题面）
-				fail(c, http.StatusNotFound, "题目不存在: "+strconv.FormatInt(pid, 10))
-				return nil, false
-			}
-			problems = append(problems, repo.ContestProblem{PID: pid, Score: 100})
+		seen[pid] = true
+		if _, err := h.repo.GetProblemMeta(ctx, pid); err != nil { // v0.38 瘦读（存在性检查不带题面）
+			fail(c, http.StatusNotFound, "题目不存在: "+strconv.FormatInt(pid, 10))
+			return nil, false
+		}
+		problems = append(problems, repo.ContestProblem{PID: pid, Score: 100})
 	}
 	return problems, true
 }
@@ -194,7 +194,7 @@ func (h *Handlers) createRound(c *gin.Context, s roundScope, classID int64) {
 		fail(c, http.StatusInternalServerError, "创建"+s.Name+"失败")
 		return
 	}
-	h.invalidateLocks() // 新场次立即进锁题底表（v0.29 缓存失效钩子）
+	h.invalidateLocks()                 // 新场次立即进锁题底表（v0.29 缓存失效钩子）
 	go h.notifyRoundCreated(ct, s.Kind) // 发布通知扇出（v0.24）：失败不阻塞创建
 	ok(c, gin.H{"id": ct.ID})
 }
@@ -221,7 +221,7 @@ func (h *Handlers) roundDetailJSON(c *gin.Context, s roundScope, ct *repo.Contes
 	resp := gin.H{
 		"id":            ct.ID,
 		"title":         ct.Title,
-		"intro":         ct.Intro, // 赛事说明（Markdown，v0.8 起单一事实源）
+		"intro":         ct.Intro,     // 赛事说明（Markdown，v0.8 起单一事实源）
 		"intro_html":    ct.IntroHtml, // 渲染缓存（v0.30）
 		"class_id":      ct.ClassID,
 		"class_name":    className,
@@ -238,8 +238,8 @@ func (h *Handlers) roundDetailJSON(c *gin.Context, s roundScope, ct *repo.Contes
 		"hide_during":   ct.HideDuring, // v0.7：赛期内对参赛者隐藏结果
 		"hide_meta":     ct.HideMeta,   // 2026-10-27：发布前对参赛者隐藏难度与知识点
 		// 玉奖池（v0.33-①）：公开透明鼓励参赛（结算口径见 plan §2.39）
-		"jade_pool":        ct.JadePool,
-		"jade_part_pool":   ct.JadeParticipatePool,
+		"jade_pool":      ct.JadePool,
+		"jade_part_pool": ct.JadeParticipatePool,
 	}
 	if !ct.HiddenUntil.IsZero() {
 		resp["hidden_until"] = ct.HiddenUntil
@@ -251,6 +251,7 @@ func (h *Handlers) roundDetailJSON(c *gin.Context, s roundScope, ct *repo.Contes
 	// 难度/知识点可见性（hideMeta）：未发布且非特权视角不下发，前端渲染横杠；
 	// 组织者与「题库全量可见」（root/admin）不受限。
 	metaHidden := ct.HideMeta && !ct.Published && !isOrganizer && !hasPerm(c, repo.PermProblemViewAll)
+	resp["meta_hidden"] = metaHidden || resultHidden
 	// 题目列表：赛前只给组织者；比赛开始后对所有人开放，考试仅本班成员。
 	canSeeProblems := isOrganizer || (status != "scheduled" && (participant || s.Kind == repo.KindContest))
 	// 题目元数据一次批查（快赢批，题目表与组织者编辑清单共用）：原每题一次全量
@@ -937,7 +938,7 @@ func (h *Handlers) ExamMySubmissions(c *gin.Context) { h.roundMySubmissions(c, s
 // 门槛：组织者本人 ∨「查看用户提交明细」∨「查看比赛/考试成绩表详情」（v0.11 新增，
 // root/admin 默认持有；root 恒过）。
 func (h *Handlers) roundUserSubmissions(c *gin.Context, s roundScope) {
-	uid, _, _, logged := currentUser(c)
+	_, _, _, logged := currentUser(c)
 	if !logged {
 		fail(c, http.StatusUnauthorized, "未登录")
 		return
@@ -960,7 +961,7 @@ func (h *Handlers) roundUserSubmissions(c *gin.Context, s roundScope) {
 	if respondRepoErr(c, err, s.Name+"不存在", "读取"+s.Name+"失败") {
 		return
 	}
-	if uid != ct.CreatedBy && !hasPermAny(c, repo.PermSubmissionViewUser, repo.PermContestScoreDetail) {
+	if !canInspectRound(c, ct) {
 		fail(c, http.StatusForbidden, "需要「查看用户提交明细」或「查看比赛成绩表详情」权限，或为该"+s.Name+"组织者")
 		return
 	}
@@ -974,6 +975,11 @@ func (h *Handlers) roundUserSubmissions(c *gin.Context, s roundScope) {
 		items = append(items, submissionJSON(s, true, canSeeCancelReason(c, s)))
 	}
 	ok(c, gin.H{"list": items})
+}
+
+func canInspectRound(c *gin.Context, ct *repo.Contest) bool {
+	uid, _, _, logged := currentUser(c)
+	return logged && (uid == ct.CreatedBy || hasPermAny(c, repo.PermSubmissionViewUser, repo.PermContestScoreDetail))
 }
 
 // ContestUserSubmissions 比赛「用户提交明细」。
@@ -997,7 +1003,7 @@ func roundFullScores(ct *repo.Contest) map[int64]int {
 	return out
 }
 
-// roundPIDs 场次题目顺序（T1..Tn），榜单同总分逐题决胜用（repo 侧 contestPIDs 同口径）。
+// roundPIDs 场次题目顺序，榜单同总分逐题决胜用（repo 侧 contestPIDs 同口径）。
 func roundPIDs(ct *repo.Contest) []int64 {
 	out := make([]int64, len(ct.Problems))
 	for i, cp := range ct.Problems {
@@ -1036,8 +1042,38 @@ func leaderCachePut(m map[string]leaderEntry, key string, e leaderEntry) {
 	m[key] = e
 }
 
-func (h *Handlers) roundLeaderboard(c *gin.Context, s roundScope) {
+func (h *Handlers) allowRoundBoard(c *gin.Context, s roundScope, ct *repo.Contest) bool {
 	uid, _, role, logged := currentUser(c)
+	if s.Kind == repo.KindExam {
+		if member, _ := h.repo.IsMember(c.Request.Context(), ct.ClassID, uid); !member {
+			fail(c, http.StatusForbidden, "该考试仅限本班成员参加")
+			return false
+		}
+	}
+	isOrganizer := logged && (uid == ct.CreatedBy || role == repo.RoleRoot)
+	if !isOrganizer {
+		// v0.11：参与者/旁观者需持「查看比赛成绩表」（contest.score.view，root/admin 默认
+		// 开启、default 无）——组织者不受限；场次开关与发布态约束保持不变
+		if !hasPerm(c, repo.PermContestScoreView) {
+			fail(c, http.StatusForbidden, "需要「查看比赛成绩表」权限")
+			return false
+		}
+		if !ct.Scoreboard {
+			fail(c, http.StatusForbidden, "本场未开启成绩表")
+			return false
+		}
+		// 默认 OI：发布后可见；关闭「赛时隐藏成绩」时赛中实时可见（赛后隐藏期仍按发布态）。
+		live := ct.Status(time.Now()) == "running" && !ct.HideDuring
+		if !ct.Published && !live {
+			fail(c, http.StatusForbidden, "榜单暂不公开")
+			return false
+		}
+	}
+
+	return true
+}
+
+func (h *Handlers) roundLeaderboard(c *gin.Context, s roundScope) {
 	id, okID := parseID(c, "id")
 	if !okID {
 		return
@@ -1047,30 +1083,8 @@ func (h *Handlers) roundLeaderboard(c *gin.Context, s roundScope) {
 	if respondRepoErr(c, err, s.Name+"不存在", "读取"+s.Name+"失败") {
 		return
 	}
-	if s.Kind == repo.KindExam {
-		if member, _ := h.repo.IsMember(ctx, ct.ClassID, uid); !member {
-			fail(c, http.StatusForbidden, "该考试仅限本班成员参加")
-			return
-		}
-	}
-	isOrganizer := logged && (uid == ct.CreatedBy || role == repo.RoleRoot)
-	if !isOrganizer {
-		// v0.11：参与者/旁观者需持「查看比赛成绩表」（contest.score.view，root/admin 默认
-		// 开启、default 无）——组织者不受限；场次开关与发布态约束保持不变
-		if !hasPerm(c, repo.PermContestScoreView) {
-			fail(c, http.StatusForbidden, "需要「查看比赛成绩表」权限")
-			return
-		}
-		if !ct.Scoreboard {
-			fail(c, http.StatusForbidden, "本场未开启成绩表")
-			return
-		}
-		// 默认 OI：发布后可见；关闭「赛时隐藏成绩」时赛中实时可见（赛后隐藏期仍按发布态）。
-		live := ct.Status(time.Now()) == "running" && !ct.HideDuring
-		if !ct.Published && !live {
-			fail(c, http.StatusForbidden, "榜单暂不公开")
-			return
-		}
+	if !h.allowRoundBoard(c, s, ct) {
+		return
 	}
 
 	cacheKey := s.Kind + "-" + strconv.FormatInt(ct.ID, 10)

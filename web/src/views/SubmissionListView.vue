@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ListPager from '@/components/ListPager.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { scopedProblemPath } from '@/utils/study'
 import { useRoute } from 'vue-router'
 import { ArrowDown } from '@element-plus/icons-vue'
 
@@ -294,7 +295,7 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="题目" min-width="220">
           <template #default="{ row }">
-            <router-link class="tlink" :to="`/problems/${row.problem_id}`">
+            <router-link class="tlink" :to="scopedProblemPath({ id: row.problem_id, contest_id: row.contest_id, exam_id: row.exam_id })">
               P{{ row.problem_id }} {{ row.problem_title }}
             </router-link>
             <el-tag v-if="row.contest_id" size="small" class="ml8">{{ row.contest_title || `比赛#${row.contest_id}` }}</el-tag>

@@ -3,12 +3,12 @@
 // 统一头）+ 画布题面（ProblemStatement）+ 宽副列卡组（题目维护/提交本题/我的提交 mini
 // 行卡/答案解析/互助/评测须知——维护卡与 mini 卡为共享组件）；客观题作答区在主列，
 // 弹窗链路（我的提交/所有代码/在线编程/粘贴提交 SubmitDialog）保留；文字题解是
-// 独立页 /problems/:id/solution（v0.104.4），答案解析卡内跳转。
+// 独立页面，答案解析卡内跳转并保留题目来源。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { assignmentApi, problemApi, submissionApi } from '@/api'
+import { problemApi, submissionApi } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
 import { useImmersiveMode } from '@/composables/useImmersiveMode'
@@ -23,8 +23,10 @@ import MySubmissionsDialog from '@/components/problem/MySubmissionsDialog.vue'
 import SubmissionDetailDialog from '@/components/SubmissionDetailDialog.vue'
 import AllCodesDialog from '@/components/problem/AllCodesDialog.vue'
 import ProblemStatement from '@/components/problem/ProblemStatement.vue'
+import { useProblemContext } from '@/composables/useProblemContext'
 import PageCrumbs from '@/components/PageCrumbs.vue'
 import ProblemHeadCard from '@/components/problem/cards/ProblemHeadCard.vue'
+import RoundScheduleBadge from '@/components/study/RoundScheduleBadge.vue'
 import ProblemMaintainCard from '@/components/problem/cards/ProblemMaintainCard.vue'
 import ProblemVideoDialog from '@/components/problem/cards/ProblemVideoDialog.vue'
 import MySubmissionsMiniCard from '@/components/problem/cards/MySubmissionsMiniCard.vue'
@@ -38,8 +40,11 @@ import { useGameFeastStore } from '@/stores/gameFeast'
 import { isQueueStatus, statusStyle } from '@/utils/format'
 import { settleCasePlayback } from '@/utils/casePlayback'
 import { roundProblemRoute } from '@/utils/problemLock'
-import type { AssignmentDetail, ObjectiveAnswer as ObjAnswer, ProblemDetail, Submission, SubPushEvent } from '@/types'
+import type { ContestDetail, ObjectiveAnswer as ObjAnswer, ProblemDetail, Submission, SubPushEvent } from '@/types'
 
+// 已发布的考试题使用普通练习模式，保留所在考试的路径和切题入口。
+const props = defineProps<{ review?: { round: ContestDetail; problem: ProblemDetail } }>()
+const context = useProblemContext()
 const route = useRoute()
 const router = useRouter()
 const site = useSiteStore()
@@ -77,35 +82,9 @@ const submitDetailId = ref<number | null>(null)
 // 判定收在 utils/problemLock（文字题解页同用）；锁信息两个来源：详情 200 响应体
 // （running/特权视角）、隐藏期 404 的 failData。
 
-// ---------- 作业做题上下文（v0.77 统一头） ----------
-// 路由 assignments/:aid/problems/:id（拍板①新专属路由，与比赛/考试做题页对齐）：
-// 拉到作业详情即渲染「面包屑 + 切题」统一头；直链且非班级成员 403 时置空降级普通题页
-// （立项边界：不挡做题）。普通题库入口无 aid，全程不走此分支。
-const assignmentCtx = ref<AssignmentDetail | null>(null)
-const inAssignment = computed(() => route.name === 'assignment-problem')
-
-const assignCrumbItems = computed(() => {
-  const a = assignmentCtx.value
-  if (!a) return []
-  const items: { label: string; to?: string }[] = [{ label: a.class_name || '班级', to: `/classes/${a.class_id}` }]
-  items.push({ label: a.title, to: `/assignments/${a.id}` })
-  if (problem.value) items.push({ label: problem.value.title })
-  return items
-})
-
-async function loadAssignmentCtx() {
-  assignmentCtx.value = null
-  if (!inAssignment.value) return
-  try {
-    assignmentCtx.value = await assignmentApi.detail(Number(route.params.aid))
-  } catch {
-    assignmentCtx.value = null // 403/不存在：降级普通题页，不挡做题
-  }
-}
-
-function goAssignProblem(pid: number) {
-  if (pid === Number(route.params.id)) return
-  router.push(`/assignments/${route.params.aid}/problems/${pid}`)
+const peerIds = computed(() => context.parent.value?.peers)
+function goProblem(pid: number) {
+  if (pid !== problem.value?.id) router.push(context.path(pid))
 }
 
 const submitDisabled = computed(
@@ -115,50 +94,44 @@ const submitDisabled = computed(
     (problem.value?.type !== 'objective' && problem.value?.has_cases === false),
 )
 
-async function load() {
+let loadVersion = 0
+async function load(review?: typeof props.review) {
+  const version = ++loadVersion
+  const pid = Number(route.params.id)
+  const url = route.path
+  const current = () => version === loadVersion && route.path === url
   loading.value = true
-  loadAssignmentCtx() // 并行拉作业上下文（自带 try/catch，失败降级不阻塞做题）
   try {
-    const pid = Number(route.params.id)
-    const p = await problemApi.detail(pid)
-    // 快速切题竞态守卫：慢响应落地时路由已指向新题则丢弃（旧响应晚于新题赋值会整页回退旧题）
-    if (pid !== Number(route.params.id)) return
-    if (problem.value?.id !== pid) {
-      recentMine.value = []
-      aiEnabled.value = false
-      showMine.value = false
-    }
-    problem.value = p
+    const p = await context.read(pid, review)
+    if (!p || !current()) return
     const redirect = roundProblemRoute(p.id, p)
-    if (redirect) {
+    if (redirect && redirect !== url) {
       router.replace(redirect)
       return
     }
-    // 切题即刷新副列「我的提交」mini 行卡（原先只在挂载/提交后拉，同实例切题时停留旧题数据）
+    problem.value = p
     loadRecentMine()
   } catch (err) {
-    const lock = (err as Error & { data?: { locked?: boolean } })?.data
-    const redirect = lock ? roundProblemRoute(Number(route.params.id), lock) : ''
-    router.replace(redirect || '/problems')
+    if (!current()) return
+    const lock = (err as Error & { data?: { locked?: boolean } }).data
+    router.replace(roundProblemRoute(pid, lock) || (context.origin.value?.kind === 'list' ? '/lists' : '/problems'))
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
-// 切题导航同组件实例复用（/assignments/:aid/problems/:id 仅 :id 段变化）：三段任一
-// 变化都要重载（曾只比 route.name——切题前后路由名相同导致不重载，URL 变题目不换）
-watch(
-  () => [route.name, route.params.id, route.params.aid] as const,
-  ([nName, nId, nAid], [oName, oId, oAid]) => {
-    if (nName === oName && nId === oId && nAid === oAid) return
-    showWorkbench.value = false
-    showSubmitDetail.value = false
-    showMine.value = false
-    void load()
-  },
-)
+// 浏览器前进、后退和作业切题都可能复用组件；同题切换来源也要清理旧的题面状态。
+watch(() => route.path, () => {
+  if (props.review || !['problem-detail', 'assignment-problem', 'list-problem', 'pk-problem'].includes(String(route.name))) return
+  stopPolling()
+  problem.value = null
+  recentMine.value = []
+  aiEnabled.value = false
+  showWorkbench.value = showSubmitDetail.value = showMine.value = showDiscuss.value = false
+  showOthers.value = showRailSubmit.value = showVideo.value = false
+  void load()
+})
 
-// 批量重测已收编 ProblemMaintainCard（v0.90 统一批③，与赛事做题页共享一份实现）
 const submitDisabledReason = computed(() => {
   // 客观题无测试数据概念（题干即全部），不受 has_cases 约束
   if (problem.value?.type !== 'objective' && problem.value?.has_cases === false) {
@@ -240,7 +213,7 @@ function openChallenge() {
     )
     return
   }
-  router.push(`/problems/${problem.value!.id}/challenge`)
+  router.push(context.path(problem.value!.id, 'challenge'))
 }
 
 // ---- 副列「提交本题」弹窗通道（v0.90 统一批③：手写粘贴弹窗退役，统一 SubmitDialog，
@@ -421,9 +394,7 @@ function stopPolling() {
   judgePoll.stop()
 }
 
-onMounted(async () => {
-  await load()
-})
+onMounted(() => load(props.review))
 
 onUnmounted(stopPolling)
 </script>
@@ -432,20 +403,18 @@ onUnmounted(stopPolling)
   <div v-loading="loading">
     <template v-if="problem">
       <PageShell :hide-aside="stmtFocus">
-        <!-- v0.77 作业做题统一头 → v0.90 收编 ProblemHeadCard（与比赛/考试做题页同一实现）；
-             拉不到作业上下文（直链且非班级成员 403）不渲染，降级普通题页 -->
         <ProblemHeadCard
-          v-if="assignmentCtx && assignmentCtx.id && !stmtFocus"
-          :crumbs="assignCrumbItems"
-          :problem-ids="assignmentCtx.problems.map((p) => p.id)"
-          :current-pid="Number(route.params.id)"
-          @select="goAssignProblem"
-        />
-        <PageCrumbs
-          v-else-if="!stmtFocus"
-          class="crumbs"
-          :items="[{ label: '题库', to: '/problems' }, { label: 'P' + problem.id }]"
-        />
+          v-if="peerIds && !stmtFocus"
+          :crumbs="context.crumbs(problem)"
+          :problem-ids="peerIds"
+          :current-pid="problem.id"
+          @select="goProblem"
+        >
+          <template v-if="review" #meta>
+            <RoundScheduleBadge :round="review.round" />
+          </template>
+        </ProblemHeadCard>
+        <PageCrumbs v-else-if="!stmtFocus" class="crumbs" :items="context.crumbs(problem)" />
 
         <ProblemStatement :problem="problem" @favorite="setFavorite" />
 
@@ -508,7 +477,7 @@ onUnmounted(stopPolling)
             </div>
             <div class="entry-actions pill-btns">
               <el-button v-if="problem.solution_video_url" @click="showVideo = true">视频讲解</el-button>
-              <el-button v-if="problem.can_view_solutions" @click="router.push(`/problems/${problem.id}/solution`)">文字题解</el-button>
+              <el-button v-if="problem.can_view_solutions" @click="router.push(context.path(problem.id, 'solution'))">文字题解</el-button>
               <el-button v-if="canUnlockSolutions" type="primary" plain :loading="unlocking" @click="unlockSolutions">
                 花 {{ problem.solution_unlock_price }} 玉解锁文字题解
               </el-button>

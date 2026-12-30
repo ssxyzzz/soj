@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 
 import { authApi, notifyApi } from '@/api'
 import { verifyApi } from '@/api/verify'
+import StudyToolbar from '@/components/study/StudyToolbar.vue'
+import { useListQuery } from '@/composables/useListQuery'
 import { useLevelsStore } from '@/stores/levels'
 import { useUserStore } from '@/stores/user'
 import { autocompleteAvailable, languageOptions, mergedPrefs } from '@/utils/code'
 import { GRADE_OPTIONS } from '@/utils/grades'
 
-// 个人设置（v0.4.8）：本人自助字段（昵称/性别/学校/年级/QQ）+ 偏好（默认语言/代码模板）。
-// 五字段自改标志（v0.34）：后端按「系统设置逐字段开关」现算（昵称再 AND user.nickname.edit
-// 权限位）；锁定字段只读且保存时不提交。
 const router = useRouter()
+const lq = useListQuery()
+const tabs = [
+  { value: 'personal', label: '个人设置' },
+  { value: 'security', label: '安全设置' },
+]
+const tab = computed<string>({
+  get: () => lq.str('tab') === 'security' ? 'security' : 'personal',
+  set: value => lq.sync({ tab: value === 'security' ? value : undefined }),
+})
+
 const userStore = useUserStore()
 const levels = useLevelsStore()
 levels.ensure() // 补全解锁等级提示（/api/levels 公开配置）
@@ -47,7 +56,7 @@ const notifyCats = reactive<{ type: string; label: string; enabled: boolean }[]>
   { type: 'like', label: '收到点赞', enabled: false },
   { type: 'accept', label: '回答被采纳', enabled: false },
 ])
-const hasEmail = ref(false)
+const notifyReady = ref(false)
 const savingNotify = ref(false)
 
 async function load() {
@@ -128,20 +137,7 @@ async function savePrefs() {
   }
 }
 
-onMounted(() => {
-  load()
-  loadEmail()
-  notifyApi
-    .prefs()
-    .then((r) => {
-      hasEmail.value = r.has_email
-      for (const c of notifyCats) {
-        const found = r.categories.find((x) => x.type === c.type)
-        if (found) c.enabled = found.enabled
-      }
-    })
-    .catch(() => {})
-})
+onMounted(load)
 
 async function saveNotifyPrefs() {
   savingNotify.value = true
@@ -192,7 +188,9 @@ async function changePassword() {
 // ---- 绑定/换绑邮箱（v0.16）----
 // 无绑定：邮箱 + 新邮箱验证码。换绑：先验证旧邮箱（密码或旧邮箱验证码二选一），
 // 再向新邮箱发码——旧邮箱验证在发码请求里内联提交（后端发码前校验）。
-const email = ref('')
+// 未读到邮箱时不显示绑定入口。绑定成功后，邮件提醒直接跟随当前邮箱状态。
+const email = ref<string>()
+const loadingMail = ref(false)
 const bindOpen = ref(false)
 const bindCd = ref(0)
 let bindTimer: ReturnType<typeof setInterval> | undefined
@@ -206,14 +204,23 @@ const bindForm = reactive({
   oldCode: '',
 })
 
-async function loadEmail() {
-  try {
-    const me = await authApi.me()
-    email.value = (me as { email?: string }).email ?? ''
-  } catch {
-    /* 未登录等场景静默 */
+async function loadMailSettings() {
+  if (loadingMail.value || (email.value !== undefined && notifyReady.value)) return
+  loadingMail.value = true
+  const [me, prefs] = await Promise.allSettled([authApi.me(), notifyApi.prefs()])
+  if (me.status === 'fulfilled') email.value = me.value.email ?? ''
+  if (prefs.status === 'fulfilled') {
+    for (const c of notifyCats) {
+      c.enabled = prefs.value.categories.some(x => x.type === c.type && x.enabled)
+    }
+    notifyReady.value = true
   }
+  loadingMail.value = false
 }
+
+watch(tab, value => {
+  if (value === 'security') void loadMailSettings()
+}, { immediate: true })
 
 function openBind() {
   // 换绑场景新邮箱留空：预填旧邮箱会让「获取验证码」把码发往旧邮箱，
@@ -293,304 +300,322 @@ async function submitBind() {
       </h1>
     </div>
 
-    <!-- 个人信息 -->
-    <el-card shadow="never" class="fcard">
-      <div class="panel-h" style="padding-left: 0"><span class="pt">个人信息</span></div>
-      <div class="fbody">
-        <div class="frow">
-          <span class="fl">用户名<TipLabel tip="登录身份标识，不可自行修改；如需变更请联系管理员" /></span>
-          <div class="fctrl">
-            <el-input :model-value="username" disabled class="setting-field" autocomplete="username" />
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">昵称<TipLabel tip="用于榜单、题解等公开页面" /></span>
-          <div class="fctrl">
-            <el-input
-              v-model="nickname"
-              :disabled="!editable.nickname"
-              maxlength="6"
-              class="setting-field"
-              autocomplete="nickname"
-            />
-            <span v-if="!editable.nickname" class="fd-inline">当前角色不允许或管理员已锁定昵称修改，请联系管理员</span>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">性别</span>
-          <div class="fctrl-line">
-            <el-select v-model="profileForm.gender" clearable placeholder="未填写" :disabled="!editable.gender" style="width: 160px">
-              <el-option value="男" label="男" />
-              <el-option value="女" label="女" />
-            </el-select>
-            <label class="vis-sw">
-              <el-switch v-model="profileVis.gender" />
-              <span>{{ profileVis.gender ? '对外公开' : '仅自己可见' }}</span>
-            </label>
-            <span v-if="!editable.gender" class="fd-inline">已由管理员锁定</span>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">学校</span>
-          <div class="fctrl-line">
-            <el-input v-model="profileForm.school" maxlength="64" placeholder="选填" :disabled="!editable.school" class="setting-field" name="school" autocomplete="off" />
-            <label class="vis-sw">
-              <el-switch v-model="profileVis.school" />
-              <span>{{ profileVis.school ? '对外公开' : '仅自己可见' }}</span>
-            </label>
-            <span v-if="!editable.school" class="fd-inline">已由管理员锁定</span>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">年级<TipLabel tip="每年 9 月 1 日自动晋级（高三 → 已毕业）" /></span>
-          <div class="fctrl-line">
-            <el-select v-model="profileForm.grade" clearable placeholder="未设置" :disabled="!editable.grade" class="setting-field">
-              <el-option v-for="g in GRADE_OPTIONS" :key="g" :value="g" :label="g" />
-            </el-select>
-            <label class="vis-sw">
-              <el-switch v-model="profileVis.grade" />
-              <span>{{ profileVis.grade ? '对外公开' : '仅自己可见' }}</span>
-            </label>
-            <span v-if="!editable.grade" class="fd-inline">已由管理员锁定</span>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">地区</span>
-          <div class="fctrl-line">
-            <el-input v-model="profileForm.region" maxlength="32" placeholder="选填，如：安徽合肥" :disabled="!editable.region" class="setting-field" name="region" autocomplete="off" />
-            <label class="vis-sw">
-              <el-switch v-model="profileVis.region" />
-              <span>{{ profileVis.region ? '对外公开' : '仅自己可见' }}</span>
-            </label>
-            <span v-if="!editable.region" class="fd-inline">已由管理员锁定</span>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl">QQ</span>
-          <div class="fctrl-line">
-            <!-- name/autocomplete 语义标注：浏览器（Edge/Chrome）账号自动填充的启发式
-                 会跳过 disabled 的昵称框、把记住的登录用户名误填进表单里下一个可编辑
-                 文本框（QQ）——显式标注让浏览器认得出字段语义，不往这里塞用户名 -->
-            <el-input v-model="profileForm.qq" maxlength="16" placeholder="选填" class="setting-field" name="qq" autocomplete="off" />
-            <label class="vis-sw">
-              <el-switch v-model="profileVis.qq" />
-              <span>{{ profileVis.qq ? '对外公开' : '仅自己可见' }}</span>
-            </label>
-            <!-- QQ 头像绑定（v0.23）：开 = 公开主页头像用 QQ 头像，独立于 QQ 号是否公开 -->
-            <label class="vis-sw">
-              <el-switch v-model="qqAvatar" :disabled="!profileForm.qq" />
-              <span>QQ头像</span>
-            </label>
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl"></span>
-          <div><el-button type="primary" size="small" :loading="savingProfile" @click="saveProfile">保存个人信息</el-button></div>
-        </div>
-      </div>
-    </el-card>
+    <StudyToolbar v-model="tab" :filters="tabs" label="设置分类" />
 
-    <!-- 修改密码 -->
-    <el-card shadow="never" class="fcard">
-      <div class="panel-h" style="padding-left: 0">
-        <TipLabel label="修改密码" tip="修改成功后需重新登录；该账号在其他设备的登录态也会一并失效" />
-      </div>
-      <div class="fbody">
-        <div class="frow">
-          <span class="fl">原密码</span>
-          <el-input v-model="pwdForm.old" type="password" show-password class="setting-field" />
+    <template v-if="tab === 'personal'">
+      <!-- 个人信息 -->
+      <el-card shadow="never" class="fcard">
+        <div class="panel-h"><span class="pt">个人信息</span></div>
+        <div class="fbody">
+          <div class="frow">
+            <span class="fl">用户名<TipLabel tip="登录身份标识，不可自行修改；如需变更请联系管理员" /></span>
+            <div class="fctrl">
+              <el-input :model-value="username" disabled class="setting-field" autocomplete="username" />
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">昵称<TipLabel tip="用于榜单、题解等公开页面" /></span>
+            <div class="fctrl">
+              <el-input
+                v-model="nickname"
+                :disabled="!editable.nickname"
+                maxlength="6"
+                class="setting-field"
+                autocomplete="nickname"
+              />
+              <span v-if="!editable.nickname" class="fd-inline">当前账号不能修改昵称，请联系管理员。</span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">性别</span>
+            <div class="fctrl-line">
+              <el-select v-model="profileForm.gender" clearable placeholder="未填写" :disabled="!editable.gender" style="width: 160px">
+                <el-option value="男" label="男" />
+                <el-option value="女" label="女" />
+              </el-select>
+              <label class="vis-sw">
+                <SettingSwitch v-model="profileVis.gender" aria-label="公开性别" />
+                <span>{{ profileVis.gender ? '对外公开' : '仅自己可见' }}</span>
+              </label>
+              <span v-if="!editable.gender" class="fd-inline">已由管理员锁定</span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">学校</span>
+            <div class="fctrl-line">
+              <el-input v-model="profileForm.school" maxlength="64" placeholder="选填" :disabled="!editable.school" class="setting-field" name="school" autocomplete="off" />
+              <label class="vis-sw">
+                <SettingSwitch v-model="profileVis.school" aria-label="公开学校" />
+                <span>{{ profileVis.school ? '对外公开' : '仅自己可见' }}</span>
+              </label>
+              <span v-if="!editable.school" class="fd-inline">已由管理员锁定</span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">年级<TipLabel tip="每年 9 月 1 日自动晋级（高三 → 已毕业）" /></span>
+            <div class="fctrl-line">
+              <el-select v-model="profileForm.grade" clearable placeholder="未设置" :disabled="!editable.grade" class="setting-field">
+                <el-option v-for="g in GRADE_OPTIONS" :key="g" :value="g" :label="g" />
+              </el-select>
+              <label class="vis-sw">
+                <SettingSwitch v-model="profileVis.grade" aria-label="公开年级" />
+                <span>{{ profileVis.grade ? '对外公开' : '仅自己可见' }}</span>
+              </label>
+              <span v-if="!editable.grade" class="fd-inline">已由管理员锁定</span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">地区</span>
+            <div class="fctrl-line">
+              <el-input v-model="profileForm.region" maxlength="32" placeholder="选填，如：安徽合肥" :disabled="!editable.region" class="setting-field" name="region" autocomplete="off" />
+              <label class="vis-sw">
+                <SettingSwitch v-model="profileVis.region" aria-label="公开地区" />
+                <span>{{ profileVis.region ? '对外公开' : '仅自己可见' }}</span>
+              </label>
+              <span v-if="!editable.region" class="fd-inline">已由管理员锁定</span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">QQ</span>
+            <div class="fctrl-line">
+              <!-- name/autocomplete 语义标注：浏览器（Edge/Chrome）账号自动填充的启发式
+                   会跳过 disabled 的昵称框、把记住的登录用户名误填进表单里下一个可编辑
+                   文本框（QQ）——显式标注让浏览器认得出字段语义，不往这里塞用户名 -->
+              <el-input v-model="profileForm.qq" maxlength="16" placeholder="选填" class="setting-field" name="qq" autocomplete="off" />
+              <label class="vis-sw">
+                <SettingSwitch v-model="profileVis.qq" aria-label="公开QQ" />
+                <span>{{ profileVis.qq ? '对外公开' : '仅自己可见' }}</span>
+              </label>
+              <!-- QQ 头像绑定（v0.23）：开 = 公开主页头像用 QQ 头像，独立于 QQ 号是否公开 -->
+              <label class="vis-sw">
+                <SettingSwitch v-model="qqAvatar" aria-label="使用 QQ 头像" :disabled="!profileForm.qq" />
+                <span>QQ 头像</span>
+              </label>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl"></span>
+            <div><el-button type="primary" size="small" :loading="savingProfile" @click="saveProfile">保存个人信息</el-button></div>
+          </div>
         </div>
-        <div class="frow">
-          <span class="fl">新密码<TipLabel tip="8-64 位，不含弱口令" /></span>
-          <el-input
-            v-model="pwdForm.new"
-            type="password"
-            show-password
-            maxlength="64"
-            placeholder="至少 8 位"
-            class="setting-field"
-          />
+      </el-card>
+
+      <!-- 偏好 -->
+      <el-card shadow="never" class="fcard">
+        <div class="panel-h"><span class="pt">偏好</span></div>
+        <div class="fbody">
+          <div class="frow">
+            <span class="fl">默认语言<TipLabel tip="提交弹窗与在线编程预填" /></span>
+            <el-select v-model="prefsForm.defaultLang" clearable placeholder="跟随系统默认（C++ 14）" class="setting-field">
+              <el-option v-for="o in languageOptions" :key="o.value" :value="o.value" :label="o.label" />
+            </el-select>
+          </div>
+          <div class="frow frow-top">
+            <span class="fl">代码模板<TipLabel tip="仅用于在线编程起始代码，留空则全空白" /></span>
+            <div class="tpl">
+              <el-select v-model="tplLang" style="width: 160px">
+                <el-option v-for="o in languageOptions" :key="o.value" :value="o.value" :label="o.label" />
+              </el-select>
+              <el-input
+                v-model="prefsForm.codeTemplates[tplLang]"
+                type="textarea"
+                :rows="8"
+                class="mono"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl">
+              代码自动补全
+              <TipLabel :tip="`代码编辑器中的关键字 / 词法补全；Lv.${levels.autocompleteMinLevel()} 档解锁，老师角色不受限`" />
+            </span>
+            <div class="fctrl">
+              <SettingSwitch
+                v-model="prefsForm.autocomplete"
+                aria-label="代码自动补全"
+                :disabled="!autocompleteAvailable()"
+                @change="savePrefs"
+              />
+              <span v-if="!autocompleteAvailable()" class="fd-inline">
+                达到 Lv.{{ levels.autocompleteMinLevel() }} 后可开启自动补全（老师角色不受限）
+              </span>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="fl"></span>
+            <div class="fctrl">
+              <el-button type="primary" size="small" :loading="savingPrefs" @click="savePrefs">保存偏好</el-button>
+            </div>
+          </div>
         </div>
-        <div class="frow">
-          <span class="fl">确认新密码</span>
-          <div class="fctrl">
+      </el-card>
+    </template>
+    <template v-else>
+      <!-- 修改密码 -->
+      <el-card shadow="never" class="fcard">
+        <div class="panel-h">
+          <TipLabel class="pt" label="修改密码" tip="修改成功后需要重新登录，其他设备上的登录也会失效。" />
+        </div>
+        <div class="fbody">
+          <div class="frow">
+            <span class="fl">原密码</span>
+            <el-input v-model="pwdForm.old" type="password" show-password class="setting-field" />
+          </div>
+          <div class="frow">
+            <span class="fl">新密码<TipLabel tip="8-64 位，不含弱口令" /></span>
             <el-input
-              v-model="pwdForm.confirm"
+              v-model="pwdForm.new"
               type="password"
               show-password
               maxlength="64"
-              placeholder="再输入一次新密码"
+              placeholder="至少 8 位"
               class="setting-field"
-              @keyup.enter="changePassword"
-            />
-            <el-button type="primary" size="small" :loading="savingPwd" @click="changePassword">修改密码</el-button>
-          </div>
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 绑定邮箱 -->
-    <el-card shadow="never" class="fcard">
-      <div class="panel-h" style="padding-left: 0">
-        <TipLabel label="绑定邮箱" tip="绑定后可用于找回密码（需管理员开启）；换绑需旧邮箱验证码或密码验证，换绑成功会向原邮箱发通知" />
-        <span v-if="email" class="sub-status green"><span class="dot green"></span>已验证</span>
-      </div>
-      <div class="fbody">
-        <div class="frow">
-          <span class="fl">当前邮箱</span>
-          <div class="fctrl">
-            <span :class="{ dim: !email }">{{ email || '未绑定' }}</span>
-            <el-button size="small" @click="openBind">{{ email ? '换绑' : '绑定' }}</el-button>
-          </div>
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 通知偏好（v0.24）：站内通知必达；此处只控制是否同时发邮件（1:1 互动类） -->
-    <el-card shadow="never" class="fcard">
-      <div class="panel-h" style="padding-left: 0">
-        <TipLabel label="通知偏好" tip="站内通知恒定送达消息中心；此处开关只控制对应互动是否同时发一封邮件提醒" />
-      </div>
-      <div class="fbody">
-        <div class="frow" v-for="c in notifyCats" :key="c.type">
-          <span class="fl">{{ c.label }}</span>
-          <div class="fctrl">
-            <el-switch v-model="c.enabled" :disabled="!hasEmail" />
-          </div>
-        </div>
-        <div class="frow">
-          <span class="fl"></span>
-          <div class="fctrl">
-            <span v-if="!hasEmail" class="fd-inline">先绑定邮箱后可开启邮件提醒</span>
-            <el-button v-else type="primary" size="small" :loading="savingNotify" @click="saveNotifyPrefs">
-              保存通知偏好
-            </el-button>
-          </div>
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 偏好 -->
-    <el-card shadow="never" class="fcard">
-      <div class="panel-h" style="padding-left: 0"><span class="pt">偏好</span></div>
-      <div class="fbody">
-        <div class="frow">
-          <span class="fl">默认语言<TipLabel tip="提交弹窗与在线编程预填" /></span>
-          <el-select v-model="prefsForm.defaultLang" clearable placeholder="跟随系统默认（C++ 14）" class="setting-field">
-            <el-option v-for="o in languageOptions" :key="o.value" :value="o.value" :label="o.label" />
-          </el-select>
-        </div>
-        <div class="frow frow-top">
-          <span class="fl">代码模板<TipLabel tip="仅用于在线编程起始代码，留空则全空白" /></span>
-          <div class="tpl">
-            <el-select v-model="tplLang" style="width: 160px">
-              <el-option v-for="o in languageOptions" :key="o.value" :value="o.value" :label="o.label" />
-            </el-select>
-            <el-input
-              v-model="prefsForm.codeTemplates[tplLang]"
-              type="textarea"
-              :rows="8"
-              class="mono"
-              spellcheck="false"
             />
           </div>
-        </div>
-        <div class="frow">
-          <span class="fl">
-            代码自动补全
-            <TipLabel :tip="`代码编辑器中的关键字 / 词法补全；Lv.${levels.autocompleteMinLevel()} 档解锁，老师角色不受限`" />
-          </span>
-          <div class="fctrl">
-            <el-switch
-              v-model="prefsForm.autocomplete"
-              :disabled="!autocompleteAvailable()"
-              @change="savePrefs"
-            />
-            <span v-if="!autocompleteAvailable()" class="fd-inline">
-              达到 Lv.{{ levels.autocompleteMinLevel() }} 后可开启自动补全（老师角色不受限）
-            </span>
+          <div class="frow">
+            <span class="fl">确认新密码</span>
+            <div class="fctrl">
+              <el-input
+                v-model="pwdForm.confirm"
+                type="password"
+                show-password
+                maxlength="64"
+                placeholder="再输入一次新密码"
+                class="setting-field"
+                @keyup.enter="changePassword"
+              />
+              <el-button type="primary" size="small" :loading="savingPwd" @click="changePassword">修改密码</el-button>
+            </div>
           </div>
         </div>
-        <div class="frow">
-          <span class="fl"></span>
-          <div class="fctrl">
-            <el-button type="primary" size="small" :loading="savingPrefs" @click="savePrefs">保存偏好</el-button>
-          </div>
-        </div>
-      </div>
-    </el-card>
+      </el-card>
 
-    <el-dialog v-model="bindOpen" :title="email ? '换绑邮箱' : '绑定邮箱'" width="440px">
-      <el-form label-position="top">
-        <template v-if="email">
-          <el-form-item label="验证旧邮箱（二选一）">
-            <el-radio-group v-model="bindForm.oldMode">
-              <el-radio-button value="password">密码验证</el-radio-button>
-              <el-radio-button value="code">旧邮箱验证码</el-radio-button>
-            </el-radio-group>
+      <!-- 邮箱与通知偏好 -->
+      <el-card v-loading="loadingMail" shadow="never" class="fcard">
+        <div class="panel-h">
+          <TipLabel class="pt" label="绑定邮箱" tip="管理员开启找回密码功能后，可以通过绑定邮箱找回密码。换绑需要用旧邮箱验证码或登录密码验证，成功后会通知原邮箱。" />
+          <span v-if="email" class="sub-status green"><span class="dot green"></span>已验证</span>
+        </div>
+        <div class="fbody">
+          <div class="frow">
+            <span class="fl">当前邮箱</span>
+            <div v-if="email !== undefined" class="fctrl">
+              <span class="email-address" :class="{ dim: !email }">{{ email || '未绑定' }}</span>
+              <el-button size="small" @click="openBind">{{ email ? '换绑' : '绑定' }}</el-button>
+            </div>
+            <div v-else-if="!loadingMail" class="fctrl">
+              <span class="fd-inline">邮箱加载失败</span>
+              <el-button link type="primary" @click="loadMailSettings">重试</el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-h notify-head">
+          <TipLabel class="pt" label="通知偏好" tip="关闭邮件提醒后，站内通知仍会送达消息中心。" />
+          <span v-if="email === ''" class="dim">绑定邮箱后即可开启邮件提醒。</span>
+        </div>
+        <div v-if="notifyReady" class="fbody">
+          <div class="frow" v-for="c in notifyCats" :key="c.type">
+            <span class="fl">{{ c.label }}</span>
+            <div class="fctrl">
+              <SettingSwitch v-model="c.enabled" :aria-label="c.label" :disabled="!email" />
+            </div>
+          </div>
+          <div v-if="email" class="frow">
+            <span class="fl"></span>
+            <div class="fctrl">
+              <el-button type="primary" size="small" :loading="savingNotify" @click="saveNotifyPrefs">
+                保存通知偏好
+              </el-button>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="!loadingMail" class="fctrl">
+          <span class="dim">通知偏好加载失败</span>
+          <el-button link type="primary" @click="loadMailSettings">重试</el-button>
+        </div>
+      </el-card>
+
+      <el-dialog v-model="bindOpen" :title="email ? '换绑邮箱' : '绑定邮箱'" width="min(440px, 92vw)">
+        <el-form label-position="top">
+          <template v-if="email">
+            <el-form-item label="验证旧邮箱（二选一）">
+              <el-radio-group v-model="bindForm.oldMode">
+                <el-radio-button value="password">密码验证</el-radio-button>
+                <el-radio-button value="code">旧邮箱验证码</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="bindForm.oldMode === 'password'" label="登录密码">
+              <el-input v-model="bindForm.oldPassword" type="password" show-password />
+            </el-form-item>
+            <el-form-item v-else label="旧邮箱验证码">
+              <el-input v-model="bindForm.oldCode" placeholder="发送至当前绑定邮箱">
+                <template #append>
+                  <el-button
+                    :loading="bindSending"
+                    :disabled="bindCd > 0"
+                    @click="sendBindCode(true)"
+                  >
+                    {{ bindCd > 0 ? `${bindCd}s` : '发送至旧邮箱' }}
+                  </el-button>
+                </template>
+              </el-input>
+              <div class="dim email-address">验证码发送至 {{ email }}</div>
+            </el-form-item>
+          </template>
+          <el-form-item label="新邮箱">
+            <el-input v-model="bindForm.email" placeholder="输入要绑定的新邮箱" />
           </el-form-item>
-          <el-form-item v-if="bindForm.oldMode === 'password'" label="登录密码">
-            <el-input v-model="bindForm.oldPassword" type="password" show-password />
+          <el-form-item label="新邮箱验证码">
+            <div class="email-row">
+              <el-input v-model="bindForm.code" placeholder="6 位数字" />
+              <el-button :loading="bindSending" :disabled="bindCd > 0" @click="sendBindCode()">
+                {{ bindCd > 0 ? `${bindCd}s 后重发` : '获取验证码' }}
+              </el-button>
+            </div>
           </el-form-item>
-          <el-form-item v-else label="旧邮箱验证码">
-            <el-input v-model="bindForm.oldCode" placeholder="发送至当前绑定邮箱">
-              <template #append>
-                <el-button
-                  :loading="bindSending"
-                  :disabled="bindCd > 0"
-                  @click="sendBindCode(true)"
-                >
-                  {{ bindCd > 0 ? `${bindCd}s` : '发送至旧邮箱' }}
-                </el-button>
-              </template>
-            </el-input>
-            <div class="dim">验证码发送至 {{ email }}</div>
-          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="bindOpen = false">取消</el-button>
+          <el-button type="primary" :loading="bindLoading" @click="submitBind">绑定</el-button>
         </template>
-        <el-form-item label="新邮箱">
-          <el-input v-model="bindForm.email" placeholder="输入要绑定的新邮箱" />
-        </el-form-item>
-        <el-form-item label="新邮箱验证码">
-          <div class="email-row">
-            <el-input v-model="bindForm.code" placeholder="6 位数字" />
-            <el-button :loading="bindSending" :disabled="bindCd > 0" @click="sendBindCode()">
-              {{ bindCd > 0 ? `${bindCd}s 后重发` : '获取验证码' }}
-            </el-button>
-          </div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="bindOpen = false">取消</el-button>
-        <el-button type="primary" :loading="bindLoading" @click="submitBind">绑定</el-button>
-      </template>
-    </el-dialog>
+      </el-dialog>
+    </template>
   </div>
 </template>
 
 <style scoped>
 /* v3 settings-wrap：单列表单页；容器与全站统一 1440（2026-10-26 页头对齐拍板），宽度由卡内表单自带留白控制 */
 .settings-wrap {
-  max-width: 1440px;
+  max-width: var(--soj-container);
 }
 
 .fcard {
   margin-bottom: var(--soj-sp-16);
 }
 
-/* 我的玉迁至独立页 /jade（2026-10-30） */
-
+/* 设置页的字段行自带上下留白，卡体只补足首尾间距。 */
 .fcard :deep(.el-card__body) {
   padding: var(--soj-sp-8) var(--soj-sp-24) var(--soj-sp-14);
 }
 
+.fcard .panel-h {
+  padding-inline: 0;
+  flex-wrap: wrap;
+}
+
+.notify-head {
+  margin-top: var(--soj-sp-8);
+  border-top: 1px solid var(--soj-line);
+}
+
+.notify-head .dim { font-size: var(--soj-fs-13); }
+.email-address { overflow-wrap: anywhere; }
+
 .fbody .setting-field {
   width: min(100%, 320px);
   min-width: 0;
-}
-
-/* frow 内边距收紧（全局 .frow 基础上适配卡体内距） */
-.fbody .frow {
-  grid-template-columns: 190px minmax(0, 1fr);
 }
 
 /* 资料公开开关行（v0.23）：输入控件 + 行内开关组 */
@@ -624,12 +649,6 @@ async function submitBind() {
   min-width: 0;
 }
 
-.fd-inline {
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-  line-height: 1.6;
-}
-
 .tpl {
   width: 100%;
   display: flex;
@@ -644,10 +663,4 @@ async function submitBind() {
   width: 100%;
 }
 
-@media (max-width: 640px) {
-  .fbody .frow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--soj-sp-8);
-  }
-}
 </style>

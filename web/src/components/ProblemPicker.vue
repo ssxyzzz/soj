@@ -160,13 +160,13 @@ onMounted(search)
             @dragover="onDragOver"
           >
             <span class="drag-handle">⠿</span>
-            <span class="adjust-order">T{{ i + 1 }}</span>
+            <span class="adjust-order">{{ i + 1 }}</span>
             <span class="adjust-title">#{{ p.id }} {{ p.title }}</span>
             <el-tag v-if="p.hidden" size="small" type="danger">隐藏题</el-tag>
             <el-tag v-if="p.duplicate" size="small" type="info">重复题</el-tag>
             <el-button size="small" type="danger" link @click="removeAt(i)">删除</el-button>
           </div>
-          <el-empty v-if="!modelValue.length" description="还没有题目，从左侧候选添加" :image-size="40" />
+          <el-empty v-if="!modelValue.length" description="从候选题目中选择要添加的题目" :image-size="40" />
         </div>
       </div>
     </div>
@@ -324,5 +324,14 @@ onMounted(search)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 班级作业、考试和课堂 PK 在窄屏下保留完整题名与操作。 */
+@media (max-width: 720px) {
+  .picker-search { flex-wrap: wrap; }
+  .picker-search .el-input { flex-basis: 100%; }
+  .picker-cols { grid-template-columns: minmax(0, 1fr); }
+  .cand-list, .picked-list { height: min(32vh, 260px); }
+  .cand-title, .adjust-title { white-space: normal; overflow-wrap: anywhere; }
+  .adjust-row { padding-inline: var(--soj-sp-6); gap: var(--soj-sp-6); }
 }
 </style>

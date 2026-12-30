@@ -96,162 +96,155 @@ async function save() {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>基础设置</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+  <SettingsCard title="基础设置" :saving="saving" @save="save">
+    <h3 class="section-title">提交与下载</h3>
+    <SettingRow label="每分钟提交上限" unit="次" hint="按每名普通用户的提交次数计算。">
+      <el-input-number v-model="rateLimit" :min="1" :max="60" />
+    </SettingRow>
+    <SettingRow
+      label="每周数据下载上限"
+      unit="题"
+      hint="同一道题只计一次，每周一重置。填 0 不限。"
+      tip="仅适用于有测试数据下载权限的用户。"
+    >
+      <el-input-number v-model="dataDownloadLimit" :min="0" :max="1000" />
+    </SettingRow>
+    <SettingRow label="代码补全解锁等级" unit="级" hint="学生达到该等级后，可在个人设置中开启代码补全。">
+      <el-input-number v-model="autocompleteMinLevel" :min="1" :max="10" />
+    </SettingRow>
+
+    <h3 class="section-title">题目导入</h3>
+    <SettingRow label="题包大小上限" unit="MB" hint="按单次上传的 ZIP 文件大小计算，超出时请分批导入。">
+      <el-input-number v-model="batchZipMB" :min="1" :max="20480" />
+    </SettingRow>
+    <SettingRow
+      label="自动题号起点"
+      hint="未指定题号时，从此编号起分配。"
+      tip="调高起点后立即生效，调低不会让已分配的题号回退。手动指定题号不受限制。"
+    >
+      <el-input-number v-model="problemSeqStart" :min="1" :max="1000000000" :controls="false" />
+    </SettingRow>
+
+    <h3 class="section-title">奖励与兑换</h3>
+    <SettingRow label="奖励货币名称" hint="全站统一显示，最多 6 个字。">
+      <el-input v-model="currencyName" placeholder="玉" maxlength="6" />
+    </SettingRow>
+    <SettingRow
+      label="比赛获奖比例"
+      unit="%"
+      hint="按得分大于 0 的参赛人数计算获奖名额。"
+      tip="名额向上取整，至少 1 人。排名越靠前，分得的名次奖越多。"
+    >
+      <el-input-number v-model="jadeAwardRatePct" :min="1" :max="100" />
+    </SettingRow>
+    <SettingRow label="题解解锁系数" hint="解锁价格为题目难度乘以系数，通过后免费。">
+      <el-input-number v-model="unlockMult" :min="1" :max="100" />
+    </SettingRow>
+    <SettingRow
+      label="等级折扣"
+      hint="只影响题解解锁和 AI 助教。填 95 表示按原价的 95% 收费。"
+      tip="从 5 级开始，高一级的付费比例不能高于前一级。保存时自动校正。"
+      wide
+    >
+      <div class="number-fields">
+        <div v-for="i in 6" :key="i">
+          <span>Lv.{{ i + 4 }}</span>
+          <el-input-number v-model="jadeDiscount[i - 1]" :aria-label="`Lv.${i + 4} 折扣百分比`" :min="10" :max="100" />
+          <span>%</span>
+        </div>
       </div>
-    </template>
-    <el-form label-position="left" label-width="220px" style="max-width: 680px">
-      <el-divider content-position="left">判题与下载</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="每分钟提交上限" tip="普通用户的全站提交频率闸门（次/分钟）" />
-        </template>
-        <el-input-number v-model="rateLimit" :min="1" :max="60" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="每周可下载数据的题目数" tip="0 为不限制；限定拥有「下载数据」权限位的用户每周最多下载几道题的数据包（自然周周一起算、周一重置；同题重复下载不重复计数）" />
-        </template>
-        <el-input-number v-model="dataDownloadLimit" :min="0" :max="1000" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="代码自动补全解锁等级" tip="学生等级达到该档后才能在设置里开启代码自动补全（1–10）" />
-        </template>
-        <el-input-number v-model="autocompleteMinLevel" :min="1" :max="10" />
-      </el-form-item>
-
-      <el-divider content-position="left">批量导入</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="整包上限（MB）" tip="单次上传题包 zip（压缩后）的体积上限，默认 10240 = 10GB；题多请分批传。单题数据不再设解压后体积上限（v0.97.17 起，仅保留防炸弹总量闸）" />
-        </template>
-        <el-input-number v-model="batchZipMB" :min="1" :max="20480" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="自动题号起点" tip="无前缀自动取号的最小题号（默认 1001）；1~起点-1 的保留段留给带题号的导入题包；调大即时生效、只前进不回退；导入/建题指定题号不受此限" />
-        </template>
-        <el-input-number v-model="problemSeqStart" :min="1" :max="1000000000" :controls="false" style="width: 160px" />
-      </el-form-item>
-
-      <el-divider content-position="left">玉经济</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="货币名" tip="做题奖励货币的名称（1–6 个字，如：玉 / 金币 / 钻石 / 奖励币），导航栏、流水、商店等全站文案统一显示" />
-        </template>
-        <el-input
-          v-model="currencyName"
-          placeholder="玉"
-          maxlength="6"
-          style="width: 120px"
-        />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="比赛奖池获奖比例（%）" tip="真正参赛（得分 > 0）人数 × 该比例 = 名次奖名额（向上取整，至少 1 人），名次奖按线性递减瓜分名次奖池" />
-        </template>
-        <el-input-number v-model="jadeAwardRatePct" :min="1" :max="100" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="玉折扣阶梯（Lv5–10）" tip="消费折扣只作用于题解解锁与 AI 助教（悬赏是玉流转、实物一律原价）；Lv5 起生效，越高越便宜，逐档不能高于上一档（保存时自动校正）" />
-        </template>
-        <div class="disc-grid">
-          <span v-for="(label, i) in ['Lv5', 'Lv6', 'Lv7', 'Lv8', 'Lv9', 'Lv10']" :key="label" class="disc-cell">
-            {{ label }}
-            <el-input-number v-model="jadeDiscount[i]" :min="10" :max="100" size="small" style="width: 90px" />
-            %
-          </span>
+    </SettingRow>
+    <SettingRow label="悬赏金额" hint="悬赏金额不能超过账户余额。" wide>
+      <div class="number-fields">
+        <div>
+          <span>最低金额</span>
+          <el-input-number v-model="bountyMin" aria-label="悬赏最低金额" :min="1" :max="100000" />
         </div>
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="题解解锁价系数" tip="解锁价 = 题目难度 × 系数（默认 5，D10 = 50 玉）；首次通过后免费" />
-        </template>
-        <el-input-number v-model="unlockMult" :min="1" :max="100" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="悬赏额上下限（玉）" tip="发帖挂悬赏的范围（默认 5～500，另受余额约束）" />
-        </template>
-        <el-input-number v-model="bountyMin" :min="1" :max="100000" style="width: 130px" />
-          ～
-        <el-input-number v-model="bountyMax" :min="1" :max="1000000" style="width: 140px" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="开放实物兑换" tip="开启后在「玉」页面右列显示实物兑换区（物品目录与学生订单）" />
-        </template>
-        <el-switch v-model="shopEnabled" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="连击玉加成" tip="连续 AC 累计，与时间无关——未 AC 的提交清零、主动取消不清、同题重交不涨；默认每 10 连击 +10%、100 连击 ×2.0 封顶。与升级祝福/每日一题/复仇/PK 名次同为倍率，发放时只取最高一项，不连乘（峰值 ×2）" />
-        </template>
-        <div class="combo-row">
-          每满
-          <el-input-number v-model="jadeComboStep" :min="1" :max="1000" size="small" style="width: 90px" />
-          连击 +<el-input-number v-model="jadeComboPct" :min="1" :max="100" size="small" style="width: 80px" />
-          %，封顶 +<el-input-number v-model="jadeComboCapPct" :min="0" :max="900" size="small" style="width: 90px" />%
+        <div>
+          <span>最高金额</span>
+          <el-input-number v-model="bountyMax" aria-label="悬赏最高金额" :min="1" :max="1000000" />
         </div>
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="每日复仇窗口（小时）" tip="最早一次错误提交距今满该时长才可复仇（默认 24 = 隔夜订正；当日顺路做对无加成）；每日仅 1 个复仇名额" />
-        </template>
-        <el-input-number v-model="jadeRevengeHours" :min="1" :max="720" />
-      </el-form-item>
+      </div>
+    </SettingRow>
+    <SettingRow label="实物兑换" hint="开启后，用户可以在奖励页面查看商品和兑换订单。">
+      <SettingSwitch v-model="shopEnabled" aria-label="实物兑换" />
+    </SettingRow>
+    <SettingRow
+      label="连击奖励"
+      hint="每累计指定次数的连击，奖励增加一档，最高不超过加成上限。"
+      tip="连续通过不同题目可累计连击，同题重交不增加。提交未通过时清零，取消提交不影响连击。多种加成只取最高值。"
+      wide
+    >
+      <div class="number-fields">
+        <div>
+          <span>每档连击数</span>
+          <el-input-number v-model="jadeComboStep" aria-label="每档连击数" :min="1" :max="1000" />
+          <span>次</span>
+        </div>
+        <div>
+          <span>每档加成</span>
+          <el-input-number v-model="jadeComboPct" aria-label="每档加成百分比" :min="1" :max="100" />
+          <span>%</span>
+        </div>
+        <div>
+          <span>加成上限</span>
+          <el-input-number v-model="jadeComboCapPct" aria-label="加成上限百分比" :min="0" :max="900" />
+          <span>%</span>
+        </div>
+      </div>
+    </SettingRow>
+    <SettingRow label="每日复仇等待时间" unit="小时" hint="从首次错误提交开始计算，每天最多获得一次复仇奖励。">
+      <el-input-number v-model="jadeRevengeHours" :min="1" :max="720" />
+    </SettingRow>
 
-      <el-divider content-position="left">备案信息</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="ICP 备案号" tip="备案通过后填入，页脚展示并链接工信部备案系统；留空不展示" />
-        </template>
-        <el-input
-          v-model="icpNumber"
-          placeholder="如 皖ICP备2026000000号-1"
-          maxlength="64"
-          style="max-width: 320px"
-        />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="公安网备号" tip="备案通过后填入，页脚展示；号内数字自动生成公安部备案查询链接；留空不展示" />
-        </template>
-        <el-input
-          v-model="mpsNumber"
-          placeholder="如 皖公网安备34010000000001号"
-          maxlength="64"
-          style="max-width: 320px"
-        />
-      </el-form-item>
-    </el-form>
-  </el-card>
+    <h3 class="section-title">备案信息</h3>
+    <SettingRow label="ICP 备案号" hint="显示在页脚。留空则隐藏。" wide>
+      <el-input v-model="icpNumber" placeholder="填写完整的 ICP 备案号" maxlength="64" />
+    </SettingRow>
+    <SettingRow label="公安联网备案号" hint="系统会根据备案号生成页脚链接。留空则隐藏。" wide>
+      <el-input v-model="mpsNumber" placeholder="填写完整的公安联网备案号" maxlength="64" />
+    </SettingRow>
+  </SettingsCard>
 </template>
 
 <style scoped>
-/* 玉折扣阶梯：3 列对齐网格（Lv5–7 / Lv8–10 两行，格内 Lv 徽字 + 输入 + %） */
-.disc-grid {
+/* 同一组的数字框与单值字段共用高度和宽度。窄列按完整字段换行。 */
+.number-fields {
+  width: 100%;
+  max-width: 692px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, max-content));
-  gap: var(--soj-sp-8) var(--soj-sp-20);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: var(--soj-sp-12) var(--soj-sp-16);
 }
 
-.disc-cell {
-  display: inline-flex;
+.number-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 160px) auto;
+  gap: var(--soj-sp-6) var(--soj-sp-10);
   align-items: center;
-  gap: var(--soj-sp-4);
+  font-size: var(--soj-fs-14);
+  color: var(--soj-ink-2);
 }
 
-/* 连击加成行：文字与三个小输入混排 */
-.combo-row {
-  display: flex;
-  gap: var(--soj-sp-8);
-  align-items: center;
-  flex-wrap: wrap;
+.number-fields > div > span:first-child {
+  grid-column: 1 / -1;
+  font-size: var(--soj-fs-13);
+  font-weight: var(--soj-fw-emphasis);
+}
+
+/* 一列时把分项名放在数值左侧，六档折扣不用再占十二行。 */
+@container setting-values (width < 396px) {
+  .number-fields > div {
+    display: flex;
+    gap: var(--soj-sp-8);
+  }
+
+  .number-fields > div > span:first-child {
+    flex: 0 0 68px;
+  }
+
+  .number-fields > div > span:last-child {
+    flex: none;
+  }
 }
 </style>

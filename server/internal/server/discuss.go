@@ -258,13 +258,44 @@ func (h *Handlers) discussMuteCheck(c *gin.Context, uid int64) bool {
 	return true
 }
 
-// discussEditGate 作者编辑旧帖的写入闸（v0.103 安全加固批）：编辑也是往站内发布内容，须过
-// 所在区的发帖闸——发讨论贴权限位、未禁言、该区开关（导航栏讨论区关闭 / 临时锁定，题内与
-// 比赛讨论各自的闸）；发帖频率限制（每日篇数 / 回复间隔）不套用。此前编辑只查「是作者、
-// 未删除」，禁言者与无发帖权限位者都能借旧帖继续发布内容。
+// 阅读和编辑使用同一条比赛话题可见性规则。编辑权限不授予私密提问的访问权。
+func (h *Handlers) contestTopicGate(c *gin.Context, t *repo.DiscussTopic, uid int64) (*discussContestGate, bool) {
+	gate, ok := h.contestDiscussGate(c, t.ScopeID)
+	if !ok {
+		return nil, false
+	}
+	if t.Private && !gate.Ended && t.UID != uid && !gate.Organizer {
+		fail(c, http.StatusNotFound, "话题不存在")
+		return nil, false
+	}
+	return gate, true
+}
+
+// 本人编辑沿用发帖权限。编辑他人主帖独立授权，不随讨论管理自动授予。
+func canEditDiscussTopic(c *gin.Context, t *repo.DiscussTopic, uid int64) bool {
+	if t.Deleted {
+		return false
+	}
+	if t.UID == uid {
+		return hasPerm(c, repo.PermDiscussCreate)
+	}
+	return hasPerm(c, repo.PermDiscussEditOthers)
+}
+
+// 在比赛提问公开之前，提问者即使能阅读自己的私密帖，也不能仅靠推荐权操作它。
+func canPromoteDiscussion(c *gin.Context, t *repo.DiscussTopic, contest *discussContestGate) bool {
+	return !t.Deleted && hasPerm(c, repo.PermDiscussPromote) &&
+		(!t.Private || (contest != nil && (contest.Ended || contest.Organizer)))
+}
+
+// 保存时重新检查当前权限、禁言和所在区的可见性及写入限制。
 func (h *Handlers) discussEditGate(c *gin.Context, t *repo.DiscussTopic) bool {
 	uid, _, _, _ := currentUser(c)
-	if !h.discussCreatePermCheck(c) || !h.discussMuteCheck(c, uid) {
+	if !canEditDiscussTopic(c, t, uid) {
+		fail(c, http.StatusForbidden, "没有编辑该话题的权限")
+		return false
+	}
+	if !h.discussMuteCheck(c, uid) {
 		return false
 	}
 	switch t.Scope {
@@ -272,7 +303,7 @@ func (h *Handlers) discussEditGate(c *gin.Context, t *repo.DiscussTopic) bool {
 		_, ok := h.problemDiscussGate(c, t.ScopeID)
 		return ok
 	case repo.DiscussScopeContest:
-		_, ok := h.contestDiscussGate(c, t.ScopeID)
+		_, ok := h.contestTopicGate(c, t, uid)
 		return ok
 	}
 	s, err := h.repo.GetSystemSettings(c.Request.Context())

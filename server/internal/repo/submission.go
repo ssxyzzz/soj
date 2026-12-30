@@ -534,7 +534,7 @@ func (r *Repo) CancelScore(ctx context.Context, id int64, reason, byName string)
 	if err != nil {
 		return err
 	}
-	if s.ScoreCancelled || isQueueStatusStr(s.Status) || s.Status == StatusCancelled {
+	if s.ScoreCancelled || IsQueueStatus(s.Status) || s.Status == StatusCancelled {
 		return ErrNoScore
 	}
 	upd := bson.M{"$set": bson.M{
@@ -612,8 +612,8 @@ func (r *Repo) RestoreScore(ctx context.Context, id int64) error {
 	return err
 }
 
-// isQueueStatusStr 队列态判断（字符串口径，repo 内部用；与 server 层 isQueueStatus 无依赖）。
-func isQueueStatusStr(status string) bool {
+// IsQueueStatus 判断提交是否还在排队、评测或取消中。
+func IsQueueStatus(status string) bool {
 	return status == StatusPending || status == StatusJudging || status == StatusCancelRequested
 }
 

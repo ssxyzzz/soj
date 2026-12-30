@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import { authApi } from '@/api'
 import { verifyApi } from '@/api/verify'
 import AmbientGrid from '@/components/AmbientGrid.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import HomeAmbient from '@/components/HomeAmbient.vue'
 import SiteFooterLine from '@/components/SiteFooterLine.vue'
 import { useSiteStore } from '@/stores/site'
@@ -149,10 +150,10 @@ async function submitForgot() {
   <div class="login-page">
     <AmbientGrid />
     <HomeAmbient />
-    <button class="login-back" type="button" @click="router.push('/')">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 6l-6 6 6 6" /></svg>
-      返回首页
-    </button>
+    <PageCrumbs
+      class="login-crumbs"
+      :items="[{ label: '首页', to: '/' }, { label: mode === 'login' ? '登录' : '注册' }]"
+    />
     <div class="login-stage">
       <div class="login-card">
         <div class="login-brand">
@@ -254,31 +255,11 @@ async function submitForgot() {
   flex-direction: column;
 }
 
-/* v3 .login-back：左上返回首页胶囊（白.8 + blur） */
-.login-back {
-  position: fixed;
-  top: 22px;
-  left: 26px;
+.login-crumbs {
+  position: absolute;
+  top: var(--soj-sp-16);
+  left: var(--soj-sp-20);
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  font: inherit;
-  font-size: var(--soj-fs-13);
-  font-weight: var(--soj-fw-emphasis);
-  color: var(--soj-ink-2);
-  padding: var(--soj-sp-8) var(--soj-sp-16);
-  border: 1px solid var(--soj-line);
-  border-radius: 999px;
-  background: var(--soj-login-back-bg);
-  backdrop-filter: blur(8px);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.login-back:hover {
-  color: var(--soj-blue);
-  border-color: var(--soj-blue-line);
 }
 
 .login-stage {
@@ -287,7 +268,7 @@ async function submitForgot() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--soj-sp-32) var(--soj-sp-20);
+  padding: var(--soj-sp-48) var(--soj-sp-20) var(--soj-sp-32);
 }
 
 .login-card {

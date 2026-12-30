@@ -172,6 +172,7 @@ export interface ObjectiveAnswer {
 }
 
 export interface ProblemDetail {
+  list?: { id: number; title: string }
   favorite?: boolean // 缺省时隐藏入口，false 表示可收藏但尚未收藏
   id: number
   title: string
@@ -605,7 +606,7 @@ export interface ClassCard {
   name: string
   intro: string
   owner_id: number
-  owner_name: string // 建班人昵称（空回退用户名）——建班人视角卡片显示「xxx的班」
+  difficulty?: number
   member_count: number
   assignment_count: number
   private: boolean
@@ -672,6 +673,7 @@ export interface AssignmentProblem {
 }
 
 export interface AssignmentDetail {
+  created_at: string
   id: number
   class_id: number
   class_name?: string // 面包屑首段（v0.77）
@@ -727,6 +729,8 @@ export interface ClassMember {
 }
 
 export interface ClassDetail {
+  difficulty?: number
+  member_count?: number
   id: number
   name: string
   intro: string // 班级公告（Markdown，v0.8 起单一事实源）
@@ -1006,6 +1010,7 @@ export interface UserPrefs {
 
 // 本人视角的个人信息（仅本人与管理员后台可见，不进任何公开接口）
 export interface UserProfile {
+  access?: { id: number; role: string; perms: string[] }
   username: string // 登录用户名本人可见（v0.97.24 只读展示；修改入口在用户管理）
   nickname: string
   /** 五字段自改标志（v0.34）：后端按「系统设置逐字段开关」现算（昵称再 AND 权限位） */
@@ -1063,8 +1068,8 @@ export interface BackupJobState {
 
 export interface BackupStatus {
   mode: 'uninitialized' | 'tier0' | 'tier1'
-  last_backup_at: string | null
-  last_backup_file: string | null
+  last_backup_at?: string | null
+  last_backup_file?: string | null
   last_backup_size?: number // 字节（v0.36）
   last_db_at?: string | null // 分层备份（v0.15.1）：每日库备最近一次
   last_db_file?: string | null
@@ -1259,6 +1264,7 @@ export interface PaperData {
 }
 
 export interface ContestDetail {
+  meta_hidden: boolean
   id: number
   title: string
   intro: string // 赛事说明（Markdown，v0.8 起单一事实源）
@@ -1340,11 +1346,18 @@ export interface LeaderRow {
 
 export type DiscussScope = 'problem' | 'contest' | 'global'
 
-export interface DiscussTopic {
+export interface DiscussAuthor {
+  uid: number
+  nickname?: string
+  username?: string
+  avatar_url?: string
+  level?: number
+}
+
+export interface DiscussTopic extends DiscussAuthor {
   id: number
   scope: DiscussScope
   scope_id: number
-  uid: number
   kind: string
   title: string
   content?: string
@@ -1371,18 +1384,18 @@ export interface DiscussTopic {
   created_at: string
   last_active_at: string
   liked?: boolean
-  nickname?: string
-  username?: string
+  source?: { title: string; difficulty?: number } | Pick<ContestListItem, 'title' | 'start' | 'end' | 'status'>
+  reply_blocked?: string
   can_edit?: boolean
   can_manage?: boolean
+  can_promote?: boolean
   can_accept?: boolean
   is_organizer?: boolean
 }
 
-export interface DiscussReply {
+export interface DiscussReply extends DiscussAuthor {
   id: number
   tid: number
-  uid: number
   content: string
   content_html?: string // 写入时渲染缓存（v0.53 渲染收口）
   reply_to: number
@@ -1393,8 +1406,6 @@ export interface DiscussReply {
   edited?: boolean
   created_at: string
   liked?: boolean
-  nickname?: string
-  username?: string
 }
 
 export interface DiscussListResult {

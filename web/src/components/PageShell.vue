@@ -5,7 +5,7 @@
 // 窄屏（<992px）右列折到主内容下方，信息不丢。未迁移的旧页面继续用各自的 .page 布局。
 // hideAside（v0.79 题面专注模式）：隐藏右列且主列撑满（题面铺满时传 true）。
 
-defineProps<{ hideAside?: boolean }>()
+defineProps<{ hideAside?: boolean; asideId?: string }>()
 </script>
 
 <template>
@@ -17,7 +17,7 @@ defineProps<{ hideAside?: boolean }>()
       <div class="main-col">
         <slot />
       </div>
-      <aside v-if="$slots.aside && !hideAside" class="side-col">
+      <aside v-if="$slots.aside && !hideAside" :id="asideId" class="side-col" :tabindex="asideId ? -1 : undefined">
         <slot name="aside" />
       </aside>
     </div>
@@ -49,6 +49,7 @@ defineProps<{ hideAside?: boolean }>()
 }
 
 .side-col {
+  scroll-margin-top: var(--soj-sticky-top);
   flex: 0 0 var(--soj-aside-w);
   width: var(--soj-aside-w);
 }

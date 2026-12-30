@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// 比赛/考试详情页共享组件（v0.5.4 合并；v0.7 按 design.md 重排；v0.7.2 副列重排；v0.7.4 管理卡精简）。
-// 主列：名称卡（20px + 说明）→ 题目表（T1/状态/题目/标签/通过率）。
-// 副列：管理卡（编辑/调整题目/重测/删除，说明与场景开关在编辑弹窗内）→ 时间卡 → 成绩表。
+// 考试与比赛共用详情布局。状态、可见题目和成绩权限以服务端返回为准。
 import { computed, onMounted, ref } from 'vue'
-import { usePolling } from '@/composables/usePolling'
+import { useRoundClock } from '@/composables/useRoundClock'
+import { answerProgress, roundBoundary, roundTimePercent, durationMinutes, scopedProblemPath } from '@/utils/study'
+import RoundCountdown from '@/components/study/RoundCountdown.vue'
+import { contestDisplay } from '@/utils/contestDisplay'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -12,7 +13,11 @@ import { downloadFile } from '@/api/download'
 import { judgeQueueApi } from '@/api/judgeQueue'
 import AiSummaryDialog from '@/components/AiSummaryDialog.vue'
 import EditRoundDialog from '@/components/EditRoundDialog.vue'
-import PageCrumbs from '@/components/PageCrumbs.vue'
+import RoundTime from '@/components/study/RoundTime.vue'
+import AnswerProgress from '@/components/study/AnswerProgress.vue'
+import { roundCrumbs } from '@/utils/crumbs'
+import StudyHeader from '@/components/study/StudyHeader.vue'
+import { BookOpen, FileCode2 } from 'lucide-vue-next'
 import MdView from '@/components/MdView.vue'
 import PageShell from '@/components/PageShell.vue'
 import ProblemTable from '@/components/problem/ProblemTable.vue'
@@ -41,17 +46,6 @@ const tagStore = useTagTreeStore()
 
 const api = computed(() => (props.kind === 'exam' ? examApi : contestApi))
 const name = computed(() => (props.kind === 'exam' ? '考试' : '比赛'))
-const roundBase = computed(() => `/${props.kind}s`)
-// 面包屑段（v0.77）：考试挂班级两段（班级可点回班级），比赛不挂班级单段
-const crumbItems = computed(() => {
-  const items: { label: string; to?: string }[] = []
-  if (props.kind === 'exam' && round.value?.class_id && round.value.class_name) {
-    items.push({ label: round.value.class_name, to: `/classes/${round.value.class_id}` })
-  }
-  items.push({ label: round.value?.title ?? '' })
-  return items
-})
-
 const round = ref<ContestDetail | null>(null)
 const loading = ref(true)
 const leaders = ref<LeaderRow[]>([])
@@ -72,27 +66,23 @@ const scoreBoard = computed<ScoreBoardView | null>(() => {
   return buildRoundBoard(props.kind, round.value, leaders.value, canInspectSubs.value)
 })
 const scoreTitle = computed(() => (round.value ? `成绩表 · ${round.value.title}` : '成绩表'))
-const scoreEmptyText = computed(() => {
-  if (!userStore.token) return '登录后查看成绩'
-  if (round.value?.status === 'scheduled') return `${name.value}开始前不显示成绩`
-  if (round.value?.status === 'running') return `OI 赛制：${name.value}进行中不显示成绩`
-  if (round.value && !round.value.published) return '结果尚未公开'
-  return '暂无成绩'
-})
 const showUserSubs = ref(false)
 const userSubsLoading = ref(false)
 const userSubs = ref<Submission[]>([])
 const userSubsTitle = ref('')
 
+let inspection = 0
 async function openUserSubs(uid: number, uname: string, pid: number, ptitle: string) {
+  const request = ++inspection
+  userSubs.value = []
   showUserSubs.value = true
   userSubsLoading.value = true
   userSubsTitle.value = `${uname} · ${ptitle}`
   try {
     const r = await api.value.userSubmissions(Number(route.params.id), pid, uid)
-    userSubs.value = r.list
+    if (request === inspection) userSubs.value = r.list
   } finally {
-    userSubsLoading.value = false
+    if (request === inspection) userSubsLoading.value = false
   }
 }
 
@@ -108,108 +98,82 @@ function openEdit(mode: 'full' | 'problems') {
   showEditRound.value = true
 }
 
-const clock = usePolling(() => {
-  now.value = Date.now()
-}, 1000)
-
-const now = ref(Date.now())
-
-const statusLabel = computed(() => {
-  const map: Record<string, string> = { running: '进行中', scheduled: '未开始', ended: '已结束' }
-  return round.value ? map[round.value.status] : ''
+const changeAt = computed(() => roundBoundary(round.value))
+const now = useRoundClock(() => changeAt.value, load)
+const personal = computed(() => answerProgress(round.value?.problems ?? [], round.value?.result_hidden))
+const isAnswering = computed(() => !!userStore.token && round.value?.participant && round.value.status !== 'scheduled' && personal.value.total > 0)
+const myRank = computed(() => boardVisible.value ? leaders.value.find(row => row.uid === myUid.value)?.rank : null)
+const timeTitle = computed(() => {
+  if (round.value?.status === 'scheduled') return props.kind === 'exam' ? '距离开考' : '距离开赛'
+  return round.value?.status === 'running' ? '剩余时间' : name.value + '已结束'
 })
 
-// v3 countdown 格式：X 天 HH : MM : SS（不足一天只出时分秒）
-function fmtClock(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000))
-  const days = Math.floor(sec / 86400)
-  const hh = String(Math.floor((sec % 86400) / 3600)).padStart(2, '0')
-  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0')
-  const ss = String(sec % 60).padStart(2, '0')
-  return days > 0 ? `${days} 天 ${hh} : ${mm} : ${ss}` : `${hh} : ${mm} : ${ss}`
-}
-
-const countdownLabel = computed(() => {
-  if (!round.value) return ''
-  if (round.value.status === 'scheduled') return fmtClock(new Date(round.value.start).getTime() - now.value)
-  if (round.value.status === 'running') return fmtClock(new Date(round.value.end).getTime() - now.value)
-  return '已结束'
+const resultHint = computed(() => {
+  const r = round.value
+  if (!r) return ''
+  if (r.published) return '成绩已公开'
+  if (r.status === 'ended') {
+    return r.hidden_until && Date.parse(r.hidden_until) > now.value
+      ? `成绩将于 ${fmtDate(r.hidden_until)} 公开`
+      : '成绩尚未公开'
+  }
+  if (r.status === 'scheduled') return r.hide_during ? '答题期间只显示提交状态' : '答题期间可查看评测结果'
+  return r.result_hidden ? '当前只显示提交状态，成绩暂不公开' : '当前可以查看评测结果'
 })
 
-// 赛程进度条：未开始 0%，进行中按时间比例，已结束 100%
-const progressPct = computed(() => {
-  const c = round.value
-  if (!c) return 0
-  const start = new Date(c.start).getTime()
-  const end = new Date(c.end).getTime()
-  if (c.status === 'scheduled') return 0
-  if (c.status === 'ended') return 100
-  const total = end - start
-  if (total <= 0) return 100
-  return Math.min(100, Math.max(0, Math.round(((now.value - start) / total) * 100)))
-})
-
-const problemTotal = computed(() => round.value?.problems?.length ?? 0)
-
-// v3 起止行尾注：进行中 = 已进行 N%；未开始/已结束给状态短语
-const progressHint = computed(() => {
-  const c = round.value
-  if (!c) return ''
-  if (c.status === 'scheduled') return '未开始'
-  if (c.status === 'ended') return '已结束'
-  return `已进行 ${progressPct.value}%`
-})
-
-// 成绩表可见：组织者恒可见；他人需「查看比赛/考试成绩表」权限位（v0.11，root/admin 默认
-// 持有、default 无），且需开启成绩表且结果已发布（关隐藏时赛中实时可见）——与服务端同规则
-// 题目行跳转（v0.7.3 优先级）：
-//   考试题被主题库比赛收录（隐藏期）→ 引导进比赛做题页；
-//   考试彻底结束（已发布，锁已解除）→ 学生入口回题库题目页，组织者留在考试上下文看本场明细；
-//   其余（考试进行中/隐藏期内）→ 考试做题页
+// 同一场的题目表和成绩表使用同一路径。已公开的考试在题面内切换为练习模式。
 function problemHref(row: { id: number; contest_id?: number }) {
-  const pid = row.id
-  if (!round.value) return roundBase.value
-  if (props.kind === 'exam' && row.contest_id) {
-    return `/contests/${row.contest_id}/problems/${pid}`
-  }
-  if (props.kind === 'exam' && round.value.published && !round.value.is_organizer) {
-    return `/problems/${pid}`
-  }
-  return `${roundBase.value}/${round.value.id}/problems/${pid}`
+  return scopedProblemPath(row, { kind: props.kind, id: Number(route.params.id) })
 }
+
 const boardVisible = computed(() => {
   const c = round.value
   if (!c || !userStore.token) return false
+  if (props.kind === 'exam' && !c.participant) return false
   if (c.is_organizer) return true
   if (!userStore.can('contest.score.view')) return false
   if (!c.scoreboard) return false
   return c.published || (c.status === 'running' && !c.hide_during)
 })
 
+let revision = 0
 async function load() {
+  const current = ++revision
+  leadersLoading.value = true
+  const id = Number(route.params.id)
   try {
-    round.value = await api.value.detail(Number(route.params.id))
-    if (boardVisible.value) loadLeaders()
+    const data = await api.value.detail(id)
+    if (current !== revision || Number(route.params.id) !== id) return
+    round.value = data
+    if (boardVisible.value) {
+      await loadLeaders()
+    } else {
+      leaders.value = []
+      showScoreBoard.value = false
+      showUserSubs.value = false
+    }
   } catch {
-    // 加载失败回退：比赛回赛事列表；考试回班级列表（考试路由不在主导航）
+    if (current !== revision || Number(route.params.id) !== id || round.value) return
     router.replace(props.kind === 'exam' ? '/classes' : '/contests')
   } finally {
-    loading.value = false
+    if (current === revision) {
+      loading.value = false
+      leadersLoading.value = false
+    }
   }
 }
 
 async function loadLeaders() {
-  if (!userStore.token) {
-    leaders.value = []
-    return
-  }
+  if (!boardVisible.value || !round.value) return
+  const data = round.value
   leadersLoading.value = true
   try {
-    leaders.value = await api.value.leaderboard(Number(route.params.id))
+    const rows = await api.value.leaderboard(data.id)
+    if (round.value === data && boardVisible.value) leaders.value = rows
   } catch {
-    leaders.value = []
+    if (round.value === data) leaders.value = []
   } finally {
-    leadersLoading.value = false
+    if (round.value === data) leadersLoading.value = false
   }
 }
 
@@ -251,7 +215,7 @@ async function remove() {
   await api.value.remove(round.value.id)
   ElMessage.success('已删除')
   // 删除后回退：比赛回赛事列表；考试回所属班级
-  router.push(props.kind === 'exam' ? `/classes/${round.value.class_id}` : '/contests')
+  router.push(props.kind === 'exam' ? `/classes/${round.value.class_id}?tab=exams` : '/contests')
 }
 
 // 批量重测（v0.7.1）：本场全部已出结果的提交低优先级重排队，不挤占学生新提交
@@ -282,54 +246,48 @@ onMounted(() => {
   if (userStore.token) {
     // uid 已随登录持久化在 store（v0.37 去掉挂载时白拉一次 /me 的往返）
     myUid.value = userStore.uid
-    if (boardVisible.value && !leaders.value.length) loadLeaders()
   }
   load()
-  clock.start() // 每秒时钟（usePolling：后台标签暂停、卸载自清）
 })
 </script>
 
 <template>
   <div v-loading="loading">
-    <PageShell v-if="round">
-      <!-- 名称卡：名称 20px + 说明（说明不再单独成卡） -->
-      <el-card :body-style="{ padding: 'var(--soj-sp-20) var(--soj-sp-24)' }">
-        <div class="round-body">
-          <div class="title-row">
-            <!-- v0.77 统一面包屑：考试两段（班级可点回班级）/ 比赛单段（不挂班级，v0.5.4
-                 起班级赛事拆分为 Exam）；末段=赛事名承担原 big-title 视觉 -->
-            <PageCrumbs :items="crumbItems" />
-            <span class="sub-status" :class="round.status === 'running' ? 'blue' : round.status === 'scheduled' ? 'yellow' : 'gray'">
-              <span class="dot" :class="round.status === 'running' ? 'blue' : round.status === 'scheduled' ? 'yellow' : 'gray'"></span>{{ statusLabel }}
-            </span>
-            <el-tag v-if="kind === 'contest'" size="small">主题库 · 全员</el-tag>
-          </div>
-          <el-alert
-            v-if="kind === 'exam' && !round.participant && !userStore.token"
-            title="登录并加入对应班级后才能参加本场考试"
-            type="info"
-            :closable="false"
-            class="mt8"
-          />
-          <div v-if="round.intro" class="intro"><MdView :html="round.intro_html ?? ''" /></div>
-          <!-- 起止时间在右栏「时间」卡展示，名称卡只留赛后隐藏期提示（v0.7.2 验收反馈） -->
-          <div v-if="round.hidden_until" class="meta">
-            <el-tag size="small" type="info">
-              赛后隐藏至 {{ fmtDate(round.hidden_until) }}
-            </el-tag>
-          </div>
-        </div>
-      </el-card>
+    <PageShell v-if="round" aside-id="study-tools">
+      <StudyHeader
+        :rail-label="round.is_organizer ? name + '管理' : name + '信息'"
+        :kind="kind" :title="round.title"
+        :crumbs="roundCrumbs(kind, round)"
+      >
+        <template #badges>
+          <span class="contest-state" :class="round.status">
+            {{ contestDisplay[round.status].label }}
+          </span>
+        </template>
+        <template #meta>
+          <span><BookOpen />{{ name }} · {{ round.problems?.length ?? round.problem_count }} 题</span>
+          <RoundTime :start="round.start" :end="round.end" />
+          <span v-if="round.file_io"><FileCode2 />文件 IO</span>
+        </template>
+        <MdView v-if="round.intro" :html="round.intro_html ?? ''" />
+        <p v-if="round.status !== 'ended'" class="result-hint">
+          {{ resultHint }}
+        </p>
+      </StudyHeader>
 
-      <!-- 题目表（v0.89 统一 ProblemTable）：T 序号 / 状态 / 题目 / 难度 / 知识点 / 通过率，
-           难度与知识点按场次 hide_meta 开关服务端下发（隐藏时字段缺席渲染横杠）；
-           result_hidden 行级赛时遮罩（已提交/横杠）；标题点击进做题页 -->
-      <el-card class="block">
-        <template #header><span>题目（{{ problemTotal }}）</span></template>
+      <el-card>
+        <template #header>
+          <div class="head">
+            <span>{{ name }}题目</span>
+            <span v-if="isAnswering" class="submitted">已提交 {{ personal.submitted }} / {{ personal.total }} 题</span>
+          </div>
+        </template>
         <ProblemTable
           v-if="round.problems?.length"
           :rows="round.problems"
-          numbering="T"
+          sequence
+          :hide-meta="round.meta_hidden"
+          :show-rate="!round.result_hidden"
           :show-status="!!userStore.token"
           clickable
           :title-to="problemHref"
@@ -337,7 +295,7 @@ onMounted(() => {
         />
         <el-alert
           v-else
-          :title="round.status === 'scheduled' ? `${name}开始前题目隐藏，开始后可见` : '仅本班成员可见题目'"
+          :title="round.status === 'scheduled' ? `${name}开始后可查看题目` : '暂无可见题目'"
           type="info"
           :closable="false"
         />
@@ -357,37 +315,43 @@ onMounted(() => {
           </div>
         </RailCard>
 
-        <!-- 时间卡（v3：countdown 浅底虚线框 + 渐变进度条 + 起止行） -->
-        <RailCard title="剩余时间" class="aside-card">
-          <div class="soj-countdown">{{ countdownLabel }}</div>
-          <div class="soj-pbar" style="margin-top: var(--soj-sp-10)"><i :style="{ width: `${progressPct}%` }" /></div>
-          <div class="range dim">{{ fmtDate(round.start) }} ~ {{ fmtDate(round.end) }} · {{ progressHint }}</div>
-        </RailCard>
-
-        <!-- 讨论入口（v0.24）：仅主题库比赛配讨论区（考试不配，考试题走题内讨论赛时锁定） -->
-        <RailCard v-if="kind === 'contest' && site.discussContestEnabled" class="aside-card">
-          <template #title>
-            <TipLabel label="比赛讨论" tip="赛时提问仅组织者可见，可被升格公开答复；赛后转公开复盘" />
+        <RailCard :title="timeTitle" class="aside-card time-card">
+          <template #actions>
+            <el-button size="small" type="primary" link :loading="leadersLoading" @click="load">刷新</el-button>
           </template>
-          <div class="entry-actions">
-            <el-button type="primary" plain style="width: 100%" @click="showDiscuss = true">
-              进入讨论区
-            </el-button>
+          <RoundCountdown v-if="round.status !== 'ended'" :ms="changeAt - now" :running="round.status === 'running'" />
+          <template v-if="round.status === 'running'">
+            <div class="soj-pbar"><i :style="{ width: roundTimePercent(round, now) + '%' }" /></div>
+            <div class="timeline">
+              <span>已进行 {{ Math.floor(roundTimePercent(round, now)) }}%</span>
+              <span>共 {{ durationMinutes(round.start, round.end) }} 分钟</span>
+            </div>
+          </template>
+          <div v-else class="timeline">
+            <span>开始</span><time :datetime="round.start">{{ fmtDate(round.start) }}</time>
+            <span>结束</span><time :datetime="round.end">{{ fmtDate(round.end) }}</time>
           </div>
+          <p v-if="round.status === 'ended'" class="study-rail-note" :class="{ published: round.published }">{{ resultHint }}</p>
+          <p v-else-if="round.hidden_until" class="study-rail-note">赛后成绩隐藏至 {{ fmtDate(round.hidden_until) }}</p>
         </RailCard>
-
+        <AnswerProgress v-if="isAnswering && personal.result" title="我的成绩" :progress="personal" :rank="myRank" />
         <ScoreSummaryCard
           v-if="boardVisible"
           class="aside-card"
           :board="scoreBoard"
           :loading="leadersLoading"
           :visible="true"
-          :empty-text="scoreEmptyText"
           :my-uid="myUid"
           :can-refresh="true"
           @open="showScoreBoard = true"
-          @refresh="loadLeaders"
+          @refresh="load"
         />
+        <RailCard v-if="kind === 'contest' && site.discussContestEnabled" class="aside-card" title="比赛讨论">
+          <p class="study-rail-note">
+            {{ round.status === 'ended' ? '比赛已结束，欢迎交流解题思路。' : '比赛期间可向组织者提问，提问默认仅组织者可见。' }}
+          </p>
+          <el-button class="rail-action discuss-link" @click="showDiscuss = true">进入讨论区</el-button>
+        </RailCard>
       </template>
     </PageShell>
 
@@ -398,7 +362,6 @@ onMounted(() => {
       scope="contest"
       :scope-id="round.id"
       :title="`${round.title} · 讨论`"
-      :contest-running="round.status === 'running'"
     />
 
     <EditRoundDialog
@@ -418,7 +381,7 @@ onMounted(() => {
       :can-export="!!round?.is_organizer"
       :exporting="exporting"
       :my-uid="myUid"
-      @refresh="loadLeaders"
+      @refresh="load"
       @export="exportCsv"
       @inspect="inspectCell"
     />
@@ -428,6 +391,7 @@ onMounted(() => {
       :title="`提交明细 · ${userSubsTitle}`"
       :loading="userSubsLoading"
       :list="userSubs"
+      :debug-source="kind === 'exam' && round?.published ? { exam_id: round.id } : undefined"
     />
 
     <AiSummaryDialog v-model="showSummary" :scene="name" :load-students="loadSummaryStudents" :generate="generateSummary" />
@@ -435,37 +399,30 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  flex-wrap: wrap;
-}
-
-/* 名称卡与题面同构：随主列撑满卡片，与下方满宽卡片左右缘对齐 */
-.round-body {
+.submitted { font-size: var(--soj-fs-13); color: var(--soj-blue-deep); }
+.discuss-link { margin-top: var(--soj-sp-12); }
+.result-hint {
+  font-size: var(--soj-fs-13);
   margin: 0;
+  color: var(--soj-ink-2);
+  line-height: 1.6;
 }
 
-/* v0.77：.big-title 随面包屑替换名称行退役（赛事名视觉由 Crumbs 末段承担） */
-
-.intro {
-  margin: var(--soj-sp-12) 0 var(--soj-sp-4);
-  color: var(--el-text-color-regular);
+.soj-pbar { margin-top: var(--soj-sp-10); }
+.timeline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--soj-sp-8) var(--soj-sp-14);
+  font-size: var(--soj-fs-14);
+  color: var(--soj-ink-3);
 }
 
-.meta {
-  display: flex;
-  gap: var(--soj-sp-8);
-  flex-wrap: wrap;
-  margin-top: var(--soj-sp-10);
+.timeline > :nth-child(even) {
+  text-align: right;
+  color: var(--soj-ink-2);
+  font-variant-numeric: tabular-nums;
 }
 
-.block {
-  margin-top: var(--soj-sp-16);
-}
-
-.mt8 {
-  margin-top: var(--soj-sp-8);
-}
+.soj-countdown ~ .timeline, .timeline + p { margin-top: var(--soj-sp-12); }
+.published { color: var(--soj-teal-deep); }
 </style>

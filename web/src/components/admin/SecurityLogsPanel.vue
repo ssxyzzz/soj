@@ -2,6 +2,7 @@
 // 安全日志面板（v0.14，root）：登录成功/失败、锁定触发、改密、管理员重置、限流事件。
 // 数据 TTL 90 天自动滚动清理（后端 Mongo TTL 索引），此处只读。
 import { onMounted, reactive, ref } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 
 import { adminApi } from '@/api'
 import type { SecurityLogItem } from '@/types'
@@ -16,6 +17,7 @@ const typeMeta: Record<string, { label: string; kind: 'success' | 'danger' | 'wa
   email_bind: { label: '绑定邮箱', kind: 'primary' },
   email_unbind: { label: '解绑邮箱', kind: 'warning' },
   rate_limited: { label: '限流拦截', kind: 'info' },
+  discuss_edit: { label: '编辑他人讨论', kind: 'warning' },
   discuss_delete: { label: '删除讨论', kind: 'danger' },
   discuss_mute: { label: '讨论禁言', kind: 'warning' },
   broadcast: { label: '全站广播', kind: 'primary' },
@@ -54,26 +56,21 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <template #header>
-      <div class="head">
-        <TipLabel label="安全日志" tip="登录与账号安全事件流水，保留 90 天" />
-      </div>
-    </template>
-
-    <div class="filters">
-      <el-select v-model="query.type" clearable placeholder="全部类型" style="width: 140px" @change="search">
+  <AdminCard title="安全日志" tip="登录与账号安全事件流水，保留 90 天">
+    <div class="toolbar log-filters">
+      <el-select v-model="query.type" clearable placeholder="全部类型" class="soj-filter-select" @change="search">
         <el-option v-for="(m, t) in typeMeta" :key="t" :value="t" :label="m.label" />
       </el-select>
       <el-input
         v-model="query.q"
-        placeholder="用户名 / IP 搜索"
+        class="admin-search"
+        :prefix-icon="Search"
+        placeholder="用户名或 IP"
         clearable
-        style="width: 220px"
         @keyup.enter="search"
         @clear="search"
       />
-      <el-button type="primary" @click="search">查询</el-button>
+      <el-button type="primary" size="small" @click="search">查询</el-button>
     </div>
 
     <el-table v-loading="loading" :data="list" size="small">
@@ -104,28 +101,30 @@ onMounted(load)
     </el-table>
 
     <div class="pager">
-      <el-pagination
-        v-model:current-page="query.page"
-        background
-        layout="total, prev, pager, next"
+      <ListPager
+        with-total
+        :current-page="query.page"
         :total="total"
         :page-size="query.pageSize"
-        @current-change="load"
+        @current-change="(p: number) => { query.page = p; load() }"
       />
     </div>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.filters {
-  display: flex;
-  gap: var(--soj-sp-8);
-  margin-bottom: var(--soj-sp-12);
+.log-filters {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 260px) max-content;
 }
 
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--soj-sp-12);
+@media (max-width: 600px) {
+  .log-filters {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .log-filters .soj-filter-select {
+    grid-column: 1 / -1;
+  }
 }
 </style>

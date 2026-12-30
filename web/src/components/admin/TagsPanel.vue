@@ -4,7 +4,8 @@
 // 双击进编辑态（原地改名 + × 删除）；长按拖动 = 纯同级换位（与删除解绑）；＋ 默认隐藏、悬停行才显示。
 // 草稿为本地状态，保存仍是整树覆盖 + 二次确认 + 服务端被引用拦截；
 // 身份按名字对齐（改名 = 删除＋新增），被引用节点的删除/改名在交互层前置拦截。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { problemApi, tagApi } from '@/api'
@@ -19,8 +20,6 @@ import { useTagTreeStore } from '@/stores/tagtree'
 // tree（2026-10-25 双树）：knowledge = 知识树（默认），meta = 来源标签树。
 // 面板交互完全同构，仅数据源/接口参数/角标字段不同。
 const props = withDefaults(defineProps<{ tree?: 'knowledge' | 'meta' }>(), { tree: 'knowledge' })
-
-const emit = defineEmits<{ (e: 'update:dirty', v: boolean): void }>()
 
 const tagStore = props.tree === 'meta' ? useMetaTreeStore() : useTagTreeStore()
 
@@ -57,7 +56,25 @@ let tempId = 0 // 新节点临时 id 发生器（-1, -2, ...）
 // v0.65 起走 useDirtyFlag（全站唯一实现，与题单编辑同款）：击键/拖动零 stringify、
 // 300ms 防抖比对；保存与载入复位基线后立即重查
 const { dirty, recheck: recheckDirty } = useDirtyFlag(() => draft.value, () => savedJson.value)
-watch(dirty, (v) => emit('update:dirty', v), { immediate: true })
+
+// 刚结束编辑就切换时，300ms 的防抖检查可能还没执行。
+async function confirmLeave(): Promise<boolean> {
+  recheckDirty()
+  if (!dirty.value) return true
+  try {
+    await ElMessageBox.confirm(`${treeName.value}有未保存的修改，离开后将丢失。确定离开？`, '未保存的修改', {
+      type: 'warning',
+      confirmButtonType: 'danger',
+      confirmButtonText: '离开',
+      cancelButtonText: '留下',
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+defineExpose({ confirmLeave })
 
 function setSavedBaseline() {
   savedJson.value = JSON.stringify(draft.value)
@@ -707,7 +724,7 @@ async function unbind(row?: TagRefProblem) {
       await ElMessageBox.confirm(
         `将从 ${ids.length} 道题上移除待删除的标签（其余标签保留），随后自动重试保存。确定？`,
         '一键解绑',
-        { type: 'warning', confirmButtonText: '解绑并重试', cancelButtonText: '取消' },
+        { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '解绑并重试', cancelButtonText: '取消' },
       )
     } catch {
       return
@@ -745,7 +762,7 @@ async function unbindCurrent() {
     await ElMessageBox.confirm(
       `将从 ${n} 道题上解绑「${tp.name}」（题目其余${noun.value}不受影响），解绑后即可删除。确定？`,
       '一键解绑',
-      { type: 'warning', confirmButtonText: '解绑', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '解绑', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -763,27 +780,27 @@ async function unbindCurrent() {
 </script>
 
 <template>
-  <el-card v-loading="loading">
-    <template #header>
-      <div class="panel-header">
-        <TipLabel
-          :label="treeName"
-          :tip="`悬停展开下一级；单击列出包含此${noun}的题目；双击改名（回车确认）；点右侧 × 删除；长按拖动换位；悬停行尾或空${noun}下方的 ＋ 新增。修改后点右上角「保存${treeName}」生效；被题目使用的${noun}可在下方题目列表一键解绑，解绑后才能删除`"
-        />
-        <div class="header-actions">
-          <el-tag v-if="dirty" type="warning" size="small">未保存</el-tag>
-          <span class="dim">{{ total }} 个{{ noun }}</span>
-          <el-button @click="downloadTemplate">下载{{ treeName }}</el-button>
-          <el-button @click="pickImport">导入{{ treeName }}</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!dirty" @click="onSave">
-            保存{{ treeName }}
-          </el-button>
-          <input ref="importInput" type="file" accept=".csv" class="import-input" @change="onImportFile" />
-        </div>
-      </div>
+  <AdminCard
+    v-loading="loading"
+    :title="treeName"
+    :tip="`悬停展开下一级；单击列出包含此${noun}的题目；双击改名（回车确认）；点右侧 × 删除；长按拖动换位；悬停行尾或空${noun}下方的 ＋ 新增。修改后点击「保存」生效；被题目使用的${noun}可在下方题目列表一键解绑，解绑后才能删除`"
+  >
+    <template #meta>
+      {{ total }} 个{{ noun }}
+      <el-tag v-if="dirty" type="warning" size="small">未保存</el-tag>
+    </template>
+    <template #tools>
+      <el-button @click="downloadTemplate">下载{{ treeName }}</el-button>
+      <el-button @click="pickImport">导入{{ treeName }}</el-button>
+      <input ref="importInput" type="file" accept=".csv" class="import-input" @change="onImportFile" />
+    </template>
+    <template #actions>
+      <el-button type="primary" :aria-label="`保存${treeName}`" :loading="saving" :disabled="!dirty" @click="onSave">
+        保存
+      </el-button>
     </template>
 
-    <el-input v-model="search" class="tag-search" clearable :placeholder="`搜索${noun}…`" />
+    <el-input v-model="search" class="admin-search tag-search" :prefix-icon="Search" clearable :placeholder="`搜索${noun}…`" />
     <div class="tag-board" @click.self="exitFloating" @mouseleave="scheduleHoverClear">
       <!-- 每级行独立横向滚动：无滚动条，滚轮只在鼠标所在行拦截+横移；各行各自记位置，
            行内有溢出即整行接管（滚到头也不带动页面下滑） -->
@@ -897,16 +914,7 @@ async function unbindCurrent() {
     <div v-if="tagProblems" class="tag-problems">
       <div class="tp-head">
         <span>包含{{ noun }}「{{ tagProblems.name }}」的题目：{{ tagProblems.total }} 道</span>
-        <div class="tp-actions">
-          <el-pagination
-            v-if="tagProblems.total > PAGE_SIZE"
-            v-model:current-page="problemsPage"
-            :page-size="PAGE_SIZE"
-            :total="tagProblems.total"
-            layout="prev, pager, next"
-            size="small"
-            @current-change="onProblemsPage"
-          />
+        <div class="tp-actions button-row">
           <el-button
             v-if="tagProblems.id > 0 && countOf(tagProblems.id) > 0"
             type="warning"
@@ -940,6 +948,14 @@ async function unbindCurrent() {
         </el-table-column>
       </el-table>
       <div v-else class="dim">（还没有题目使用此{{ noun }}）</div>
+      <div v-if="tagProblems.total > PAGE_SIZE" class="pager">
+        <ListPager
+          :current-page="problemsPage"
+          :page-size="PAGE_SIZE"
+          :total="tagProblems.total"
+          @current-change="onProblemsPage"
+        />
+      </div>
     </div>
 
     <template v-if="blockedProblems">
@@ -983,7 +999,7 @@ async function unbindCurrent() {
         </el-table-column>
       </el-table>
     </template>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
@@ -993,24 +1009,11 @@ async function unbindCurrent() {
   opacity: 0.55;
 }
 
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-10);
-}
-
 .import-input {
   display: none; /* 隐藏的 CSV 选择器，由「导入标签树」按钮触发 */
 }
 
 .tag-search {
-  width: 240px;
   margin-bottom: var(--soj-sp-16); /* 与首行标签留出空隙（原 10px 比行距 14 还小，显挤） */
 }
 
@@ -1192,6 +1195,8 @@ async function unbindCurrent() {
 
 .tp-head {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: var(--soj-sp-12);
@@ -1204,21 +1209,17 @@ async function unbindCurrent() {
   gap: var(--soj-sp-12);
 }
 
-/* 组内相邻按钮间距统一走 gap（Element 相邻按钮默认 margin-left 会与 gap 叠成 24px） */
-.tp-actions .el-button + .el-button {
-  margin-left: 0;
-}
-
 /* 拦截提示行：alert 占满剩余宽度，「一键解绑全部」按钮右侧同行 */
 .blocked-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--soj-sp-12);
   margin-top: var(--soj-sp-12);
 }
 
 .blocked-row .blocked-alert {
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   margin-top: 0;
 }
 

@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { simApi } from '@/api'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import SimNotice from '@/components/similarity/SimNotice.vue'
@@ -215,15 +216,12 @@ async function cancelScan() {
   <PageShell class="similarity" :hide-aside="!ready">
     <template #standalone>
       <div class="page-head">
-        <div class="kicker">CODE SIMILARITY</div>
-        <h1 class="page-title">
-          代码查重
-          <small v-if="scopeInfo" class="scope-name">
-            <router-link :to="scopePath" :aria-label="`返回${kindName}「${scopeInfo.title}」`">
-              {{ kindName }} · {{ scopeInfo.title }}
-            </router-link>
-          </small>
-        </h1>
+        <PageCrumbs
+          v-if="scopeInfo"
+          :items="[{ label: `${kindName} · ${scopeInfo.title}`, to: scopePath }, { label: '代码查重' }]"
+        />
+        <div v-else class="kicker">CODE SIMILARITY</div>
+        <h1 class="page-title">代码查重</h1>
       </div>
     </template>
 
@@ -339,20 +337,6 @@ async function cancelScan() {
 </template>
 
 <style scoped>
-.page-title .scope-name {
-  overflow-wrap: anywhere;
-}
-
-.scope-name a {
-  color: var(--soj-ink-2);
-  text-decoration: none;
-}
-
-.scope-name a:hover {
-  color: var(--soj-blue-deep);
-  text-decoration: underline;
-}
-
 .scan-state {
   display: inline-flex;
   align-items: center;

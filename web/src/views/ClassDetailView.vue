@@ -6,8 +6,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { classApi, examApi } from '@/api'
 import { createAssignment as apiCreateAssignment, dissolveClass, transferClass, updateClass } from '@/api/classManage'
 import MdEditor from '@/components/MdEditor.vue'
-import MdView from '@/components/MdView.vue'
-import PageCrumbs from '@/components/PageCrumbs.vue'
+import FoldNotice from '@/components/FoldNotice.vue'
+import TierBadge from '@/components/TierBadge.vue'
+import RoundReminder from '@/components/study/RoundReminder.vue'
+import { CalendarDays, ClipboardList, FilePenLine, GripVertical, UsersRound } from 'lucide-vue-next'
+import CopyButton from '@/components/CopyButton.vue'
+import { classCrumbs } from '@/utils/crumbs'
+import StudyHeader from '@/components/study/StudyHeader.vue'
+import StudyMark from '@/components/study/StudyMark.vue'
+import StudyToolbar from '@/components/study/StudyToolbar.vue'
+import StudyActivity from '@/components/study/StudyActivity.vue'
+import { compareRounds, nextBoundary, problemPath } from '@/utils/study'
+import { useRoundClock } from '@/composables/useRoundClock'
+import { useListQuery } from '@/composables/useListQuery'
+import { useMediaQuery } from '@/composables/useWindowListener'
 import LazySelectCell from '@/components/LazySelectCell.vue'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
@@ -21,7 +33,7 @@ import { MAX_CONTENT_BYTES, contentBytes } from '@/utils/md'
 import { useUserStore } from '@/stores/user'
 import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
-import type { AssignmentListItem, ClassDetail, ClassMember, ClassRaceView, PickedProblem, RacePushEvent } from '@/types'
+import type { AssignmentListItem, ClassDetail, ClassMember, ClassRaceView, ExamListItem, PickedProblem, RacePushEvent } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,7 +46,39 @@ const memberRoleOptions = [
   { id: 2, label: '普通成员' },
 ]
 const loading = ref(true)
-const section = ref<'assignments' | 'exams' | 'pk' | 'members'>('assignments')
+const lq = useListQuery()
+const section = ref('assignments')
+const keyword = ref('')
+const onlyUnfinished = ref(false)
+const search = computed(() => keyword.value.trim().toLowerCase())
+// 成员表六列至少需要 768px，副列展开后按主列剩余宽度决定是否合并。
+const compact = useMediaQuery('(max-width: 879px), (min-width: 993px) and (max-width: 1223px)')
+const tabs = computed(() => [
+  { value: 'assignments', label: '作业' },
+  { value: 'exams', label: '考试', live: !!runningExam.value },
+  { value: 'pk', label: '课堂 PK', live: !!race.value && !raceCdMs.value && raceRemainMs.value > 0 },
+  ...(cl.value?.members ? [{ value: 'members', label: '成员' }] : []),
+])
+
+function switchSection(value: string) {
+  if (value === section.value) return
+  section.value = value
+  keyword.value = ''
+}
+
+watch([section, keyword], () => {
+  // 成员检索可能含个人信息，只保留在当前界面。
+  lq.sync({
+    tab: section.value === 'assignments' ? undefined : section.value,
+    kw: ['assignments', 'exams'].includes(section.value) ? keyword.value.trim() : undefined,
+  })
+})
+
+const members = computed(() => {
+  const q = search.value
+  return (cl.value?.members ?? []).filter(m =>
+    !q || [m.username, m.nickname, String(m.uid)].some(value => value?.toLowerCase().includes(q)))
+})
 
 // 作业拖拽排序（仅班级管理员）：六点手柄武装 → 卡片可拖 → 悬停即时换位 →
 // 落下/收尾一次性保存全序（服务端逐个写 sort = 下标，列表 sort 升序 + 新者在前兜底）
@@ -101,8 +145,24 @@ function mergeFromList(items: { id: number; title: string }[], skippedHidden: nu
 }
 
 // 发起考试
-const exams = ref<{ id: number; title: string; status: string; start: string; end: string; problem_count: number }[]>([])
+const exams = ref<ExamListItem[]>([])
 const examsVisible = ref(false)
+const unfinished = computed(() => assignments.value.filter(a => !a.problem_count || a.solved < a.problem_count))
+const visibleAssignments = computed(() => (onlyUnfinished.value ? unfinished.value : assignments.value)
+  .filter(a => a.title.toLowerCase().includes(search.value)))
+const orderedExams = computed(() => [...exams.value].sort(compareRounds))
+const visibleExams = computed(() => orderedExams.value.filter(e => e.title.toLowerCase().includes(search.value)))
+const placeholder = computed(() => {
+  if (section.value === 'members') return '搜索昵称、用户名或 ID'
+  if (section.value === 'assignments' && assignmentsVisible.value && assignments.value.length) return '搜索作业名称'
+  if (section.value === 'exams' && examsVisible.value && exams.value.length) return '搜索考试名称'
+  return undefined
+})
+const matches = computed(() => {
+  if (section.value === 'members') return members.value.length
+  return section.value === 'exams' ? visibleExams.value.length : visibleAssignments.value.length
+})
+const runningExam = computed(() => orderedExams.value.find(e => e.status === 'running'))
 const showExam = ref(false)
 const creatingExam = ref(false)
 const examForm = ref({
@@ -127,13 +187,11 @@ async function loadExams() {
   }
 }
 
-function openExam(row: { id: number }) {
-  router.push(`/exams/${row.id}`)
-}
+const examNow = useRoundClock(() => nextBoundary(exams.value), loadExams)
 
 async function createExam() {
   if (!cl.value) return
-  if (!examForm.value.title.trim() || examForm.value.range.length !== 2) {
+  if (!examForm.value.title.trim() || examForm.value.range?.length !== 2) {
     ElMessage.warning('请填写考试名称与起止时间')
     return
   }
@@ -166,6 +224,9 @@ async function load() {
   loading.value = true
   try {
     cl.value = await classApi.detail(Number(route.params.id))
+    const tab = lq.str('tab')
+    section.value = tabs.value.some(t => t.value === tab) ? tab : 'assignments'
+    if (section.value === 'assignments' || section.value === 'exams') keyword.value = lq.str('kw')
     // v0.37 作业/考试并行拉（原串行两连，高延迟链路省一跳 ~100ms；两者互不依赖）；
     // v0.42 课堂 PK 现状一并拉（running 时经 watch 带起轮询与秒针）
     await Promise.allSettled([loadAssignments(), loadExams(), loadRace()])
@@ -254,7 +315,7 @@ async function cancelRace() {
 function joinRace() {
   const r = race.value
   if (!r) return
-  router.push(`/problems/${r.pid}/challenge?race=${r.id}`)
+  router.push(problemPath(r.pid, { kind: 'pk', id: r.class_id, raceId: r.id }, 'challenge'))
 }
 
 // 本地秒针：倒计时锚在服务端下发的剩余值上（客户端时钟偏移不影响走字）
@@ -374,12 +435,20 @@ async function join() {
 
 const leaving = ref(false)
 async function leave() {
-  if (!cl.value || leaving.value) return
+  const target = cl.value
+  if (!target?.leaveable || leaving.value) return
   leaving.value = true
   try {
-    await classApi.leave(cl.value.id)
+    try {
+      await ElMessageBox.confirm(`确定退出「${target.name}」吗？再次加入需要邀请码。`, '退出班级', {
+        type: 'warning', confirmButtonText: '确认退出', cancelButtonText: '取消', confirmButtonType: 'danger',
+      })
+    } catch {
+      return
+    }
+    await classApi.leave(target.id)
     ElMessage.success('已退出班级')
-    await load()
+    await router.replace('/classes')
   } finally {
     leaving.value = false
   }
@@ -442,16 +511,16 @@ async function dissolve() {
 
 async function regenInvite() {
   if (!cl.value) return
+  try {
+    await ElMessageBox.confirm('重置后，原邀请码将立即失效。', '重置邀请码', {
+      confirmButtonText: '重置', cancelButtonText: '取消', confirmButtonType: 'danger',
+    })
+  } catch {
+    return
+  }
   const r = await classApi.regenInvite(cl.value.id)
   if (cl.value) cl.value.invite_code = r.invite_code
   ElMessage.success('已重置邀请码')
-}
-
-function copyInvite() {
-  if (cl.value?.invite_code) {
-    navigator.clipboard?.writeText(cl.value.invite_code)
-    ElMessage.success('邀请码已复制')
-  }
 }
 
 async function changeMemberRole(row: ClassMember, role: string) {
@@ -566,45 +635,45 @@ onMounted(load)
 
 <template>
   <div v-loading="loading">
-    <PageShell v-if="cl">
-        <el-card>
-          <div class="title-row">
-            <!-- v0.77 统一面包屑：班级页单段即名称（末段样式承担原 h3 视觉，无链接） -->
-            <PageCrumbs :items="[{ label: cl.name }]" />
-            <el-tag v-if="cl.private" size="small" type="warning">私密班</el-tag>
-            <el-tag v-if="cl.joined" size="small" type="success">已加入</el-tag>
-          </div>
-          <div v-if="cl.intro.trim()" class="intro"><MdView :html="cl.intro_html ?? ''" /></div>
-          <!-- 创建时间在右栏「班级信息」卡展示，名称卡不再重复（v0.7.2 验收反馈） -->
-          <!-- 透视者（class.view.all，members 下发）不显示加入条：只读可看全部，无需加入 -->
-          <div v-if="!cl.joined && !cl.manageable && !cl.members" class="join-bar">
-            <el-input
-              v-model="joinCode"
-              placeholder="输入邀请码加入班级"
-              style="width: 240px"
-              maxlength="4"
-              @keyup.enter="join"
-            />
-            <el-button type="primary" :loading="joining" @click="join">加入班级</el-button>
-          </div>
-        </el-card>
-
-        <div class="section-switch">
-          <div class="soj-seg page-seg">
-            <button type="button" :class="{ on: section === 'assignments' }" @click="section = 'assignments'">作业</button>
-            <button type="button" :class="{ on: section === 'exams' }" @click="section = 'exams'">考试</button>
-            <button type="button" :class="{ on: section === 'pk' }" @click="section = 'pk'">课堂 PK</button>
-            <button v-if="cl.members" type="button" :class="{ on: section === 'members' }" @click="section = 'members'">学生</button>
-          </div>
+    <PageShell v-if="cl" aside-id="study-tools">
+      <StudyHeader kind="class" :title="cl.name" :crumbs="classCrumbs(cl.id, cl.name)" :rail-label="cl.manageable ? '班级管理' : cl.joined ? '班级信息' : ''">
+        <template #badges>
+          <TierBadge v-if="cl.difficulty" :tier="cl.difficulty" />
+          <span v-if="cl.private" class="class-badge private">私密</span>
+          <span v-if="cl.joined" class="class-badge">我的班级</span>
+        </template>
+        <template #meta>
+          <span v-if="cl.member_count != null"><UsersRound />{{ cl.member_count }} 名成员</span>
+          <span v-if="assignmentsVisible"><ClipboardList />{{ assignments.length }} 份作业</span>
+          <span v-if="examsVisible"><FilePenLine />{{ exams.length }} 场考试</span>
+          <time :datetime="cl.created_at"><CalendarDays />{{ fmtDay(cl.created_at) }} 创建</time>
+        </template>
+        <FoldNotice id="class-notice" v-if="cl.intro.trim()" :html="cl.intro_html ?? ''" />
+        <div v-if="!cl.joined && !cl.manageable && !cl.members" class="join-bar">
+          <el-input v-model="joinCode" placeholder="输入 4 位邀请码" aria-label="班级邀请码" maxlength="4" @keyup.enter="join" />
+          <el-button type="primary" :loading="joining" @click="join">加入班级</el-button>
         </div>
+      </StudyHeader>
+
+      <StudyToolbar
+        :model-value="section" v-model:query="keyword" :filters="tabs" label="班级内容"
+        :placeholder="placeholder" :matches="matches"
+        @update:model-value="switchSection"
+      >
+        <el-checkbox v-if="section === 'assignments' && assignmentsVisible && assignments.length" v-model="onlyUnfinished">
+          未完成作业
+        </el-checkbox>
+      </StudyToolbar>
 
         <!-- 课堂 PK tab（v0.42 → v0.91 tab 化：原横幅卡常驻作业列表上方，拍板挪进
              tab 行「考试/学生」之间；学生无 PK 也见空态卡，入口不再隐形） -->
         <template v-if="section === 'pk'">
           <div class="card pk-card" :class="{ celebrating: raceCelebrate }">
             <div class="pk-top">
-              <span class="pk-badge">⚔️ 课堂 PK</span>
+              <StudyMark kind="pk" :seed="cl.id" />
+              <span class="pk-badge">课堂 PK</span>
               <span
+                v-if="raceView"
                 class="pk-state"
                 :class="race ? (raceCdMs > 0 ? 'soon' : 'live') : lastRace?.status === 'settled' ? 'done' : 'off'"
               >
@@ -613,7 +682,7 @@ onMounted(load)
               <span v-if="race && raceCdMs > 0" class="pk-clock mono">开赛 {{ fmtClock(raceCdMs) }}</span>
               <span v-else-if="race" class="pk-clock mono">{{ fmtClock(raceRemainMs) }}</span>
               <span class="pk-grow"></span>
-              <el-button v-if="cl?.manageable && !race" size="small" type="primary" plain @click="openRaceDialog">
+              <el-button v-if="cl?.manageable && !race" size="small" type="primary" @click="openRaceDialog">
                 发起 PK
               </el-button>
               <el-button
@@ -630,7 +699,7 @@ onMounted(load)
 
             <template v-if="raceView">
               <div class="pk-body">
-                <RouterLink class="pk-title" :to="`/problems/${raceView.pid}`">{{ raceView.ptitle }}</RouterLink>
+                <RouterLink class="pk-title" :to="problemPath(raceView.pid, { kind: 'pk', id: raceView.class_id, raceId: raceView.id })">{{ raceView.ptitle }}</RouterLink>
                 <span class="pk-meta">
                   {{ raceView.host_name }} 发起 ·
                   {{ Math.max(1, Math.round((raceView.deadline_at - raceView.started_at) / 60000)) }} 分钟
@@ -655,7 +724,7 @@ onMounted(load)
                 </div>
               </div>
               <div v-else class="pk-hint">
-                {{ race && raceCdMs > 0 ? '倒计时结束后开赛，AC 即上榜' : '还没有人 AC——第一个交的就是榜首' }}
+                {{ race && raceCdMs > 0 ? '倒计时结束后开赛，AC 即上榜' : '暂无通过记录' }}
               </div>
 
               <div class="pk-actions">
@@ -672,7 +741,7 @@ onMounted(load)
                 </span>
               </div>
             </template>
-            <div v-else class="pk-hint">没有进行中的课堂 PK——老师发起后全班同题限时开战</div>
+            <div v-else class="pk-hint">暂无进行中的课堂 PK。老师发起后，全班可以在限定时间内挑战同一道题。</div>
           </div>
         </template>
 
@@ -684,96 +753,81 @@ onMounted(load)
             :closable="false"
           />
           <template v-else>
-            <!-- 作业长条卡直接落在页面上（2026-10-26 拍板：去外层大卡）；
-                 左侧日期色块（年月日），管理员可从六点手柄拖动排序（最新默认在最上） -->
-            <div v-if="assignments.length" class="strip-list">
-              <div
-                v-for="a in assignments"
-                :key="a.id"
-                class="card strip-card a-card"
+            <div v-if="visibleAssignments.length" class="activities">
+              <StudyActivity
+                v-for="a in visibleAssignments" :key="a.id"
+                kind="assignment" :to="`/assignments/${a.id}`" :title="a.title" :intro="a.intro"
+                :start="a.created_at" :total="a.problem_count" :solved="a.solved"
                 :class="{ dragging: dragA === a.id }"
                 :draggable="armedA === a.id"
                 @dragstart="onADragstart(a, $event)"
                 @dragover="onADragover(a, $event)"
                 @drop="commitADrag"
                 @dragend="commitADrag"
-                @click="router.push(`/assignments/${a.id}`)"
               >
-                <div class="strip-main">
-                  <div class="strip-title-row">
-                    <h3>{{ a.title }}</h3>
-                  </div>
-                  <!-- 草图结构（2026-10-27 拍板）：日期大字｜竖线｜说明/题数纵排 -->
-                  <div class="a-body">
-                    <span class="a-date">{{ fmtDay(a.created_at) }}</span>
-                    <i class="a-divider"></i>
-                    <div class="a-info">
-                      <p class="strip-intro">{{ a.intro || '暂无说明' }}</p>
-                      <div class="strip-meta">{{ a.problem_count }} 题</div>
-                    </div>
-                    <!-- 完成进度（对齐题单章节条）：满分通过数 / 作业题数 -->
-                    <div class="a-pct">
-                      <div class="a-pct-bar">
-                        <div
-                          class="a-pct-in"
-                          :style="{ width: `${a.problem_count ? Math.round((a.solved / a.problem_count) * 100) : 0}%` }"
-                        ></div>
-                      </div>
-                      <span class="a-pct-txt mono">{{ a.solved }}/{{ a.problem_count }}</span>
-                    </div>
-                  </div>
-                </div>
-                <span
-                  v-if="cl.manageable"
-                  class="drag-handle"
-                  title="拖动排序"
-                  @mousedown="armA(a)"
-                  @mouseup="disarmA"
-                  @click.stop
-                ></span>
-              </div>
+                <template v-if="cl.manageable" #default>
+                  <span class="study-grip" title="拖动调整作业顺序" @mousedown="armA(a)" @mouseup="disarmA" @click.stop>
+                    <GripVertical :size="18" />
+                  </span>
+                </template>
+              </StudyActivity>
             </div>
-            <el-empty v-else description="还没有作业" :image-size="60" />
+            <el-empty v-else-if="assignments.length" description="没有符合条件的作业" :image-size="64">
+              <el-button size="small" @click="keyword = ''; onlyUnfinished = false">查看全部作业</el-button>
+            </el-empty>
+            <div v-else class="card activity-empty">
+              <StudyMark kind="assignment" :seed="cl.id" />
+              <h3>还没有作业</h3>
+              <el-button v-if="cl.manageable" size="small" type="primary" @click="showCreateAssignment = true">布置作业</el-button>
+              <p v-else>老师发布的作业会显示在这里。</p>
+            </div>
           </template>
         </template>
 
         <template v-else-if="section === 'exams'">
-          <template v-if="examsVisible">
-            <!-- 考试长条卡：色块随状态（进行中绿 / 未开始橙 / 已结束灰），状态标签随标题 -->
-            <div v-if="exams.length" class="strip-list">
-              <div v-for="e in exams" :key="e.id" class="card strip-card" @click="openExam(e)">
-                <span class="strip-av" :class="`st-${e.status}`">{{ (e.title || '?').slice(0, 1) }}</span>
-                <div class="strip-main">
-                  <div class="strip-title-row">
-                    <h3>{{ e.title }}</h3>
-                    <el-tag size="small" :type="e.status === 'running' ? 'success' : e.status === 'scheduled' ? 'warning' : 'info'">
-                      {{ e.status === 'running' ? '进行中' : e.status === 'scheduled' ? '未开始' : '已结束' }}
-                    </el-tag>
-                  </div>
-                  <div class="strip-meta">
-                    {{ new Date(e.start).toLocaleString('zh-CN', { hour12: false }) }} ~
-                    {{ new Date(e.end).toLocaleString('zh-CN', { hour12: false }) }} · {{ e.problem_count }} 题
-                  </div>
-                </div>
-              </div>
-            </div>
-            <el-empty v-else description="还没有考试" :image-size="60" />
-          </template>
-          <el-alert v-else title="加入班级后才能查看考试" type="info" :closable="false" />
+          <el-alert v-if="!examsVisible" title="加入班级后才能查看考试" type="info" :closable="false" />
+          <div v-else-if="visibleExams.length" class="activities">
+            <StudyActivity
+              v-for="e in visibleExams" :key="e.id"
+              kind="exam" :to="`/exams/${e.id}`" :title="e.title" :status="e.status"
+              :start="e.start" :end="e.end" :total="e.problem_count"
+            />
+          </div>
+          <el-empty v-else-if="exams.length" description="没有符合条件的考试" :image-size="64">
+            <el-button size="small" @click="keyword = ''">查看全部考试</el-button>
+          </el-empty>
+          <div v-else class="card activity-empty">
+            <StudyMark kind="exam" :seed="cl.id" />
+            <h3>还没有考试</h3>
+            <el-button v-if="cl.manageable" size="small" type="primary" @click="showExam = true">发起考试</el-button>
+            <p v-else>考试安排公布后，可以在这里查看时间和题目。</p>
+          </div>
         </template>
 
         <el-card v-else-if="section === 'members'">
-          <el-table stripe :data="cl.members">
-              <el-table-column prop="uid" label="ID" width="100" />
-              <el-table-column prop="username" label="用户名" min-width="140" />
-              <el-table-column label="昵称" min-width="120">
+          <template #header>班级成员 <span class="dim">（{{ members.length }}）</span></template>
+          <el-table stripe :data="members" empty-text="未找到匹配的成员">
+              <el-table-column v-if="!compact" prop="uid" label="ID" width="108" />
+              <el-table-column v-if="!compact" prop="username" label="用户名" min-width="130" />
+              <el-table-column v-if="compact" label="成员" min-width="116">
+                <template #default="{ row }">
+                  <b>{{ row.nickname || row.username }}</b>
+                  <div v-if="row.nickname" class="dim">{{ row.username }}</div>
+                  <div class="dim">#{{ row.uid }}</div>
+                  <time :datetime="row.joined_at" class="dim" :title="fmtDate(row.joined_at)">{{ fmtDay(row.joined_at) }}</time>
+                  <div v-if="cl.manageable && !row.is_owner">
+                    <el-button type="danger" size="small" link @click="removeMember(row as ClassMember)">移出</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column v-else label="昵称" min-width="110">
                 <template #default="{ row }">
                   <!-- 昵称可空（注册未填）：横杠不兜底用户名——用户名列就在旁边 -->
                   <span v-if="row.nickname">{{ row.nickname }}</span>
                   <span v-else class="dim">—</span>
                 </template>
               </el-table-column>
-              <el-table-column label="身份" width="200">
+              <el-table-column label="身份" :width="compact ? 108 : 150">
                 <template #default="{ row }">
                   <el-tag v-if="row.is_owner" size="small" type="warning">建班人</el-tag>
                   <!-- v0.63 惰性单元格编辑：成员全量下发，行内常驻 el-select 在百人班
@@ -789,10 +843,10 @@ onMounted(load)
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="加入时间" width="200">
+              <el-table-column v-if="!compact" label="加入时间" width="190">
                 <template #default="{ row }">{{ fmtDate(row.joined_at) }}</template>
               </el-table-column>
-              <el-table-column v-if="cl.manageable" label="操作" width="90">
+              <el-table-column v-if="cl.manageable && !compact" label="操作" width="80">
                 <template #default="{ row }">
                   <!-- 建班人不可移（只能转让/解散），不渲染按钮 -->
                   <el-button
@@ -820,19 +874,9 @@ onMounted(load)
         <!-- 管理卡在信息卡上方（v0.7.2 验收调整）；v0.7.4 可见性/转让/解散收进编辑班级弹窗 -->
         <RailCard v-if="cl.manageable" title="班级管理" class="aside-card">
           <div class="entry-actions">
-            <el-button type="primary" style="width: 100%" @click="showCreateAssignment = true">布置作业</el-button>
+            <el-button type="primary" @click="showCreateAssignment = true">布置作业</el-button>
             <el-button style="width: 100%" @click="showExam = true">发起考试</el-button>
             <el-button style="width: 100%" @click="openEditClass">编辑班级</el-button>
-            <!-- 邀请码胶囊即复制按钮：体量对齐 entry-actions 动作按钮（2026-10-26 与复制按钮合一） -->
-            <button
-              type="button"
-              class="soj-inv-chip is-clickable"
-              title="点击复制邀请码"
-              @click="copyInvite"
-            >
-              复制邀请码：<span class="inv-code">{{ cl.invite_code }}</span>
-            </button>
-            <el-button style="width: 100%" @click="regenInvite">重置邀请码</el-button>
             <el-button
               v-if="cl.leaveable"
               :disabled="leaving"
@@ -843,32 +887,41 @@ onMounted(load)
               退出班级
             </el-button>
           </div>
-        </RailCard>
-
-        <RailCard v-else-if="cl.joined && cl.leaveable" title="班级管理" class="aside-card">
-          <el-button type="danger" style="width: 100%" @click="leave">退出班级</el-button>
-        </RailCard>
-
-        <RailCard title="班级信息" class="aside-card">
-          <div class="soj-kv">
-            <div class="k"><b>{{ cl.members?.length ?? '—' }}</b><span>成员</span></div>
-            <div class="k"><b>{{ assignmentsVisible ? assignments.length : '—' }}</b><span>作业</span></div>
-            <div class="k"><b>{{ examsVisible ? exams.length : '—' }}</b><span>考试</span></div>
-            <div class="k"><b class="kv-date">{{ fmtDay(cl.created_at) }}</b><span>创建</span></div>
+          <div v-if="cl.invite_code" class="invite-line">
+            <div>
+              <span class="dim">邀请码</span>
+              <strong class="mono">{{ cl.invite_code }}</strong>
+            </div>
+            <div class="invite-buttons button-row">
+              <CopyButton :text="cl.invite_code" success-msg="邀请码已复制" />
+              <el-button type="danger" size="small" link @click="regenInvite">重置</el-button>
+            </div>
           </div>
         </RailCard>
 
-        <RailCard title="可见性" class="aside-card">
-          <p v-if="!cl.manageable && !cl.joined && cl.members" class="hint">
-            你持有全站班级查看权限：所有班级（含私密班）详情对你只读可见；邀请码由建班人负责发放。
-          </p>
-          <p v-else class="hint">私密班仅成员可见；作业与考试加入班级后才能查看和完成。</p>
+        <RoundReminder v-if="examsVisible && runningExam" :round="runningExam" kind="exam" :now="examNow" />
+        <RailCard v-if="cl.joined && assignmentsVisible" title="我的作业" class="aside-card">
+          <div class="soj-kv work-stats">
+            <div class="k"><b>{{ assignments.length }}</b><span>全部作业</span></div>
+            <div class="k"><b>{{ assignments.length - unfinished.length }}</b><span>已完成</span></div>
+            <div class="k"><b>{{ unfinished.length }}</b><span>未完成</span></div>
+          </div>
+          <RouterLink v-for="a in unfinished.slice(0, 3)" :key="a.id" class="activity-link" :title="a.title" :to="`/assignments/${a.id}`">
+            <span>{{ a.title }}</span><small>{{ a.solved }} / {{ a.problem_count }}</small>
+          </RouterLink>
+        </RailCard>
+        <RailCard title="班级说明" class="aside-card">
+          <p class="study-rail-note">{{ cl.private ? '私密班级仅对成员和有查看权限的用户可见。' : '公开班级显示在全部班级中。' }}</p>
+          <p v-if="!cl.joined && !cl.members" class="study-rail-note">请向老师索取邀请码，加入班级后即可查看作业和考试。</p>
+          <p v-else-if="!cl.joined" class="study-rail-note">你可以查看本班的作业、考试和成员。</p>
+          <p v-else class="study-rail-note">在作业中查看完成进度，考试安排和课堂挑战可在对应页签查看。</p>
+          <el-button v-if="!cl.manageable && cl.joined && cl.leaveable" class="leave-link" type="danger" link :loading="leaving" @click="leave">退出班级</el-button>
         </RailCard>
       </template>
     </PageShell>
 
     <el-dialog v-model="showCreateAssignment" title="布置作业" width="960" top="5vh">
-      <el-form label-position="top">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item label="作业名称" required>
           <el-input v-model="assignmentForm.title" maxlength="64" placeholder="如：第三章 循环练习" />
         </el-form-item>
@@ -892,13 +945,13 @@ onMounted(load)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="showExam" title="发起班级考试" width="960" top="5vh">
-      <el-form label-position="top">
+    <el-dialog v-model="showExam" title="发起考试" width="960" top="5vh">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item label="考试名称" required>
-          <el-input v-model="examForm.title" maxlength="64" />
+          <el-input v-model="examForm.title" maxlength="64" placeholder="填写考试名称" />
         </el-form-item>
         <el-form-item label="考试说明">
-          <el-input v-model="examForm.intro" type="textarea" :rows="2" />
+          <el-input v-model="examForm.intro" type="textarea" :rows="2" placeholder="选填" />
         </el-form-item>
         <el-form-item label="起止时间（最长 7 天）" required>
           <el-date-picker
@@ -911,9 +964,10 @@ onMounted(load)
         </el-form-item>
         <el-form-item>
           <template #label>
-            <TipLabel label="赛后隐藏期（天）" tip="0 为不隐藏；隐藏期内榜单与提交记录不公开，期满自动放开" />
+            <TipLabel label="考后隐藏期（天）" tip="0 为不隐藏；隐藏期内榜单与提交记录不公开，期满自动放开" />
           </template>
           <el-input-number v-model="examForm.hiddenDays" :min="0" :max="7" />
+          <span class="hide-note">填 0 表示不隐藏</span>
         </el-form-item>
         <el-form-item label="考试题目" required>
           <ProblemPicker v-model="examForm.picked" />
@@ -935,7 +989,7 @@ onMounted(load)
         <el-form-item>
           <SwitchRow
             v-model="examForm.hideDuring"
-            label="赛时隐藏成绩"
+            label="考试期间隐藏成绩"
             tip="隐藏状态/标签/通过率，考中只显示「已提交」；关闭后考中即可查看结果"
           />
         </el-form-item>
@@ -948,7 +1002,7 @@ onMounted(load)
 
     <!-- 发起课堂 PK（v0.42）：全班同题限时手速挑战，时长取题目挑战时长 -->
     <el-dialog v-model="showRace" title="发起课堂 PK" width="960" top="5vh">
-      <el-form label-position="top">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item required>
           <template #label>
             <TipLabel label="PK 题目" tip="公开、支持挑战且已有测试数据的题；时长取该题挑战时长" />
@@ -977,12 +1031,12 @@ onMounted(load)
     </el-dialog>
 
     <el-dialog v-model="showEditClass" title="编辑班级" width="960" top="5vh">
-      <el-form label-position="top">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item label="班级名称" required>
           <el-input v-model="editClassForm.name" maxlength="64" />
         </el-form-item>
         <el-form-item label="班级公告">
-          <MdEditor v-model="editClassForm.intro" height="150px" variant="compact" />
+          <MdEditor class="study-editor" v-model="editClassForm.intro" height="150px" variant="compact" />
         </el-form-item>
         <el-form-item>
           <SwitchRow
@@ -1040,61 +1094,61 @@ onMounted(load)
 </template>
 
 <style scoped>
-.title-row {
+.hide-note {
+  font-size: var(--soj-fs-13);
+  margin-left: var(--soj-sp-8);
+  color: var(--soj-ink-3);
+}
+.join-bar, .invite-line, .invite-buttons, .invite-line > div {
   display: flex;
   align-items: center;
-  gap: var(--soj-sp-8);
+  gap: var(--soj-sp-10);
   flex-wrap: wrap;
 }
 
-/* v3-full 实体大标题：藏蓝 28/850（本地 800，班级名） */
-.title-row h3 {
-  font-size: var(--soj-fs-entity-detail);
-  font-weight: var(--soj-fw-heavy);
-  letter-spacing: -0.4px;
+.join-bar .el-input { flex: 1 1 155px; max-width: 248px; }
+.invite-line {
+  width: 100%;
+  margin-top: var(--soj-sp-12);
+  padding: var(--soj-sp-12) var(--soj-sp-14);
+  box-sizing: border-box;
+  justify-content: space-between;
+  background: var(--soj-surface-2);
+  border-radius: var(--el-border-radius-base);
+  color: var(--soj-heading);
+  font-size: var(--soj-fs-13);
+}
+
+.invite-line strong { font-size: var(--soj-fs-16); letter-spacing: .08em; }
+.work-stats { grid-template-columns: repeat(3, 1fr); }
+.leave-link { margin-top: var(--soj-sp-12); }
+.activity-link {
+  margin-top: var(--soj-sp-12);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--soj-sp-12);
+  font-size: var(--soj-fs-14);
+  font-weight: var(--soj-fw-emphasis);
+  color: var(--soj-heading);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.activity-link:hover { color: var(--soj-blue); }
+.activity-link small { flex: none; font-size: var(--soj-fs-13); color: var(--soj-ink-3); }
+.activity-link > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+
+.activity-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--soj-sp-14);
+  padding: var(--soj-sp-48) var(--soj-sp-16);
   color: var(--soj-heading);
 }
 
-.intro {
-  margin: var(--soj-sp-10) 0 var(--soj-sp-4);
-  color: var(--el-text-color-regular);
-}
-
-.join-bar {
-  display: flex;
-  gap: var(--soj-sp-12);
-  margin-top: var(--soj-sp-16);
-}
-
-.section-switch {
-  margin: var(--soj-sp-16) 0;
-}
-
-.hint {
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-3);
-  line-height: 1.7;
-  margin: var(--soj-sp-8) 0 0;
-}
-
-.hint.center {
-  text-align: center;
-}
-
-.kv-date {
-  font-size: var(--soj-fs-16);
-}
-
-.info-line {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--soj-sp-4) 0;
-  color: var(--el-text-color-regular);
-}
-
-.tip {
-  margin-top: var(--soj-sp-8);
-}
+.activity-empty h3 { margin: 0; font-size: var(--soj-fs-section); }
+.activity-empty p { margin: 0; color: var(--soj-ink-3); font-size: var(--soj-fs-14); }
 
 /* 编辑班级弹窗危险区：转让/解散行，左说明右动作 */
 .danger-row {
@@ -1133,7 +1187,7 @@ onMounted(load)
 
 /* ---- 课堂 PK 卡（v0.42）：与作业长条卡同族白底卡（soj-line + 双层影）---- */
 .pk-card {
-  padding: var(--soj-sp-12) var(--soj-sp-20);
+  padding: var(--soj-sp-20);
   margin-bottom: var(--soj-sp-12);
 }
 
@@ -1159,7 +1213,7 @@ onMounted(load)
 }
 
 .pk-badge {
-  font-size: var(--soj-fs-14);
+  font-size: var(--soj-fs-18);
   font-weight: var(--soj-fw-heavy);
   color: var(--soj-heading);
   white-space: nowrap;
@@ -1305,190 +1359,8 @@ onMounted(load)
   }
 }
 
-/* ---- 作业/考试长条卡（2026-10-26 拍板：替代表格，对齐题单页横条卡范式）---- */
-.strip-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--soj-sp-12);
-}
-
-.strip-card {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-14);
-  padding: var(--soj-sp-16) var(--soj-sp-20);
-  cursor: pointer;
-  transition:
-    transform 0.15s,
-    box-shadow 0.15s;
-}
-
-/* 作业卡更紧凑（2026-10-28 反馈）：压上下内边距，日期字号同步收小 */
-.strip-card.a-card {
-  padding: var(--soj-sp-10) var(--soj-sp-20);
-}
-
-.strip-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--soj-shadow-card-hover);
-}
-
-/* 首字色块：作业按 id 轮换色；考试随状态（进行中绿 / 未开始橙 / 已结束灰） */
-.strip-av {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  font-size: var(--soj-fs-20);
-  font-weight: var(--soj-fw-heavy);
-  color: var(--soj-white);
-  background: var(--soj-d2);
-}
-
-.strip-av.st-running {
-  background: var(--soj-d5);
-}
-
-.strip-av.st-scheduled {
-  background: var(--soj-d3);
-}
-
-/* 作业卡日期行（2026-10-27 拍板草图）：日期大字｜竖线｜说明/题数纵排 */
-.a-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--soj-sp-16);
-  margin-top: var(--soj-sp-4);
-}
-
-.a-date {
-  flex: none;
-  font-size: var(--soj-fs-16);
-  font-weight: var(--soj-fw-bold);
-  color: var(--soj-heading);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-.a-divider {
-  flex: none;
-  width: 2px;
-  align-self: stretch;
-  min-height: 30px;
-  border-radius: 1px;
-  background: var(--el-border-color);
-}
-
-.a-info {
-  flex: 1 1 120px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--soj-sp-2);
-  line-height: 1.35;
-}
-
-.a-info .strip-intro {
-  margin: 0;
-}
-
-/* 完成进度条（样式对齐题单章节条/lpct：渐变胶囊 + mono 计数） */
-.a-pct {
-  flex: 0 1 auto;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-10);
-  margin-left: auto;
-}
-
-.a-pct-bar {
-  width: 150px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--soj-surface-2);
-  overflow: hidden;
-}
-
-.a-pct-in {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--soj-blue-hi), var(--soj-teal));
-  transition: width 0.3s;
-}
-
-.a-pct-txt {
-  flex: none;
-  min-width: 34px;
-  text-align: right;
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-}
-
-/* 六点拖拽手柄（仅班级管理员可见）：grab 光标，hover 主蓝 */
-.strip-card > .drag-handle {
-  flex: none;
-  width: 10px;
-  height: 18px;
-  cursor: grab;
-  background-image: radial-gradient(circle, var(--soj-ink-3) 1.2px, transparent 1.3px);
-  background-size: 5px 6px;
-}
-
-.strip-card > .drag-handle:hover {
-  background-image: radial-gradient(circle, var(--soj-blue) 1.2px, transparent 1.3px);
-}
-
-.strip-card.dragging {
-  opacity: 0.55;
-}
-
-.strip-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.strip-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  min-width: 0;
-}
-
-.strip-title-row h3 {
-  margin: 0;
-  font-size: var(--soj-fs-body);
-  font-weight: var(--soj-fw-bold);
-  color: var(--soj-heading);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.strip-intro {
-  margin: var(--soj-sp-4) 0 0;
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.strip-meta {
-  margin-top: var(--soj-sp-2);
-  font-size: var(--soj-fs-12);
-  color: var(--soj-ink-3);
-}
-
-.a-card .strip-main { container-type: inline-size; }
-@container (max-width: 510px) {
-  .a-body { gap: var(--soj-sp-10); }
-  .a-info { flex-basis: 70px; }
-  .a-pct { flex-basis: 100%; }
-  .a-pct-bar { flex: 1; width: auto; }
-}
+.pk-top, .pk-body, .pk-actions, .import, .danger-act, .danger-row { flex-wrap: wrap; }
+.import-input { min-width: min(100%, 250px); }
+.danger-info { flex: 1 1 250px; font-size: var(--soj-fs-14); line-height: 1.7; }
+.danger-info .dim { font-size: var(--soj-fs-13); }
 </style>

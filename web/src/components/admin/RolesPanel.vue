@@ -6,35 +6,30 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Delete, Edit } from '@element-plus/icons-vue'
 
 import { adminApi } from '@/api'
+import { useMediaQuery } from '@/composables/useWindowListener'
 import { useAdminRolesStore } from '@/stores/adminRoles'
 import type { PermInfo, RoleInfo } from '@/types'
 
+const compact = useMediaQuery('(max-width: 600px)')
 const roleStore = useAdminRolesStore()
 
-// 角色管理：勾选草稿（点选即保存，先调接口成功后才更新草稿，失败勾选自动回弹）
-const permDraft = reactive<Record<string, string[]>>({})
+// 每次保存的是整列权限。同一角色串行提交，成功后同步用户管理共用的角色清单。
+const savingRoles = reactive(new Set<string>())
 const showCreateRole = ref(false)
 const creatingRole = ref(false)
 const createRoleForm = reactive({ id: '', name: '', perms: [] as string[] })
 
-async function loadDraft() {
-  for (const role of roleStore.roles) {
-    permDraft[role.id] = [...role.perms]
-  }
-}
-
-async function reload() {
-  await roleStore.loadRoles()
-  await loadDraft()
-}
-
 async function togglePerm(role: RoleInfo, perm: string) {
-  const cur = permDraft[role.id] ?? []
+  if (savingRoles.has(role.id)) return
+  const cur = role.perms ?? []
   const next = cur.includes(perm) ? cur.filter((p) => p !== perm) : [...cur, perm]
-  await adminApi.updateRole(role.id, { perms: next })
-  permDraft[role.id] = next
-  // v0.63：勾选只改本地草稿，不整表 reload——权限位/角色集合没变，重拉只会把
-  // 29×N checkbox 矩阵整表重渲染一遍（挂载冻结病理）；改名/删角色/建角色才 reload。
+  savingRoles.add(role.id)
+  try {
+    await adminApi.updateRole(role.id, { perms: next })
+    role.perms = next
+  } finally {
+    savingRoles.delete(role.id)
+  }
 }
 
 async function renameRole(role: RoleInfo) {
@@ -45,18 +40,18 @@ async function renameRole(role: RoleInfo) {
   })
   await adminApi.updateRole(role.id, { name: value })
   ElMessage.success('已改名')
-  await reload()
+  await roleStore.loadRoles()
 }
 
 async function removeRole(role: RoleInfo) {
   await ElMessageBox.confirm(
     `确定删除自定义角色「${role.name}（${role.id}）」？删除后不可恢复。`,
     '删除角色',
-    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '删除', cancelButtonText: '取消' },
   )
   await adminApi.deleteRole(role.id)
   ElMessage.success('角色已删除')
-  await reload()
+  await roleStore.loadRoles()
 }
 
 async function createRole() {
@@ -76,7 +71,7 @@ async function createRole() {
     createRoleForm.id = ''
     createRoleForm.name = ''
     createRoleForm.perms = []
-    await reload()
+    await roleStore.loadRoles()
   } finally {
     creatingRole.value = false
   }
@@ -114,23 +109,17 @@ function permsOfGroup(groupId: string): PermInfo[] {
   return roleStore.catalog.filter((p) => p.group === groupId)
 }
 
-onMounted(async () => {
-  await roleStore.ensure()
-  await loadDraft()
-})
+onMounted(() => roleStore.ensure())
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <TipLabel label="角色管理" tip="角色 = 一组权限位，按首页/题库/比赛/班级/排名/提交记录/用户/管理后台分类展示（暂无权限位的分类不显示）。勾选即保存、对所有挂靠用户即刻生效；root 为代码级超角色不可修改（整列锁定）；删除自定义角色前需先改派其挂靠用户" />
-        <el-button type="primary" size="small" @click="showCreateRole = true">新建角色</el-button>
-      </div>
+  <AdminCard title="角色与权限" tip="勾选即保存。拥有可用后台模块时才显示管理后台入口。root 拥有全部权限，整列锁定。删除自定义角色前需先改派其用户。">
+    <template #actions>
+      <el-button type="primary" @click="showCreateRole = true">新建角色</el-button>
     </template>
 
     <el-table :data="permRows" border size="small" class="perm-matrix" :span-method="permSpanMethod">
-      <el-table-column label="权限位" width="200" fixed>
+      <el-table-column label="权限位" :width="compact ? 116 : 200" fixed>
         <template #default="{ row }">
           <div v-if="row.type === 'group'" class="perm-group-row">{{ row.label }}</div>
           <!-- v0.63 原生 title：29 个 el-tooltip 常驻实例是矩阵挂载成本，一行说明文字原生提示零成本 -->
@@ -140,7 +129,7 @@ onMounted(async () => {
       <el-table-column
         v-for="r in roleStore.roleGroups"
         :key="r.id"
-        min-width="130"
+        :min-width="compact ? 108 : 130"
         align="center"
       >
         <template #header>
@@ -170,7 +159,9 @@ onMounted(async () => {
             <el-icon v-if="r.id === 'root'" class="root-check"><Check /></el-icon>
             <el-checkbox
               v-else
-              :model-value="(permDraft[r.id] ?? []).includes(row.perm.id)"
+              :aria-label="`${r.name} · ${row.perm.label}`"
+              :model-value="r.perms?.includes(row.perm.id) ?? false"
+              :disabled="savingRoles.has(r.id)"
               @change="togglePerm(r, row.perm.id)"
             />
           </template>
@@ -204,14 +195,11 @@ onMounted(async () => {
         <el-button type="primary" :loading="creatingRole" @click="createRole">创建</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.perm-matrix {
-  margin-top: var(--soj-sp-12);
-}
-
+/* 权限矩阵的多行表头与勾选框按中线对齐。 */
 .perm-matrix :deep(.el-table__cell) {
   vertical-align: middle;
 }
@@ -229,13 +217,14 @@ onMounted(async () => {
   height: 8px;
 }
 
-/* 权限分类分组行 */
+/* 仅权限矩阵有跨列分组行，整格着色，无需用负边距撑出 .cell。 */
+.perm-matrix :deep(td:has(.perm-group-row)) {
+  background-color: var(--el-color-primary-light-9);
+}
+
 .perm-group-row {
   font-weight: var(--soj-fw-emphasis);
-  color: var(--el-text-color-primary);
-  background: var(--el-color-primary-light-9);
-  margin: -8px -16px; /* 负边距外扩贴卡缘，与下方 padding 成对，量值同 sp-8/sp-16 */
-  padding: var(--soj-sp-8) var(--soj-sp-16);
+  color: var(--soj-heading);
 }
 
 .col-head {
@@ -252,6 +241,8 @@ onMounted(async () => {
 
 .col-meta {
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-6);
 }
@@ -291,6 +282,10 @@ onMounted(async () => {
   font-weight: var(--soj-fw-emphasis);
   color: var(--el-text-color-primary);
   margin-bottom: var(--soj-sp-4);
+}
+
+.perm-group .el-checkbox {
+  margin-right: 0;
 }
 
 .perm-group {

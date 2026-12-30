@@ -1,6 +1,12 @@
 // 讨论区共享元数据（v0.24）：三区各自的帖子类型集合（与后端 repo.DiscussValidKinds 同源），
 // 标签文案与 el-tag type。新增类型两边同步。
-import type { DiscussScope } from '@/types'
+import type { DiscussScope, DiscussTopic } from '@/types'
+
+export interface TopicHeading {
+  title: string
+  depth: number
+  target: HTMLElement
+}
 
 export interface DiscussKindMeta {
   value: string
@@ -38,6 +44,17 @@ export function discussKind(scope: DiscussScope, value: string): DiscussKindMeta
 
 export function discussKindLabel(scope: DiscussScope, value: string): string {
   return discussKind(scope, value).label
+}
+
+// can_edit 由服务端按当前访问者与作者的关系计算，和版务、删除、公开答复分别判断。
+export function topicActions(topic: DiscussTopic, uid: number, canPost: boolean) {
+  const own = topic.uid === uid && !topic.deleted
+  const edit = !topic.deleted && !!topic.can_edit && (!own || canPost) && !(topic.scope === 'global' && topic.reply_blocked)
+  const promote = !topic.deleted && !!topic.can_promote
+  const moderate = !topic.deleted && !!topic.can_manage
+  const remove = own || moderate
+  const publish = !topic.deleted && topic.scope === 'contest' && !!topic.private && !!topic.is_organizer
+  return { edit, promote, moderate, remove, publish, allowed: edit || promote || remove || publish }
 }
 
 // 通知类型的图标与文案（消息中心 + 铃铛下拉共用）。

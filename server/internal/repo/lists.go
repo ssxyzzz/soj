@@ -132,6 +132,19 @@ func (r *Repo) GetProblemList(ctx context.Context, id int64) (*ProblemList, erro
 	return &l, nil
 }
 
+// ProblemListForItem 只读取当前题的题单归属与可见性，不拉取章节、说明或全单统计。
+func (r *Repo) ProblemListForItem(ctx context.Context, id, pid int64) (*ProblemList, error) {
+	var l ProblemList
+	err := r.lists.FindOne(ctx, bson.M{
+		"_id": id,
+		"$or": bson.A{bson.M{"chapters.problems": pid}, bson.M{"chapters.children.problems": pid}},
+	}, options.FindOne().SetProjection(bson.M{"title": 1, "createdBy": 1, "hidden": 1})).Decode(&l)
+	if err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
 // ListProblemLists 全量题单（列表页：sort asc, _id asc；隐藏题单的可见性由调用方过滤）。
 func (r *Repo) ListProblemLists(ctx context.Context) ([]*ProblemList, error) {
 	cursor, err := r.lists.Find(ctx, bson.M{},

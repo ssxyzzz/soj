@@ -4,19 +4,18 @@
 // 纯学习导向不做水区：发帖必选类型 + 新号冷静期 + 限速（服务端闸门）。
 import { computed, onMounted, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import DiscussTopicList from '@/components/discuss/DiscussTopicList.vue'
-import DiscussPostDialog from '@/components/discuss/DiscussPostDialog.vue'
 import { discussApi } from '@/api'
+import { useListQuery } from '@/composables/useListQuery'
 import type { DiscussTopic } from '@/types'
 
 const router = useRouter()
-const category = ref('')
 const q = ref('')
 const site = useSiteStore()
 const userStore = useUserStore()
@@ -26,7 +25,6 @@ const siteReady = ref(false)
 // 总开关关闭：导航项已隐藏，直达 URL 也只显示空态（接口本身另有闸门）
 const closed = computed(() => siteReady.value && !site.discussGlobalEnabled)
 const refreshToken = ref(0)
-const postVisible = ref(false)
 const disabled = ref(false)
 const disabledReason = ref('')
 
@@ -37,6 +35,8 @@ const CATS: [string, string][] = [
   ['tutorial', '知识讲解'],
   ['feedback', '站点反馈'],
 ]
+const initial = useListQuery().str('category')
+const category = ref(CATS.some(([key]) => key === initial) ? initial : '')
 
 function fetcher(page: number) {
   return discussApi.listGlobal({ category: category.value || undefined, q: q.value || undefined, page }).then((r) => {
@@ -48,11 +48,6 @@ function fetcher(page: number) {
 
 function openTopic(t: DiscussTopic) {
   router.push(`/discuss/${t.id}`)
-}
-
-function onPosted(id: number) {
-  refreshToken.value++
-  router.push(`/discuss/${id}`)
 }
 
 watch(q, (value) => {
@@ -100,7 +95,7 @@ onMounted(async () => {
         </form>
       </div>
 
-      <DiscussTopicList scope="global" :fetcher="fetcher" :refresh-token="refreshToken" sync-query @open="openTopic" />
+      <DiscussTopicList scope="global" :fetcher="fetcher" :refresh-token="refreshToken" :category="category" sync-query @open="openTopic" />
     </template>
 
     <template #aside>
@@ -108,8 +103,12 @@ onMounted(async () => {
         <template #title>
           <TipLabel label="发起讨论" tip="分享学习经验、刷题路线或知识讲解；发帖必选类型，新号有冷静期，请勿灌水" />
         </template>
-        <el-button type="primary" class="rail-action" :disabled="disabled" @click="postVisible = true">
-          ✏️ 发帖
+        <el-button v-if="disabled" type="primary" class="rail-action" disabled>发帖</el-button>
+        <el-button
+          v-else :tag="RouterLink" class="rail-action" type="primary"
+          :to="{ name: 'discuss-new', query: { category: category || undefined } }"
+        >
+          发帖
         </el-button>
       </RailCard>
       <RailCard v-if="disabled" title="讨论区已锁定" class="aside-card">
@@ -117,8 +116,6 @@ onMounted(async () => {
       </RailCard>
     </template>
   </PageShell>
-
-  <DiscussPostDialog v-model="postVisible" scope="global" @done="onPosted" />
 </template>
 
 <style scoped>

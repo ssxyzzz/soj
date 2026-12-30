@@ -39,6 +39,8 @@ type RepoAPI interface {
 	BumpPwdVer(ctx context.Context, uid int64) error
 	ChangeUserID(ctx context.Context, oldUID, newUID int64) (map[string]int64, error)
 	ChallengeRunningOK(ctx context.Context, cid, uid, pid int64) (bool, error)
+	CountClassMembers(ctx context.Context, classID int64) (int64, error)
+	ClassDifficulties(ctx context.Context, ids []int64, restricted map[int64][]int64) (map[int64]int, error)
 	ClassMemberIDs(ctx context.Context, classID int64) ([]int64, error)
 	ClassMemberRole(ctx context.Context, classID, uid int64) (string, error)
 	ClearLoginFailures(ctx context.Context, uid int64) error
@@ -111,6 +113,7 @@ type RepoAPI interface {
 	GetMetaTagTree(ctx context.Context) ([]repo.TagNode, error)
 	GetProblem(ctx context.Context, id int64) (*repo.Problem, error)
 	GetProblemList(ctx context.Context, id int64) (*repo.ProblemList, error)
+	ProblemListForItem(ctx context.Context, id, pid int64) (*repo.ProblemList, error)
 	GetProblemMeta(ctx context.Context, id int64) (*repo.Problem, error)
 	GetProblemMetas(ctx context.Context, ids []int64) (map[int64]*repo.Problem, error)
 	GetRole(ctx context.Context, id string) (*repo.Role, error)

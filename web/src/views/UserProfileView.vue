@@ -1,26 +1,25 @@
 <script setup lang="ts">
-import ListPager from '@/components/ListPager.vue'
-// 用户公开主页（v0.17，plan §2.9）：/users/:id 登录可见，本人与他人统一视图。
-// 头部资料卡（昵称/等级徽章+距下一级进度/注册/学校年级/全站排名/统计）+
-// 主列按难度完成（D1–D10 计数卡 + 时间窗 seg + 分组折叠列表，首 AC 全量下发、
-// 窗口本地切）+ 副列近期提交（published 投影，评测详情弹窗复用）与比赛历史
-//（名次仅揭榜后显示，赛时/隐藏期不漏）。隐藏题已按观察者权限在后端剔除。
-import { computed, onMounted, ref, watch } from 'vue'
+// 本人与他人共用公开主页。资料和副列常驻，主列按页签显示，隐藏题由服务端按观察者权限剔除。
+import { computed, ref, shallowReactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ListPager from '@/components/ListPager.vue'
+import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
+import StudyToolbar from '@/components/study/StudyToolbar.vue'
 import SubStatus from '@/components/SubStatus.vue'
 import SubmissionDetailDialog from '@/components/SubmissionDetailDialog.vue'
 import TierBadge from '@/components/TierBadge.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
-import PageShell from '@/components/PageShell.vue'
 import { gameApi, userApi } from '@/api'
+import { useListQuery } from '@/composables/useListQuery'
 import { useLevelsStore } from '@/stores/levels'
 import type { UserPage, UserPageFirstAC } from '@/types'
 import { fmtDate, fmtRel } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
+const uid = computed(() => Number(route.params.id))
 const levels = useLevelsStore()
 levels.ensure()
 
@@ -28,62 +27,68 @@ const page = ref<UserPage | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 
-async function load() {
+watch(uid, async (id, _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
   loading.value = true
   notFound.value = false
   page.value = null
   try {
-    page.value = await userApi.profile(Number(route.params.id))
+    const profile = await userApi.profile(id)
+    if (!stale) page.value = profile
   } catch (e) {
-    if ((e as { response?: { status?: number } })?.response?.status === 404) notFound.value = true
+    if (!stale && (e as { response?: { status?: number } })?.response?.status === 404) notFound.value = true
   } finally {
-    loading.value = false
+    if (!stale) loading.value = false
   }
-}
-// 游戏感批（v0.41）：成就墙 / 知识星图 / 错题本三卡随主页数据加载（v0.85 拍板随
-// 公开主页默认可见，不再限本人）；v0.89 收藏铺开加入收藏卡（星图之下、错题本之上）；
-// 接口按 route id 拉取，隐藏题剔除由服务端按观察者权限收口
-const achs = ref<{ code: string; name: string; desc: string; tier: string; icon: string; unlocked_at?: string }[]>([])
-const achUnlocked = ref(0)
-const stars = ref<{ tag_id: number; name: string; solved: number; lit: boolean }[]>([])
-const favorites = ref<{ id: number; title: string; difficulty: number; at: string }[]>([])
-const wrongbook = ref<{ pid: number; title: string; difficulty: number; best_score: number }[]>([])
+}, { immediate: true })
 
-async function loadGame() {
-  const uid = Number(route.params.id)
-  if (!uid) return
-  // 换人先清旧数据，避免组件复用瞬间闪现上一位用户的三卡
-  achs.value = []
-  achUnlocked.value = 0
-  stars.value = []
-  favorites.value = []
-  wrongbook.value = []
-  try {
-    const [a, sm, fv, wb] = await Promise.all([
-      gameApi.achievements(uid),
-      gameApi.starmap(uid),
-      gameApi.favorites(uid),
-      gameApi.wrongbook(uid, 1),
-    ])
-    achs.value = a.list
-    achUnlocked.value = a.unlocked
-    stars.value = sm.list
-    favorites.value = fv.list
-    wrongbook.value = wb.list
-  } catch {
-    /* 静默：游戏区块不阻塞主页 */
+// 首次打开时加载，切回来沿用本次访问的数据。各页签的请求与失败状态互不影响。
+function profileTab<K extends string, T extends { list: unknown[] }>(
+  value: K, label: string, empty: string, request: () => Promise<T>,
+) {
+  const item = shallowReactive({
+    value, label, empty, load,
+    data: undefined as T | undefined,
+    loading: false,
+    failed: false,
+  })
+  async function load() {
+    if (item.loading || item.data) return
+    item.loading = true
+    item.failed = false
+    try {
+      item.data = await request()
+    } catch {
+      item.failed = true
+    } finally {
+      item.loading = false
+    }
   }
+  return item
 }
 
-onMounted(() => {
-  load()
-  void loadGame()
+// 换用户时重建页签，旧请求即使稍后返回，也只会写回旧用户的页签。
+const tabs = computed(() => {
+  const id = uid.value
+  return [
+    { value: 'activity' as const, label: '难度完成图' },
+    profileTab('achievements', '成就墙', '暂无成就', () => gameApi.achievements(id)),
+    profileTab('starmap', '知识星图', '还没有知识点记录', () => gameApi.starmap(id)),
+    profileTab('favorites', '收藏夹', '还没有收藏的题目', () => gameApi.favorites(id)),
+    profileTab('wrongbook', '错题本', '还没有错题', () => gameApi.wrongbook(id)),
+  ]
 })
-// 同路由换人（/users/A → /users/B 组件复用）：主页数据与游戏三卡一并重载——
-// loadGame 只在挂载跑一次的话，逛完他人主页再回自己主页时三卡仍是旧人数据（v0.84.1 实测修复）
-watch(() => route.params.id, () => {
-  load()
-  void loadGame()
+const lq = useListQuery()
+const tab = computed(() => {
+  const selected = lq.str('tab')
+  return tabs.value.find(t => t.value === selected) ?? tabs.value[0]
+})
+function selectTab(value: string) {
+  lq.sync({ tab: value === 'activity' ? undefined : value })
+}
+watch([page, tab], ([profile, current]) => {
+  if (profile && current.value !== 'activity') void current.load()
 })
 
 // 头像：首字圆或 QQ 头像，首字原样取用（全站统一为昵称本身的大小写）。QQ 头像的加载与失败
@@ -105,7 +110,7 @@ const acRate = computed(() => {
   return `${Math.round(r * 1000) / 10}%`
 })
 
-// ---- 时间窗（滚动窗口，首 AC 时间驱动计数卡与分组列表） ----
+// ---- 时间范围按首次 AC 时间筛选，切换主页页签时保留图表和列表的选择 ----
 const WINDOWS = [
   { key: 'all', label: '全部', ms: 0 },
   { key: 'y', label: '近1年', ms: 365 * 864e5 },
@@ -139,9 +144,12 @@ const groups = computed(() => {
   return gs
 })
 
-// 柱状图选中档（2026-10-26 难度完成图改版）：点柱子/计数卡切换下方题目列表；
-// 切时间窗或换用户后选中档无数据时自动落回首个非空档
+// 点击柱子切换下方题目列表。时间范围内没有该档记录时选中首个非空档。
 const sel = ref(0)
+watch(uid, () => {
+  win.value = 'all'
+  sel.value = 0
+})
 const effSel = computed(() => (groups.value.some((g) => g.d === sel.value) ? sel.value : groups.value[0]?.d ?? 0))
 const selItems = computed(() => groups.value.find((g) => g.d === effSel.value)?.items ?? [])
 // 组内分页（v0.85 用户拍板，替代 v0.63 截断展开）：每页 20 条，超过一页出翻页器；
@@ -184,7 +192,6 @@ function openDetail(id: number) {
   <div v-loading="loading">
     <template v-if="page">
       <PageShell>
-        <!-- 页头放主列内（与各页一致——放 PageShell 外会脱离 1440 容器贴到窗口左缘） -->
         <template #standalone>
           <div class="page-head">
             <div class="kicker">PROFILE</div>
@@ -247,138 +254,145 @@ function openDetail(id: number) {
           </div>
         </template>
 
-        <!-- 主列：难度完成图（核心区） -->
-        <div class="card done-card">
-          <div class="done-head">
-            <h3>难度完成图</h3>
-            <div class="soj-seg seg">
+        <StudyToolbar
+          :model-value="tab.value" :filters="tabs" label="用户主页内容"
+          @update:model-value="selectTab"
+        />
+
+        <section class="card profile-panel" :aria-label="tab.label">
+          <template v-if="tab.value === 'activity'">
+            <div class="done-head">
+              <h3>已通过 {{ filtered.length }} 题</h3>
+              <div class="soj-seg seg" role="group" aria-label="首次通过时间">
+                <button
+                  v-for="w in WINDOWS"
+                  :key="w.key"
+                  type="button"
+                  :class="{ on: win === w.key }"
+                  :aria-pressed="win === w.key"
+                  @click="win = w.key"
+                >
+                  {{ w.label }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 柱状图（完成数按档位色轴；柱下难度勋章；点柱子切换下方题目列表） -->
+            <div class="dchart">
               <button
-                v-for="w in WINDOWS"
-                :key="w.key"
-                :class="{ on: win === w.key }"
-                @click="win = w.key"
+                v-for="d in 10"
+                :key="d"
+                class="dbar"
+                :class="[`diff-${d}`, { sel: effSel === d, zero: !counts[d - 1] }]"
+                :title="counts[d - 1] ? `D${d} · ${counts[d - 1]} 题` : `D${d} 无记录`"
+                :aria-pressed="effSel === d"
+                :disabled="!counts[d - 1]"
+                @click="sel = d"
               >
-                {{ w.label }}
+                <span class="v mono">{{ counts[d - 1] || '' }}</span>
+                <i class="bar" :style="{ height: barH(d) }" />
+                <TierBadge :tier="d" kind="difficulty" size="sm" />
               </button>
             </div>
-          </div>
 
-          <!-- 柱状图（完成数按档位色轴；柱下难度勋章；点柱子切换下方题目列表） -->
-          <div class="dchart">
-            <button
-              v-for="d in 10"
-              :key="d"
-              class="dbar"
-              :class="[`diff-${d}`, { sel: effSel === d, zero: !counts[d - 1] }]"
-              :title="counts[d - 1] ? `D${d} · ${counts[d - 1]} 题` : `D${d} 无记录`"
-              :disabled="!counts[d - 1]"
-              @click="sel = d"
-            >
-              <span class="v mono">{{ counts[d - 1] || '' }}</span>
-              <i class="bar" :style="{ height: barH(d) }" />
-              <TierBadge :tier="d" kind="difficulty" size="sm" />
-            </button>
-          </div>
-
-          <el-empty v-if="!effSel" description="该时间窗内还没有 AC 记录" :image-size="60" />
-          <div v-else class="dlist">
-            <div class="dlist-head">
-              <TierBadge :tier="effSel" kind="difficulty" size="sm" />
-              <span class="dcount mono">{{ selItems.length }} 题</span>
-            </div>
-            <div class="glist">
-              <div v-for="e in shownItems" :key="e.pid" class="prow">
-                <router-link class="plink" :to="`/problems/${e.pid}`">
-                  <span class="mono pid">P{{ e.pid }}</span> {{ e.title }}
-                </router-link>
-                <el-tag v-if="e.hidden" size="small" type="danger" effect="plain" class="hid">隐藏</el-tag>
-                <span class="when mono">{{ fmtDate(e.first_ac_at) }}</span>
+            <el-empty v-if="!effSel" description="该时间窗内还没有 AC 记录" :image-size="60" />
+            <div v-else class="dlist">
+              <div class="dlist-head">
+                <TierBadge :tier="effSel" kind="difficulty" size="sm" />
+                <span class="dcount mono">{{ selItems.length }} 题</span>
               </div>
-              <!-- 组内翻页（v0.85）：超过一页才出，样式对齐排行榜 pager -->
-              <div v-if="selItems.length > PAGE_SIZE" class="pager">
-                <ListPager
-                  :total="selItems.length"
-                  :page-size="PAGE_SIZE"
-                  :current-page="groupPage"
-                  @current-change="(p: number) => (groupPage = p)"
-                />
+              <div class="glist">
+                <div v-for="e in shownItems" :key="e.pid" class="prow">
+                  <router-link class="plink" :to="`/problems/${e.pid}`">
+                    <span class="mono pid">P{{ e.pid }}</span> {{ e.title }}
+                  </router-link>
+                  <el-tag v-if="e.hidden" size="small" type="danger" effect="plain" class="hid">隐藏</el-tag>
+                  <span class="when mono">{{ fmtDate(e.first_ac_at) }}</span>
+                </div>
+                <!-- 组内翻页（v0.85）：超过一页才出，样式对齐排行榜 pager -->
+                <div v-if="selItems.length > PAGE_SIZE" class="pager">
+                  <ListPager
+                    :total="selItems.length"
+                    :page-size="PAGE_SIZE"
+                    :current-page="groupPage"
+                    @current-change="(p: number) => (groupPage = p)"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- 成就墙（v0.41；v0.85 随公开主页可见）：战利品陈列格，四档配色 -->
-        <div v-if="achs.length" class="card ach-card">
-          <div class="done-head">
-            <h3>成就墙</h3>
-            <div class="ach-meter" :title="`已解锁 ${achUnlocked} / ${achs.length}`">
-              <div class="ach-meter-track">
-                <div class="ach-meter-fill" :style="{ width: (achUnlocked / achs.length) * 100 + '%' }" />
+          </template>
+          <el-empty v-else-if="tab.failed" :description="`${tab.label}加载失败`" :image-size="60">
+            <el-button type="primary" @click="tab.load()">重试</el-button>
+          </el-empty>
+          <div v-else-if="!tab.data" v-loading="true" class="tab-loading" role="status" aria-label="加载中" />
+          <el-empty v-else-if="!tab.data.list?.length" :description="tab.empty" :image-size="60" />
+          <template v-else-if="tab.value === 'achievements'">
+            <div class="done-head">
+              <h3>解锁进度</h3>
+              <div class="ach-meter">
+                <div class="ach-meter-track">
+                  <div class="ach-meter-fill" :style="{ width: (tab.data.unlocked / tab.data.list.length) * 100 + '%' }" />
+                </div>
+                <span class="mono">{{ tab.data.unlocked }}/{{ tab.data.list.length }}</span>
               </div>
-              <span class="mono">{{ achUnlocked }}/{{ achs.length }}</span>
             </div>
-          </div>
-          <div class="ach-grid">
-            <div
-              v-for="a in achs"
-              :key="a.code"
-              class="ach-tile"
-              :class="[a.tier, { on: a.unlocked_at }]"
-              :title="a.unlocked_at ? `${a.desc} · ${a.unlocked_at.slice(0, 10)} 解锁` : a.desc"
-            >
-              <span class="ach-icon">{{ a.icon }}</span>
-              <span class="ach-name">{{ a.name }}</span>
-              <span class="ach-state">{{ a.unlocked_at ? '已达成' : '未解锁' }}</span>
+            <div class="ach-grid">
+              <div
+                v-for="a in tab.data.list"
+                :key="a.code"
+                class="ach-tile"
+                :class="[a.tier, { on: a.unlocked_at }]"
+                :title="a.unlocked_at ? `${a.desc} · ${a.unlocked_at.slice(0, 10)} 解锁` : a.desc"
+              >
+                <span class="ach-icon">{{ a.icon }}</span>
+                <span class="ach-name">{{ a.name }}</span>
+                <span class="ach-state">{{ a.unlocked_at ? '已达成' : '未解锁' }}</span>
+              </div>
             </div>
-          </div>
-        </div>
-
-        <!-- 知识星图（v0.41；v0.85 随公开主页可见）：知识点 AC≥3 点亮 -->
-        <div v-if="stars.length" class="card star-card">
-          <div class="done-head">
-            <h3><TipLabel label="知识星图" tip="知识点 AC ≥ 3 题点亮" /></h3>
-            <span class="dim">已点亮 {{ stars.filter((x) => x.lit).length }} / {{ stars.length }} 站</span>
-          </div>
-          <div class="star-grid">
-            <div v-for="s in stars" :key="s.tag_id" class="star" :class="{ lit: s.lit }">
-              <span class="star-dot">{{ s.lit ? '✦' : '✧' }}</span>
-              <span class="star-name">{{ s.name || '未命名知识点' }}</span>
-              <span class="star-n mono">{{ s.solved }} 题</span>
+          </template>
+          <template v-else-if="tab.value === 'starmap'">
+            <div class="done-head">
+              <h3><TipLabel label="点亮进度" tip="知识点 AC ≥ 3 题点亮" /></h3>
+              <span class="dim">已点亮 {{ tab.data.lit }} / {{ tab.data.list.length }} 站</span>
             </div>
-          </div>
-        </div>
-
-        <!-- 收藏夹（v0.89 收藏铺开）：本人/他人同口径，按收藏时间倒序前 20 条 -->
-        <div v-if="favorites.length" class="card fav-card">
-          <div class="done-head">
-            <h3><TipLabel label="收藏夹" tip="题库/题单/作业里星标的题，按收藏时间倒序" /></h3>
-            <span class="dim">{{ favorites.length }} 题</span>
-          </div>
-          <div class="wb-list">
-            <router-link v-for="f in favorites" :key="f.id" class="wb-row" :to="`/problems/${f.id}`">
-              <TierBadge :tier="f.difficulty || 3" kind="difficulty" size="sm" />
-              <span class="wb-title">{{ f.title }}</span>
-              <span class="mono pid">P{{ f.id }}</span>
-              <span class="wb-go">去做 →</span>
-            </router-link>
-          </div>
-        </div>
-
-        <!-- 错题本（v0.41；v0.85 随公开主页可见，首页一屏前 20 条）：复仇入口 -->
-        <div v-if="wrongbook.length" class="card wb-card">
-          <div class="done-head">
-            <h3><TipLabel label="错题本" tip="每日 1 次复仇 · 24h 前错过的题经验 ×1.5" /></h3>
-          </div>
-          <div class="wb-list">
-            <router-link v-for="w in wrongbook" :key="w.pid" class="wb-row" :to="`/problems/${w.pid}`">
-              <TierBadge :tier="w.difficulty || 3" kind="difficulty" size="sm" />
-              <span class="wb-title">{{ w.title }}</span>
-              <span class="mono pid">P{{ w.pid }}</span>
-              <span class="wb-score">上次 {{ w.best_score }} 分</span>
-              <span class="wb-go">去复仇 →</span>
-            </router-link>
-          </div>
-        </div>
+            <div class="star-grid">
+              <div v-for="s in tab.data.list" :key="s.tag_id" class="star" :class="{ lit: s.lit }">
+                <span class="star-dot">{{ s.lit ? '✦' : '✧' }}</span>
+                <span class="star-name">{{ s.name || '未命名知识点' }}</span>
+                <span class="star-n mono">{{ s.solved }} 题</span>
+              </div>
+            </div>
+          </template>
+          <template v-else-if="tab.value === 'favorites'">
+            <div class="done-head">
+              <h3><TipLabel label="最近收藏" tip="按收藏时间从新到旧展示，最多 20 题" /></h3>
+              <span class="dim">{{ tab.data.list.length }} 题</span>
+            </div>
+            <div class="wb-list">
+              <router-link v-for="f in tab.data.list" :key="f.id" class="wb-row" :to="`/problems/${f.id}`">
+                <TierBadge :tier="f.difficulty || 3" kind="difficulty" size="sm" />
+                <span class="wb-title">{{ f.title }}</span>
+                <span class="mono pid">P{{ f.id }}</span>
+                <span class="wb-go">去做 →</span>
+              </router-link>
+            </div>
+          </template>
+          <template v-else-if="tab.value === 'wrongbook'">
+            <div class="done-head">
+              <h3><TipLabel label="待重做" tip="每日 1 次复仇 · 24h 前错过的题经验 ×1.5" /></h3>
+              <span class="dim">{{ tab.data.list.length }} 题</span>
+            </div>
+            <div class="wb-list">
+              <router-link v-for="w in tab.data.list" :key="w.pid" class="wb-row" :to="`/problems/${w.pid}`">
+                <TierBadge :tier="w.difficulty || 3" kind="difficulty" size="sm" />
+                <span class="wb-title">{{ w.title }}</span>
+                <span class="mono pid">P{{ w.pid }}</span>
+                <span class="wb-score">上次 {{ w.best_score }} 分</span>
+                <span class="wb-go">去复仇 →</span>
+              </router-link>
+            </div>
+          </template>
+        </section>
 
         <template #aside>
           <!-- 近期提交：published 投影，点击开评测详情弹窗（权限同详情接口） -->
@@ -534,10 +548,14 @@ function openDetail(id: number) {
   color: var(--soj-ink-3);
 }
 
-/* 按难度完成卡 */
-.done-card {
+.profile-panel {
   container: activity / inline-size;
   padding: var(--soj-sp-20) var(--soj-sp-24);
+}
+
+.tab-loading {
+  min-height: 160px;
+  isolation: isolate;
 }
 
 .done-head {
@@ -560,6 +578,8 @@ function openDetail(id: number) {
   max-width: 100%;
   box-sizing: border-box;
 }
+
+.seg button { transition-property: color, background, box-shadow; }
 
 /* 柱状图（难度完成图，2026-10-26）：柱色走 .diff-N 的 --dc 色轴，点柱切换下方题目列表 */
 .dchart {
@@ -792,6 +812,8 @@ function openDetail(id: number) {
 }
 
 @media (max-width: 540px) {
+  .profile-panel { padding: var(--soj-sp-16); }
+
   .hero-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow-wrap: anywhere;
@@ -802,26 +824,6 @@ function openDetail(id: number) {
     padding-top: var(--soj-sp-10);
     border-top: 1px solid var(--soj-line);
   }
-}
-</style>
-
-<style scoped>
-/* ---- 游戏感三卡（v0.41）：成就墙 / 知识星图 / 错题本 ---- */
-/* 主列卡片统一呼吸间距（PageShell 槽内无 gap，靠卡片自身 margin） */
-.hero,
-.done-card,
-.ach-card,
-.star-card,
-.fav-card,
-.wb-card {
-  margin-bottom: var(--soj-sp-16);
-}
-
-.ach-card,
-.star-card,
-.fav-card,
-.wb-card {
-  padding: var(--soj-sp-20) var(--soj-sp-24);
 }
 
 /* 成就进度条：细线计量，钩住不施压 */
@@ -970,7 +972,8 @@ function openDetail(id: number) {
 }
 
 .star-dot { font-size: var(--soj-fs-14); }
-.star-n { font-size: var(--soj-fs-12); opacity: 0.75; }
+.star-name { overflow-wrap: anywhere; }
+.star-n { font-size: var(--soj-fs-12); opacity: 0.75; white-space: nowrap; }
 
 /* 错题本：宽行 + 难度徽章 + 悬停浮出「去复仇」 */
 .wb-list {
@@ -998,9 +1001,11 @@ function openDetail(id: number) {
 .wb-title {
   font-weight: var(--soj-fw-emphasis);
   font-size: var(--soj-fs-14);
+  overflow-wrap: anywhere;
 }
 
 .wb-row .pid {
+  white-space: nowrap;
   color: var(--el-text-color-secondary);
   font-size: var(--soj-fs-12);
 }
@@ -1022,7 +1027,8 @@ function openDetail(id: number) {
   white-space: nowrap;
 }
 
-.wb-row:hover .wb-go {
+.wb-row:hover .wb-go,
+.wb-row:focus-visible .wb-go {
   opacity: 1;
   transform: translateX(0);
 }
@@ -1061,5 +1067,23 @@ function openDetail(id: number) {
   .seg button { flex: 1; padding-inline: 0; }
   .dbar .bar { max-width: 72%; }
   .dbar .tier-badge::before { display: none; }
+  .ach-meter { min-width: 0; flex: 1; }
+  .ach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 窄屏题名单独占行，日期、难度与分数不再挤压链接。 */
+@container activity (max-width: 480px) {
+  .prow, .wb-row {
+    flex-wrap: wrap;
+    gap: var(--soj-sp-6) var(--soj-sp-8);
+    padding-inline: var(--soj-sp-4);
+  }
+  .plink {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .when { flex-basis: 100%; }
+  .wb-title { order: -1; flex-basis: 100%; }
+  .wb-go { display: none; }
 }
 </style>

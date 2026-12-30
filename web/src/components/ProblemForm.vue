@@ -17,6 +17,8 @@ import { problemApi } from '@/api'
 
 import MdEditor from '@/components/MdEditor.vue'
 import ObjectiveEditor from '@/components/ObjectiveEditor.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import type { CrumbItem } from '@/utils/crumbs'
 import PageShell from '@/components/PageShell.vue'
 import TierBadge from '@/components/TierBadge.vue'
 import TagFilter from '@/components/problem/TagFilter.vue'
@@ -54,6 +56,7 @@ export interface ProblemFormPayload {
 const props = withDefaults(
   defineProps<{
     mode: 'create' | 'edit'
+    crumbs?: CrumbItem[]
     saving?: boolean
     confirmText?: string // 管理卡主按钮文案（确认创建/确认修改）
     initial?: Partial<Omit<ProblemFormPayload, 'zip' | 'checker' | 'question'>> & {
@@ -78,6 +81,7 @@ const props = withDefaults(
     initial: () => ({}),
     fileIOHint: undefined,
     pid: undefined,
+    crumbs: undefined,
     hasData: false,
   },
 )
@@ -371,6 +375,9 @@ function onSubmitClick() {
       （el-form 校验上下文走 provide/inject，跨 PageShell 插槽不断） -->
   <el-form v-loading="saving" class="pf" label-position="top">
     <PageShell>
+      <template #standalone>
+        <PageCrumbs :items="crumbs ?? [{ label: '题库', to: '/problems' }, { label: '新增题目' }]" />
+      </template>
       <div class="pf-main">
         <!-- ① 题目身份 -->
         <el-card class="form-card">

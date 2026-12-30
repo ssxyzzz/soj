@@ -54,6 +54,7 @@ async function resolve(action: 'dismiss' | 'delete' | 'warn' | 'mute') {
     try {
       const { value } = await ElMessageBox.prompt('禁言天数（0 = 永久）', '禁言处置', {
         inputValue: '7',
+        confirmButtonType: 'danger',
         confirmButtonText: '确定',
         cancelButtonText: '取消',
       })
@@ -66,6 +67,7 @@ async function resolve(action: 'dismiss' | 'delete' | 'warn' | 'mute') {
     try {
       const { value } = await ElMessageBox.prompt('附言（将通知当事人，可留空）', action === 'warn' ? '警告' : '删除内容', {
         inputPlaceholder: '如：请勿在讨论区发布无关内容',
+        confirmButtonType: action === 'delete' ? 'danger' : 'primary',
         confirmButtonText: '确定',
         cancelButtonText: '取消',
       })
@@ -119,26 +121,24 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>举报队列</span>
-        <div class="head-actions">
-          <el-radio-group v-model="status" size="small" @change="load()">
-            <el-radio-button value="open">未处理</el-radio-button>
-            <el-radio-button value="resolved">已结案</el-radio-button>
-          </el-radio-group>
-          <el-button size="small" :disabled="!selected.length" @click="resolve('dismiss')">驳回</el-button>
-          <el-button size="small" type="warning" :disabled="!selected.length" @click="resolve('warn')">警告</el-button>
-          <el-button size="small" type="danger" :disabled="!selected.length" @click="resolve('delete')">删除内容</el-button>
-          <el-button size="small" type="danger" plain :disabled="!selected.length" @click="resolve('mute')">禁言</el-button>
-        </div>
-      </div>
+  <AdminCard title="举报队列">
+    <template #meta>
+      <el-radio-group v-model="status" size="small" @change="page = 1; load()">
+        <el-radio-button value="open">未处理</el-radio-button>
+        <el-radio-button value="resolved">已结案</el-radio-button>
+      </el-radio-group>
+    </template>
+    <template #actions>
+      <el-button :disabled="!selected.length" @click="resolve('dismiss')">驳回</el-button>
+      <el-button type="warning" plain :disabled="!selected.length" @click="resolve('warn')">警告</el-button>
+      <el-button type="danger" plain :disabled="!selected.length" @click="resolve('delete')">删除内容</el-button>
+      <el-button type="danger" plain :disabled="!selected.length" @click="resolve('mute')">禁言</el-button>
     </template>
     <el-table
       v-loading="loading"
       :data="list"
-      stripe
+      empty-text="暂无举报记录"
+      size="small"
       @selection-change="(rows: DiscussReportItem[]) => (selected = rows.map((r) => r.id))"
     >
       <el-table-column type="selection" width="42" />
@@ -167,21 +167,17 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-empty v-if="!loading && !list.length" description="没有举报记录" />
     </el-table>
-    <div v-if="total > list.length" style="display: flex; justify-content: center; margin-top: var(--soj-sp-10)">
-      <el-pagination layout="prev, pager, next" :total="total" :page-size="20" :current-page="page" @current-change="(p: number) => { page = p; load() }" />
+    <div v-if="total > 20" class="pager">
+      <ListPager :total="total" :page-size="20" :current-page="page" @current-change="(p: number) => { page = p; load() }" />
     </div>
-  </el-card>
+  </AdminCard>
 
-  <el-card style="margin-top: var(--soj-sp-16)">
-    <template #header>
-      <div class="head">
-        <span>禁言管理</span>
-        <el-button size="small" type="danger" plain @click="muteOpen = true">新增禁言</el-button>
-      </div>
+  <AdminCard title="禁言管理">
+    <template #actions>
+      <el-button type="danger" plain @click="muteOpen = true">新增禁言</el-button>
     </template>
-    <el-table v-loading="mutesLoading" :data="mutes" stripe>
+    <el-table v-loading="mutesLoading" :data="mutes" size="small" empty-text="暂无生效中的禁言">
       <el-table-column label="用户" width="180">
         <template #default="{ row }">{{ row.nickname || row.username || `用户${row.uid}` }}（uid {{ row.uid }}）</template>
       </el-table-column>
@@ -197,38 +193,28 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="操作" width="90">
         <template #default="{ row }">
-          <el-button text size="small" type="primary" @click="lift(row.id)">解除</el-button>
+          <el-button link size="small" type="primary" @click="lift(row.id)">解除</el-button>
         </template>
       </el-table-column>
-      <el-empty v-if="!mutesLoading && !mutes.length" description="当前无生效中的禁言" />
     </el-table>
-  </el-card>
+  </AdminCard>
 
   <el-dialog v-model="muteOpen" title="新增禁言" width="420px">
-    <el-form label-width="90px">
+    <AdminForm label-width="90px">
       <el-form-item label="用户 ID">
-        <el-input-number v-model="muteForm.uid" :min="1" style="width: 100%" />
+        <el-input-number v-model="muteForm.uid" :min="1" :controls="false" placeholder="填写用户 ID" />
       </el-form-item>
-      <el-form-item label="天数">
-        <el-input-number v-model="muteForm.days" :min="0" :max="3650" style="width: 100%" />
-        <span class="dim" style="margin-left: var(--soj-sp-8)">0 = 永久</span>
+      <el-form-item label="禁言天数">
+        <el-input-number v-model="muteForm.days" :min="0" :max="3650" />
+        <span class="form-note">填 0 永久禁言</span>
       </el-form-item>
       <el-form-item label="理由">
-        <el-input v-model="muteForm.reason" type="textarea" :rows="2" placeholder="将通知当事人" />
+        <el-input v-model="muteForm.reason" type="textarea" :rows="2" placeholder="填写禁言原因，用户会收到通知" />
       </el-form-item>
-    </el-form>
+    </AdminForm>
     <template #footer>
       <el-button @click="muteOpen = false">取消</el-button>
-      <el-button type="primary" @click="addMute">确定</el-button>
+      <el-button type="danger" @click="addMute">确认禁言</el-button>
     </template>
   </el-dialog>
 </template>
-
-<style scoped>
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  flex-wrap: wrap;
-}
-</style>

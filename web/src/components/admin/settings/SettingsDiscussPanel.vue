@@ -56,63 +56,33 @@ async function save() {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>讨论区（学习分享 / 题内 / 比赛三区）</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </div>
-    </template>
-    <el-form label-position="left" label-width="220px" style="max-width: 680px">
-      <el-form-item>
-        <template #label>
-          <TipLabel label="导航栏讨论区" tip="全站学习分享区总开关" />
-        </template>
-        <el-switch v-model="discussGlobalEnabled" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="临时锁定讨论区" tip="考试期间一键锁区防考题外流（只封导航栏区发帖/入口提示，历史帖仍可读；题内/比赛不受影响）" />
-        </template>
-        <el-switch v-model="discussGlobalLocked" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="题内讨论" tip="题目页「讨论」入口与接口总开关" />
-        </template>
-        <el-switch v-model="discussProblemEnabled" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="比赛讨论区" tip="主题库比赛讨论区总开关（班级考试无讨论区）" />
-        </template>
-        <el-switch v-model="discussContestEnabled" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="每人每日发帖上限" tip="三区合计（0 = 不限制）" />
-        </template>
-        <el-input-number v-model="discussTopicDailyLimit" :min="0" :max="100" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="回复间隔（秒）" tip="相邻两次回复的最小间隔（0 = 不限制）" />
-        </template>
-        <el-input-number v-model="discussReplyIntervalSec" :min="0" :max="3600" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="新号冷静期（天）" tip="注册未满该天数不能在导航栏讨论区发主楼（root 不受限；0 = 不限制）" />
-        </template>
-        <el-input-number v-model="discussNewbieDays" :min="0" :max="30" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="举报自动折叠阈值" tip="同一内容未处理举报达到该人数自动折叠（0 = 不自动折叠）" />
-        </template>
-        <el-input-number v-model="discussReportFold" :min="0" :max="100" />
-      </el-form-item>
-    </el-form>
-  </el-card>
-</template>
+  <SettingsCard title="讨论区设置" :saving="saving" @save="save">
+    <h3 class="section-title">开放范围</h3>
+    <SettingRow label="全站讨论区" hint="控制导航栏中的学习分享区。">
+      <SettingSwitch v-model="discussGlobalEnabled" aria-label="全站讨论区" />
+    </SettingRow>
+    <SettingRow label="临时锁定全站讨论区" hint="暂停发帖和回复，历史内容仍可阅读。题目和比赛讨论不受影响。">
+      <SettingSwitch v-model="discussGlobalLocked" aria-label="临时锁定全站讨论区" />
+    </SettingRow>
+    <SettingRow label="题目讨论" hint="允许用户在题目页面参与讨论。">
+      <SettingSwitch v-model="discussProblemEnabled" aria-label="题目讨论" />
+    </SettingRow>
+    <SettingRow label="比赛讨论" hint="仅适用于题库比赛，班级考试没有讨论区。">
+      <SettingSwitch v-model="discussContestEnabled" aria-label="比赛讨论" />
+    </SettingRow>
 
+    <h3 class="section-title">发帖与举报</h3>
+    <SettingRow label="每日发帖上限" unit="篇" hint="三个讨论区按人合计，填 0 不限。">
+      <el-input-number v-model="discussTopicDailyLimit" :min="0" :max="100" />
+    </SettingRow>
+    <SettingRow label="最短回复间隔" unit="秒" hint="同一用户连续回复时生效，填 0 不限。">
+      <el-input-number v-model="discussReplyIntervalSec" :min="0" :max="3600" />
+    </SettingRow>
+    <SettingRow label="新用户发帖等待时间" unit="天" hint="注册满指定天数后才能在全站讨论区发帖。填 0 不限。">
+      <el-input-number v-model="discussNewbieDays" :min="0" :max="30" />
+    </SettingRow>
+    <SettingRow label="举报折叠阈值" unit="人" hint="同一内容的待处理举报达到该人数后自动折叠。填 0 关闭。">
+      <el-input-number v-model="discussReportFold" :min="0" :max="100" />
+    </SettingRow>
+  </SettingsCard>
+</template>

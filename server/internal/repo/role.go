@@ -28,6 +28,7 @@ type Role struct {
 // 存量库由 solutionManageV1 / submissionViewUserV1 / nicknameEditV1 / classLeaveV1 /
 // dataDownloadPermV1 / assignmentScoreViewV1 / contestScorePermV1 / listManageV1 /
 // discussCreatePermV1 / problemImportPermV1 / classEditPermV1 迁移补发新位。
+// discussPromotePermV1 只为原持有 discussion.manage 的角色保留推荐能力。
 var builtinRoles = []Role{
 	{ID: RoleDefault, Name: "普通用户", Perms: []string{PermUserNicknameEdit, PermClassEditOwn, PermAssignmentScoreView}, Builtin: true},
 	{ID: RoleAdmin, Name: "管理员", Perms: []string{
@@ -38,7 +39,7 @@ var builtinRoles = []Role{
 		PermClassCreate, PermClassEditOwn, PermClassViewAll, PermClassLeave, PermAssignmentScoreView,
 		PermSubmissionViewAll, PermSubmissionViewUser, PermSubmissionRateExempt,
 		PermSolutionManage, PermUserNicknameEdit,
-		PermDiscussCreate, PermDiscussManage, PermDiscussRateExempt, // v0.24：全站公告广播刻意不给（默认仅 root）；代码门槛豁免随 v0.53 门槛退役下线
+		PermDiscussCreate, PermDiscussPromote, PermDiscussManage, PermDiscussRateExempt,
 	}, Builtin: true},
 	{ID: RoleRoot, Name: "超级管理员", Perms: []string{PermAll}, Builtin: true},
 }

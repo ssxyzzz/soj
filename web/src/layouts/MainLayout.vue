@@ -31,7 +31,14 @@ const site = useSiteStore()
 // 沉浸模式（题面专注 v0.79 / 画板铺满 v0.97.19）：真值时隐藏顶栏导航（铺满浏览器视口）
 const { focused: immersive } = useImmersiveMode()
 
-const active = computed(() => route.path)
+const active = computed(() => {
+  if (/^\/(assignments|exams)\//.test(route.path)) return '/classes'
+  if (route.name === 'similarity') {
+    if (route.query.round === 'contest') return '/contests'
+    if (route.query.kind === 'assignment' || route.query.round === 'exam') return '/classes'
+  }
+  return route.path
+})
 
 // URL 即状态（v0.39）：顶栏导航自绘 RouterLink 胶囊（原 el-menu router 模式渲染
 // <li> 非 <a>——中键/Ctrl+点/右键新开全不可用）；视觉沿用 v3 胶囊样式
@@ -132,7 +139,7 @@ async function skipPwdRemind() {
 }
 function goChangePassword() {
   userStore.pwdRemind = false // 只关弹窗：未真改密下次登录仍提醒（改密成功走服务端清除）
-  router.push('/settings')
+  router.push({ name: 'settings', query: { tab: 'security' } })
 }
 
 // ---- 游戏感批（v0.41）----
@@ -252,6 +259,7 @@ onMounted(() => {
   authApi
     .getProfile()
     .then((p) => {
+      if (p.access && route.name !== 'admin') userStore.syncAccess(p.access)
       userStore.setPrefs(p.prefs ?? {})
       userStore.setLevel(p.level ?? null)
       userStore.setAvatarUrl(p.avatar_url ?? '') // QQ 头像（v0.23）：顶栏同步

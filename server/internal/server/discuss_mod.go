@@ -18,7 +18,7 @@ import (
 
 // ModDiscussTopic POST /api/discuss/:tid/mod —— 管理动作（置顶/加精/锁定）+ 组织者升格公开。
 func (h *Handlers) ModDiscussTopic(c *gin.Context) {
-	_, _, _, logged := currentUser(c)
+	uid, _, _, logged := currentUser(c)
 	if !logged {
 		fail(c, http.StatusUnauthorized, "未登录")
 		return
@@ -41,24 +41,50 @@ func (h *Handlers) ModDiscussTopic(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "参数错误")
 		return
 	}
-	canManage := hasPerm(c, repo.PermDiscussManage)
-	if req.Pinned != nil || req.Featured != nil || req.Locked != nil {
-		if !canManage {
-			fail(c, http.StatusForbidden, "需要「讨论管理」权限")
-			return
-		}
-	}
-	publish := req.Private != nil && !*req.Private && t.Private
-	if publish {
-		// 升格公开：比赛组织者（或讨论管理）；只升不降
-		gate, okG := h.contestDiscussGate(c, t.ScopeID)
-		if t.Scope != repo.DiscussScopeContest || !okG || (!gate.Organizer && !canManage) {
-			fail(c, http.StatusForbidden, "只有比赛组织者可以公开提问")
-			return
-		}
-	}
 	if req.Pinned == nil && req.Featured == nil && req.Locked == nil && req.Private == nil {
 		fail(c, http.StatusBadRequest, "没有需要更新的字段")
+		return
+	}
+	// 混合请求须通过每个字段的授权检查，再一次性写入。
+	if req.Locked != nil && !hasPerm(c, repo.PermDiscussManage) {
+		fail(c, http.StatusForbidden, "需要「管理讨论」权限")
+		return
+	}
+	if t.Deleted {
+		fail(c, http.StatusNotFound, "话题不存在")
+		return
+	}
+	var contest *discussContestGate
+	switch t.Scope {
+	case repo.DiscussScopeContest:
+		gate, allowed := h.contestTopicGate(c, t, uid)
+		if !allowed {
+			return
+		}
+		contest = gate
+	case repo.DiscussScopeProblem:
+		if _, allowed := h.problemDiscussGate(c, t.ScopeID); !allowed {
+			return
+		}
+	case repo.DiscussScopeGlobal:
+		s, err := h.repo.GetSystemSettings(c.Request.Context())
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "读取设置失败")
+			return
+		}
+		if !s.DiscussGlobalOpen() {
+			fail(c, http.StatusForbidden, "讨论区已关闭")
+			return
+		}
+	}
+	if (req.Pinned != nil || req.Featured != nil) && !canPromoteDiscussion(c, t, contest) {
+		fail(c, http.StatusForbidden, "需要「推荐讨论」权限")
+		return
+	}
+	// 私密提问只允许由组织者或讨论管理者公开，不允许反向修改。
+	publish := req.Private != nil
+	if publish && (*req.Private || !t.Private || contest == nil || !contest.Organizer) {
+		fail(c, http.StatusForbidden, "仅能由比赛组织者或讨论管理者公开私密提问")
 		return
 	}
 	if err := h.repo.SetDiscussTopicFlags(c.Request.Context(), tid, req.Pinned, req.Featured, req.Locked, req.Private); err != nil {
@@ -199,7 +225,7 @@ func (h *Handlers) AdminResolveDiscussReports(c *gin.Context) {
 		return
 	}
 	if !hasPerm(c, repo.PermDiscussManage) {
-		fail(c, http.StatusForbidden, "需要「讨论管理」权限")
+		fail(c, http.StatusForbidden, "需要「管理讨论」权限")
 		return
 	}
 	var req struct {
@@ -339,7 +365,7 @@ func (h *Handlers) AdminCreateDiscussMute(c *gin.Context) {
 		return
 	}
 	if !hasPerm(c, repo.PermDiscussManage) {
-		fail(c, http.StatusForbidden, "需要「讨论管理」权限")
+		fail(c, http.StatusForbidden, "需要「管理讨论」权限")
 		return
 	}
 	var req struct {
@@ -389,7 +415,7 @@ func (h *Handlers) AdminLiftDiscussMute(c *gin.Context) {
 		return
 	}
 	if !hasPerm(c, repo.PermDiscussManage) {
-		fail(c, http.StatusForbidden, "需要「讨论管理」权限")
+		fail(c, http.StatusForbidden, "需要「管理讨论」权限")
 		return
 	}
 	id, okID := parseID(c, "id")

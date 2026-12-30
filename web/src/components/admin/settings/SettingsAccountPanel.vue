@@ -21,12 +21,11 @@ const profileFields = [
   { k: 'region' as const, label: '地区' },
 ]
 
-// 年级晋级（v0.34）：状态展示 + 手动立即晋级（错时钟/提前晋级兜底）
+// 年级自动晋级状态只读。
 const promo = ref<GradePromotionInfo | null>(null)
 const promoLoading = ref(false)
 
-const saveSettings = ref(false)
-const saving = computed(() => saveSettings.value)
+const saving = ref(false)
 
 const promoTotal = computed(() =>
   promo.value ? promo.value.grades.reduce((s, g) => s + g.count, 0) : 0,
@@ -61,7 +60,7 @@ async function loadPromo() {
 }
 
 async function save() {
-  saveSettings.value = true
+  saving.value = true
   try {
     await adminApi.updateSettings({
       user_seq_start: userSeqStart.value,
@@ -75,7 +74,7 @@ async function save() {
     })
     ElMessage.success('账号与通知设置已保存')
   } finally {
-    saveSettings.value = false
+    saving.value = false
   }
 }
 
@@ -87,97 +86,89 @@ function fmtNext(at: string | undefined) {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>账号与通知</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+  <SettingsCard title="账号与通知" :saving="saving" @save="save">
+    <h3 class="section-title">账号与资料</h3>
+    <SettingRow
+      label="用户编号起点"
+      hint="新账号从此编号开始，依次使用空闲的用户 ID。"
+      tip="调低起点后会重新查找空闲编号。手动指定的用户 ID 不受此限制。"
+    >
+      <el-input-number v-model="userSeqStart" :min="1" :max="1000000000" :controls="false" />
+    </SettingRow>
+    <SettingRow
+      label="允许用户自行修改"
+      hint="关闭对应开关后，该项资料在个人设置中只读。更改昵称还需要角色权限。"
+      tip="这些开关不限制管理员编辑资料。关闭年级修改后，系统仍会自动升年级。"
+      wide
+    >
+      <div class="profile-fields">
+        <label v-for="field in profileFields" :key="field.k" class="profile-switch">
+          <SettingSwitch v-model="profileEdit[field.k]" :aria-label="`允许用户修改${field.label}`" />
+          {{ field.label }}
+        </label>
       </div>
-    </template>
-    <el-form label-position="left" label-width="220px" style="max-width: 680px">
-      <el-divider content-position="left">账号</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="注册取号起点" tip="自动分配的用户 ID 从该号起按序补空（默认 100，随机注册/手动指定/改 ID 留下的空缺按序回填）；起点以下号段不参与；调大即时生效，调小按新起点重扫；手动指定 ID 不受此限" />
-        </template>
-        <el-input-number v-model="userSeqStart" :min="1" :max="1000000000" :controls="false" style="width: 160px" />
-      </el-form-item>
+    </SettingRow>
 
-      <el-divider content-position="left">资料自改</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="允许本人修改的字段" tip="关闭 = 学生端该字段只读（保存不生效）；root 用户管理编辑不受限。昵称同时受角色权限位 user.nickname.edit 约束（双闸）；QQ / 邮箱不锁。年级关闭后仍会每年自动晋级" />
-        </template>
-        <div class="pe-switches">
-          <label v-for="f in profileFields" :key="f.k" class="pe-sw">
-            <el-switch v-model="profileEdit[f.k]" />
-            <span>{{ f.label }}</span>
-          </label>
-        </div>
-      </el-form-item>
-
-      <el-divider content-position="left">
-        <TipLabel label="年级自动晋级" tip="一年级 → 六年级 → 初一 → 初三 → 高一 → 高三 → 已毕业，每年 9/1 自动进一档；花名册/编辑里的年级别名（如 7 / 七年级）入库即归一为标准名（初一）" />
-      </el-divider>
-      <el-form-item label="当前学年">
-        <span v-if="promo">
-          {{ promo.current_year }}–{{ promo.current_year + 1 }} 学年 · 下次自动晋级 {{ fmtNext(promo.next_at) }}（每年 9 月 1 日）
+    <h3 class="section-title">年级自动晋级</h3>
+    <SettingRow label="当前学年" hint="每年 9 月 1 日自动升一级，高三升为已毕业。">
+      <span v-if="promo">{{ promo.current_year }}–{{ promo.current_year + 1 }} 学年</span>
+      <span v-else class="dim">{{ promoLoading ? '正在读取…' : '暂时无法读取' }}</span>
+    </SettingRow>
+    <SettingRow v-if="promo" label="下次晋级日期">
+      {{ fmtNext(promo.next_at) }}
+    </SettingRow>
+    <SettingRow label="各年级人数" wide>
+      <div v-if="promo && promoTotal" class="grade-counts">
+        <span v-for="g in promo.grades.filter(x => x.count > 0)" :key="g.no">
+          {{ g.name || '未设置' }} <b>{{ g.count }}</b> 人
         </span>
-        <span v-else class="dim">读取中…</span>
-      </el-form-item>
-      <el-form-item label="各档位在册">
-        <span v-if="promo && promoTotal" class="grade-counts">
-          <span
-            v-for="g in promo.grades.filter((x) => x.count > 0)"
-            :key="g.no"
-            class="gc"
-          >
-            {{ g.name || '未设置' }} <b>{{ g.count }}</b>
-          </span>
-        </span>
-        <span v-else class="dim">暂无设年级的用户</span>
-      </el-form-item>
+      </div>
+      <span v-else class="dim">{{ promoLoading ? '正在读取…' : promo ? '暂无年级数据' : '暂时无法读取' }}</span>
+    </SettingRow>
 
-      <el-divider content-position="left">站内通知</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="通知保留天数" tip="站内通知过期自动清理（改动只影响新通知）" />
-        </template>
-        <el-input-number v-model="notifyRetentionDays" :min="7" :max="365" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="全站广播每日上限" tip="root 全员公告的每日频次上限（0 = 不限制）" />
-        </template>
-        <el-input-number v-model="notifyBroadcastPerDay" :min="0" :max="100" />
-      </el-form-item>
-    </el-form>
-  </el-card>
+    <h3 class="section-title">站内通知</h3>
+    <SettingRow label="通知保留时间" unit="天" hint="过期通知会自动清理，修改只对新通知生效。">
+      <el-input-number v-model="notifyRetentionDays" :min="7" :max="365" />
+    </SettingRow>
+    <SettingRow label="每日广播上限" unit="次" hint="限制超级管理员每天向全站发送通知的次数。填 0 不限。">
+      <el-input-number v-model="notifyBroadcastPerDay" :min="0" :max="100" />
+    </SettingRow>
+  </SettingsCard>
 </template>
 
 <style scoped>
-
-.pe-switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--soj-sp-8) var(--soj-sp-20);
-}
-
-.pe-sw {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-6);
-  font-size: var(--soj-fs-14);
-}
-
+.profile-fields,
 .grade-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--soj-sp-4) var(--soj-sp-14);
+  align-items: center;
+  gap: var(--soj-sp-8) var(--soj-sp-24);
 }
 
-.gc {
-  font-size: var(--soj-fs-13);
-  color: var(--el-text-color-secondary);
+.profile-switch {
+  display: inline-flex;
+  min-height: var(--el-component-size);
+  align-items: center;
+  gap: var(--soj-sp-8);
+  font-size: var(--soj-fs-14);
+  cursor: pointer;
+}
+
+@container setting-values (width < 476px) {
+  .profile-fields {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@container setting-values (width < 276px) {
+  .profile-fields {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.grade-counts {
+  font-size: var(--soj-fs-14);
+  color: var(--soj-ink-2);
 }
 </style>

@@ -4,5 +4,5 @@ import RoundDetailView from '@/components/RoundDetailView.vue'
 </script>
 
 <template>
-  <RoundDetailView kind="contest" />
+  <RoundDetailView :key="String($route.params.id)" kind="contest" />
 </template>

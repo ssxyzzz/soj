@@ -92,3 +92,24 @@ func TestListRankRows(t *testing.T) {
 		t.Fatalf("空集合应返回空: %v %v", empty, err)
 	}
 }
+
+func TestProblemListForItem(t *testing.T) {
+	r := openTestRepo(t)
+	ctx := context.Background()
+	l := &ProblemList{Title: "练习", CreatedBy: 9, Hidden: true, Intro: "说明", Chapters: []ListEntry{
+		{Title: "章一", Problems: []int64{3}},
+		{Title: "章二", Children: []ListEntry{{Title: "小节", Problems: []int64{5}}}},
+	}}
+	if err := r.CreateProblemList(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int64{3, 5} {
+		got, err := r.ProblemListForItem(ctx, l.ID, pid)
+		if err != nil || got.ID != l.ID || got.Title != l.Title || !got.Hidden || got.CreatedBy != 9 || len(got.Chapters) > 0 || got.Intro != "" {
+			t.Fatalf("pid=%d problem list=%+v err=%v", pid, got, err)
+		}
+	}
+	if _, err := r.ProblemListForItem(ctx, l.ID, 4); !IsNotFound(err) {
+		t.Fatalf("unrelated pid: %v", err)
+	}
+}

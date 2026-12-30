@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { contestDisplay } from '@/utils/contestDisplay'
 import { useRouter } from 'vue-router'
 import HomeAmbient from '@/components/HomeAmbient.vue'
-import MdView from '@/components/MdView.vue'
+import FoldNotice from '@/components/FoldNotice.vue'
 import TipLabel from '@/components/TipLabel.vue'
 import TierBadge from '@/components/TierBadge.vue'
 
@@ -32,22 +32,6 @@ const noticeHtml = ref('')
 const q = ref('')
 const stats = ref<Awaited<ReturnType<typeof siteApi.stats>> | null>(null)
 const contests = ref<ContestListItem[]>([])
-
-const noticeBody = ref<HTMLElement>()
-const expanded = ref(false)
-const collapsible = ref(false)
-
-// 测量未裁切的正文，异步 Markdown、图片和窗口变宽都会改变实际高度。
-watch(noticeBody, (body, _, cleanup) => {
-  if (!body) return
-  const observer = new ResizeObserver(() => {
-    const line = parseFloat(getComputedStyle(body).lineHeight)
-    collapsible.value = body.getBoundingClientRect().height > line * 3 + 1
-    if (!collapsible.value) expanded.value = false
-  })
-  observer.observe(body)
-  cleanup(() => observer.disconnect())
-})
 
 function submitSearch() {
   const kw = q.value.trim()
@@ -136,12 +120,7 @@ onMounted(async () => {
     <div v-if="notice" class="announce">
       <span class="announce-tag">公告</span>
       <div class="announce-body">
-        <div id="home-notice" :class="{ clipped: collapsible && !expanded }">
-          <div ref="noticeBody" class="notice-content"><MdView :html="noticeHtml" /></div>
-        </div>
-        <el-button v-if="collapsible" link type="primary" :aria-expanded="expanded" aria-controls="home-notice" @click="expanded = !expanded">
-          {{ expanded ? '收起' : '展开全部' }}
-        </el-button>
+        <FoldNotice id="home-notice" :html="noticeHtml" />
       </div>
     </div>
 
@@ -258,19 +237,6 @@ onMounted(async () => {
 .announce-body {
   flex: 1;
   min-width: 0;
-}
-
-.notice-content {
-  display: flow-root;
-  font-size: var(--soj-fs-14);
-  line-height: 1.6;
-}
-
-.clipped {
-  font-size: var(--soj-fs-14);
-  line-height: 1.6;
-  max-height: 3lh;
-  overflow: hidden;
 }
 
 .announce-body :deep(.vditor-reset) {

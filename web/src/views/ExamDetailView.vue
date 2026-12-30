@@ -4,5 +4,5 @@ import RoundDetailView from '@/components/RoundDetailView.vue'
 </script>
 
 <template>
-  <RoundDetailView kind="exam" />
+  <RoundDetailView :key="String($route.params.id)" kind="exam" />
 </template>

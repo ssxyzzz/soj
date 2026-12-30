@@ -4,9 +4,11 @@
 // （v0.12 起带，2026-11-01「来源」更名「标签」），不带答案、解析、分值、知识点、统计、
 // 时空限制。浏览器打印/另存 PDF。
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { contestApi, examApi, problemApi } from '@/api'
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import { problemCrumbs, roundCrumbs } from '@/utils/crumbs'
 import MdView from '@/components/MdView.vue'
 import { useMetaTreeStore } from '@/stores/metaTree'
 import type { ObjectiveKind, PaperData } from '@/types'
@@ -21,7 +23,6 @@ const props = defineProps<{ kind: PaperKind }>()
 const islandTheme = useIslandTheme()
 
 const route = useRoute()
-const router = useRouter()
 const paper = ref<PaperData | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -51,10 +52,12 @@ function letter(i: number): string {
   return String.fromCharCode(65 + i)
 }
 
-function back() {
-  if (window.history.length > 1) router.back()
-  else router.push('/')
-}
+const crumbs = computed(() => {
+  const id = Number(route.params.id)
+  const title = paper.value?.title || `${kindLabel.value} ${id}`
+  const parents = props.kind === 'problem' ? problemCrumbs(id) : roundCrumbs(props.kind, { id, title })
+  return [...parents, { label: '打印预览' }]
+})
 
 onMounted(async () => {
   const id = Number(route.params.id)
@@ -114,7 +117,7 @@ async function printPaper() {
 <template>
   <div class="paper-view" :data-theme="islandTheme">
     <div class="paper-toolbar no-print">
-      <button type="button" class="paper-btn" @click="back">返回</button>
+      <PageCrumbs :items="crumbs" />
       <button type="button" class="paper-btn is-primary" @click="printPaper">打印 / 另存 PDF</button>
     </div>
 
@@ -127,7 +130,7 @@ async function printPaper() {
       </header>
 
       <section v-for="(p, i) in paper.problems" :key="p.id" class="paper-problem">
-        <h2 v-if="!paper.single" class="paper-problem-title"><span class="paper-label">T{{ i + 1 }}</span>{{ p.title }}</h2>
+        <h2 v-if="!paper.single" class="paper-problem-title"><span class="paper-label">{{ i + 1 }}</span>{{ p.title }}</h2>
         <div v-if="sourceOf(p.meta_tags)" class="paper-source">标签：{{ sourceOf(p.meta_tags) }}</div>
         <div v-if="p.file_io_input" class="paper-file-io">
           文件 IO：{{ p.file_io_input }} / {{ p.file_io_output }}
@@ -168,6 +171,8 @@ async function printPaper() {
 
 .paper-toolbar {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--soj-sp-8);
   max-width: 760px;
@@ -175,6 +180,8 @@ async function printPaper() {
 }
 
 .paper-btn {
+  margin-left: auto;
+  flex: none;
   padding: var(--soj-sp-8) var(--soj-sp-14);
   border: 1px solid var(--soj-ink-3);
   border-radius: 6px;

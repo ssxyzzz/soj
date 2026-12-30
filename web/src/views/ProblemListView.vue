@@ -394,6 +394,7 @@ onBeforeUnmount(() => {
         <!-- 题目表（v0.89 统一 ProblemTable 超集蓝本回归自身）：打包导出勾选 + 收藏星 +
              知识点/标签双树切换列头 + 整行点击（锁题行引导进赛事）+ 底部翻页留在页面 -->
         <ProblemTable
+          dense
           v-loading="loading"
           :rows="list"
           :selection="canExport && picking"
@@ -624,13 +625,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--soj-sp-8);
-}
-
-/* 仅压缩题库桌面行，窄屏重排和其他题目表仍用原间距。 */
-@container problems (min-width: 824px) {
-  .tbl-card :deep(.problem-table tbody td.el-table__cell) {
-    padding-block: var(--soj-sp-10);
-  }
 }
 
 /* 表格卡放开裁切（只题库页）：EP 的 .el-card 是 overflow:hidden、.el-card__body 是

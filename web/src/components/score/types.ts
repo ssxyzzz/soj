@@ -4,7 +4,7 @@ export type ScoreState = 'full' | 'partial' | 'zero' | 'untried'
 
 export interface ScoreProblemView {
   pid: number
-  label: string // T1 / T2…
+  label: string // 场内数字题序
   title: string // 真实题名（T 头 hover）
   fullScore: number
   route: string | null // 点 T 跳题；null = 不可跳

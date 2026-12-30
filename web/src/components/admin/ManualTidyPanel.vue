@@ -8,6 +8,7 @@
 // v0.62：三列编辑改 LazySelectCell——默认文本态、点格才挂 el-select（同屏 ≤1 个），
 // 替代 100 行 × 3 常驻选择器（实测挂载冻结 ~940ms 的根源；全树选项也只在编辑瞬间挂载）。
 import { computed, onMounted, ref, watch } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 import { adminApi } from '@/api'
@@ -161,11 +162,14 @@ onMounted(() => {
 <template>
   <div class="manual">
     <div class="toolbar">
-      <TipLabel tip="保存计入「已整理」水位：保存过的题下次 AI 整理（本面板上方卡片）默认跳过，勾选「重新整理已整理过的题」可重跑；翻页 / 搜索不会丢失未保存的修改" />
-      <el-input v-model="q" class="search" placeholder="搜索题号或标题" clearable />
-      <span class="muted">共 {{ total }} 题 · 每页 {{ PAGE_SIZE }} 题</span>
+      <el-input v-model="q" class="admin-search" :prefix-icon="Search" placeholder="搜索题号或标题" clearable />
+      <TipLabel
+        class="muted"
+        :label="`共 ${total} 题 · 每页 ${PAGE_SIZE} 题`"
+        tip="翻页或搜索会保留未保存的修改。已保存的题目下次默认跳过，勾选「包含已整理的题目」可重新整理。"
+      />
       <span class="spacer" />
-      <el-button type="primary" :loading="saving" :disabled="!dirtyCount" @click="savePage">
+      <el-button type="primary" size="small" :loading="saving" :disabled="!dirtyCount" @click="savePage">
         保存本页修改（{{ dirtyCount }}）
       </el-button>
     </div>
@@ -217,10 +221,9 @@ onMounted(() => {
       </el-table-column>
     </el-table>
 
-    <div class="pager-row">
-      <el-pagination
-        background
-        layout="prev, pager, next, total"
+    <div class="pager">
+      <ListPager
+        with-total
         :total="total"
         :page-size="PAGE_SIZE"
         :current-page="page"
@@ -231,21 +234,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.search {
-  width: 240px;
-}
-
 .spacer {
   flex: 1;
-}
-
-.pager-row {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--soj-sp-12);
-}
-
-.muted {
-  color: var(--el-text-color-secondary);
 }
 </style>

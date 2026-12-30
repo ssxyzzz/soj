@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -63,6 +64,35 @@ func (h *Handlers) CreateClass(c *gin.Context) {
 	ok(c, gin.H{"id": cl.ID, "name": cl.Name, "invite_code": cl.InviteCode})
 }
 
+// 以普通班级成员为准，独立于请求者的管理权限。按班分别处理重叠考试，
+// 避免一个班的锁覆盖另一个班的同题锁。复用未发布场次缓存。
+func (h *Handlers) classDifficulties(ctx context.Context, ids []int64) (map[int64]int, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	cs, es, err := h.unpublishedRounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	blocked := make(map[int64][]int64)
+	now := time.Now()
+	exclude := func(cid int64, r *repo.Contest) {
+		if r.Published || (r.Status(now) == "running" && !r.HideDuring && !r.HideMeta) {
+			return
+		}
+		for _, p := range r.Problems {
+			blocked[cid] = append(blocked[cid], p.PID)
+		}
+	}
+	for _, r := range cs {
+		exclude(0, r)
+	}
+	for _, r := range es {
+		exclude(r.ClassID, r)
+	}
+	return h.repo.ClassDifficulties(ctx, ids, blocked)
+}
+
 // ListClasses 班级列表（按视角过滤私密班）：
 //   - root/admin 全部可见；
 //   - 登录用户可见公开班 + 自己加入的私密班（带 joined 标记）；
@@ -76,7 +106,7 @@ func (h *Handlers) ListClasses(c *gin.Context) {
 	}
 	privileged := hasPerm(c, repo.PermClassViewAll)
 	mine := map[int64]bool{}
-	if logged && !privileged {
+	if logged {
 		ids, err := h.repo.MyClassIDs(c.Request.Context(), uid)
 		if err != nil {
 			fail(c, http.StatusInternalServerError, "读取班级失败")
@@ -87,21 +117,26 @@ func (h *Handlers) ListClasses(c *gin.Context) {
 		}
 	}
 	visible := make([]repo.ClassCard, 0, len(cards))
+	ids := make([]int64, 0, len(cards))
 	for _, card := range cards {
 		if card.Private && !privileged {
 			if !logged || !mine[card.ID] {
 				continue
 			}
 		}
-		if logged {
-			if privileged {
-				ok2, _ := h.repo.IsMember(c.Request.Context(), card.ID, uid)
-				card.Joined = ok2
-			} else {
-				card.Joined = mine[card.ID]
-			}
+		card.Joined = mine[card.ID]
+		if card.AssignmentCount > 0 {
+			ids = append(ids, card.ID)
 		}
 		visible = append(visible, card)
+	}
+	levels, err := h.classDifficulties(c.Request.Context(), ids)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取班级等级失败")
+		return
+	}
+	for i := range visible {
+		visible[i].Difficulty = levels[visible[i].ID]
 	}
 	// 个人视角排序（2026-10-26 v0.22）：置顶优先（pins 序）→ 已排序的已入班班（order 序）
 	// → 其余保持默认 id 序垫底；置顶/拖动仅限已入班（marks 只含成员班），非成员班不可操作。
@@ -230,7 +265,7 @@ func (h *Handlers) GetClass(c *gin.Context) {
 	resp := gin.H{
 		"id":         cl.ID,
 		"name":       cl.Name,
-		"intro":      cl.Intro, // 班级公告（Markdown，v0.8 起单一事实源）
+		"intro":      cl.Intro,     // 班级公告（Markdown，v0.8 起单一事实源）
 		"intro_html": cl.IntroHtml, // 渲染缓存（v0.30）
 		"owner_id":   cl.OwnerID,
 		"private":    cl.Private,
@@ -238,39 +273,60 @@ func (h *Handlers) GetClass(c *gin.Context) {
 		"joined":     isMember,
 		"manageable": manage,
 	}
+	// 难度与成员数据互不依赖，先验证班级可见性，再并行读取。
+	var levels map[int64]int
+	var levelErr error
+	var count int64
+	var memberErr error
+	var members []repo.ClassMember
+	concurrently(func() { levels, levelErr = h.classDifficulties(ctx, []int64{id}) }, func() {
+		if manage || privileged {
+			members, memberErr = h.repo.ListMembers(ctx, id)
+			count = int64(len(members))
+		} else {
+			count, memberErr = h.repo.CountClassMembers(ctx, id)
+		}
+	})
+	if levelErr != nil {
+		fail(c, http.StatusInternalServerError, "读取班级等级失败")
+		return
+	}
+	if d := levels[id]; d > 0 {
+		resp["difficulty"] = d
+	}
+	if memberErr == nil {
+		resp["member_count"] = count
+	}
 	// 成员表：管理视角全量；class.view.all 只读透视（v0.97.20 实现追平权限目录
 	// 文案）。邀请码不下发（v0.97.21 用户拍板：邀请码由建班人/老师负责发放，
 	// 透视者不可见）——manageable 标志仍只反映管理身份，透视者前端不出管理按钮
-	if manage || privileged {
-		members, err := h.repo.ListMembers(ctx, id)
-		if err == nil {
-			// 昵称回填（v0.91 成员表昵称列）：users 批量一次（GetUsersByIDs 索引点查），
-			// 读时回填不落快照——昵称可改，快照会陈旧（口径同 v0.75 提交记录昵称列）
-			nicks := map[int64]string{}
-			if users, err := h.repo.GetUsersByIDs(ctx, func() []int64 {
-				ids := make([]int64, 0, len(members))
-				for _, m := range members {
-					ids = append(ids, m.UID)
-				}
-				return ids
-			}()); err == nil {
-				for uid, u := range users {
-					nicks[uid] = u.Nickname
-				}
-			}
-			list := make([]gin.H, 0, len(members))
+	if (manage || privileged) && memberErr == nil {
+		// 昵称回填（v0.91 成员表昵称列）：users 批量一次（GetUsersByIDs 索引点查），
+		// 读时回填不落快照——昵称可改，快照会陈旧（口径同 v0.75 提交记录昵称列）
+		nicks := map[int64]string{}
+		if users, err := h.repo.GetUsersByIDs(ctx, func() []int64 {
+			ids := make([]int64, 0, len(members))
 			for _, m := range members {
-				memberRole := m.Role
-				if memberRole == "" {
-					memberRole = repo.ClassRoleMember
-				}
-				list = append(list, gin.H{
-					"uid": m.UID, "username": m.Uname, "role": memberRole, "joined_at": m.JoinedAt,
-					"is_owner": m.UID == cl.OwnerID, "nickname": nicks[m.UID],
-				})
+				ids = append(ids, m.UID)
 			}
-			resp["members"] = list
+			return ids
+		}()); err == nil {
+			for uid, u := range users {
+				nicks[uid] = u.Nickname
+			}
 		}
+		list := make([]gin.H, 0, len(members))
+		for _, m := range members {
+			memberRole := m.Role
+			if memberRole == "" {
+				memberRole = repo.ClassRoleMember
+			}
+			list = append(list, gin.H{
+				"uid": m.UID, "username": m.Uname, "role": memberRole, "joined_at": m.JoinedAt,
+				"is_owner": m.UID == cl.OwnerID, "nickname": nicks[m.UID],
+			})
+		}
+		resp["members"] = list
 	}
 	// 邀请码仅管理视角（v0.97.21 收回透视下发：由建班人/老师负责发放）
 	if manage {

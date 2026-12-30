@@ -18,3 +18,9 @@ export function draftToChapters(chs: ListEntryDraft[]): ListEntry[] {
     return { ...base, problems: c.problems.filter((p) => p.id != null).map((p) => p.id) }
   })
 }
+
+// 只省略与当前序号完全一致、且后面还有正文的前缀。保存和就地编辑始终用原始标题。
+export function outlineTitle(no: string, title: string) {
+  const parts = title.trim().match(/^(?:第\s*(\d+)\s*[章篇节]|(\d+(?:\.\d+)*))(?:\s+|[、：:]\s*)(.+)$/u)
+  return parts && (parts[1] ?? parts[2]) === no ? parts[3] : title
+}

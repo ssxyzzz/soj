@@ -406,7 +406,7 @@ var freshSkipFlags = []string{
 	"roundFlagsV1", "classLeaveV1", "assignmentScoreViewV1", "contestScorePermV1",
 	"sourceBackfillV1", "adminProblemViewAllV1", "objQuestionsV1",
 	"dataDownloadPermV1", "contentMdV1", "difficultyV1", "dataLayoutV2", "listManageV1",
-	"gradeNoV1", "discussCreatePermV1", "problemImportPermV1", "classEditPermV1",
+	"gradeNoV1", "discussCreatePermV1", "discussPromotePermV1", "problemImportPermV1", "classEditPermV1",
 	"shopRefundKindV1", "blessRenameV1",
 }
 
@@ -658,6 +658,16 @@ func (r *Repo) runMigrations(ctx context.Context, store testdata.Provider, users
 			return err
 		}
 		slog.Info("admin 角色已补发发讨论贴权限位（discussion.create）", "component", "boot")
+	}
+	if !flagDone("discussPromotePermV1") {
+		// 仅迁移拆分前实际持有讨论管理权的角色，尊重站点已有的授予与撤回。
+		if _, err := r.roles.UpdateMany(ctx, bson.M{"perms": PermDiscussManage},
+			bson.M{"$addToSet": bson.M{"perms": PermDiscussPromote}}); err != nil {
+			return err
+		}
+		if err := setFlag("discussPromotePermV1"); err != nil {
+			return err
+		}
 	}
 	if !flagDone("problemImportPermV1") {
 		// v0.74：批量导入题目权限位自 problem.create 严格拆分（新位 problem.import），

@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import SubStatus from '@/components/SubStatus.vue'
 import { useListener } from '@/composables/useWindowListener'
 import type { SimHint, SimPair, SimRep, SimResult, SimScopeQuery } from '@/types'
+import { problemPath } from '@/utils/study'
 import { fmtDate } from '@/utils/format'
 
 import SimNotice from './SimNotice.vue'
@@ -12,6 +13,12 @@ import SimPairDialog from './SimPairDialog.vue'
 import SimSignalDialog from './SimSignalDialog.vue'
 
 const props = defineProps<{ scope: SimScopeQuery; result: SimResult; loading: boolean }>()
+function problemHref(pid: number) {
+  const { kind, round, id } = props.scope
+  const origin = kind === 'assignment' ? kind : round
+  return problemPath(pid, origin && { kind: origin, id })
+}
+
 const emit = defineEmits<{ filter: [min: number] }>()
 const tab = ref<'groups' | 'signals'>('groups')
 // 窄屏纵向列出同一对提交，避免最后一列的复核入口落在横向滚动区外。
@@ -174,7 +181,7 @@ function onCancelled(sid: number) {
         <div class="dim small coverage">{{ coverage }}共 {{ result.pairs.length }} 对达到当前阈值。</div>
         <div v-for="g in groupRows" :key="g.gid" class="grp">
           <div class="grp-head">
-            <router-link :to="`/problems/${g.pid}`" target="_blank" class="mono pid">P{{ g.pid }}</router-link>
+            <router-link :to="problemHref(g.pid)" target="_blank" class="mono pid">P{{ g.pid }}</router-link>
             <button type="button" class="grp-toggle" :aria-expanded="openGroups.has(g.gid)" @click="toggleGroup(g.gid)">
               <span class="grp-members">{{ g.members.map((m) => m.uname).join('、') }}</span>
               <span class="grp-sim">{{ g.members.length }} 人 · 最高 {{ pctOf(g.maxSim) }}%</span>
@@ -249,7 +256,7 @@ function onCancelled(sid: number) {
             <div class="who">
               <b>{{ reps[row.rep].uname }}</b>
               <span class="mono dim">#{{ reps[row.rep].sid }}</span>
-              <router-link :to="`/problems/${reps[row.rep].pid}`" target="_blank" class="mono pid">
+              <router-link :to="problemHref(reps[row.rep].pid)" target="_blank" class="mono pid">
                 P{{ reps[row.rep].pid }}
               </router-link>
               <SubStatus :status="reps[row.rep].status" />
@@ -272,7 +279,7 @@ function onCancelled(sid: number) {
             <template #default="{ row }">
               <div class="who">
                 <span class="mono">#{{ reps[row.rep]?.sid }}</span>
-                <router-link :to="`/problems/${reps[row.rep]?.pid}`" target="_blank" class="mono pid">
+                <router-link :to="problemHref(reps[row.rep]?.pid)" target="_blank" class="mono pid">
                   P{{ reps[row.rep]?.pid }}
                 </router-link>
                 <SubStatus :status="reps[row.rep]?.status" />

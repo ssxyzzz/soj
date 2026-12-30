@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import MainLayout from '@/layouts/MainLayout.vue'
+import { authApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 // 视图全部懒加载（v0.28 打包批）：主包只留布局/框架/公共依赖，重页面（管理后台/
@@ -16,6 +17,17 @@ declare module 'vue-router' {
   }
 }
 
+// 题目的子页面沿用同一来源前缀。刷新、新标签、直接访问都不依赖浏览器历史。
+const studyRoots = {
+  list: 'lists/:lid',
+  assignment: 'assignments/:aid',
+  exam: 'exams/:examId',
+  contest: 'contests/:contestId',
+  pk: 'classes/:classId/pk/:raceId',
+} as const
+const problemOrigins = Object.entries(studyRoots)
+const discussEditor = () => import('@/views/DiscussEditorView.vue')
+
 const router = createRouter({
   history: createWebHistory(),
   // URL 即状态（v0.39）：后退/前进恢复上次滚动位置，新导航回顶
@@ -23,6 +35,8 @@ const router = createRouter({
     // v0.82.1 题单详情页滚动由页面级快照接管（展开态恢复后再精确定位；vue-router 的
     // savedPosition 是浏览器陈旧位置，会异步覆盖页面 nextTick 的恢复——ego 实锤 2000 被冲成 31268）
     if (_to.name === 'list-detail') return false
+    // 同页切换筛选或页签只替换查询参数，保留当前视口与键盘焦点。
+    if (_to.path === _from.path && ['lists', 'classes', 'class-detail', 'contests', 'user-profile', 'settings'].includes(String(_to.name))) return false
     return savedPosition ?? { top: 0 }
   },
   routes: [
@@ -42,6 +56,33 @@ const router = createRouter({
           name: 'discuss',
           component: () => import('@/views/DiscussView.vue'),
           meta: { title: '讨论', requiresAuth: true },
+        },
+        {
+          path: 'discuss/new',
+          name: 'discuss-new',
+          component: discussEditor,
+          meta: { title: '发起讨论', requiresAuth: true },
+        },
+        {
+          path: 'problems/:pid(\\d+)/discuss/new',
+          name: 'problem-discuss-new',
+          component: discussEditor,
+          props: true,
+          meta: { title: '发起题目讨论', requiresAuth: true },
+        },
+        {
+          path: 'contests/:cid(\\d+)/discuss/new',
+          name: 'contest-discuss-new',
+          component: discussEditor,
+          props: true,
+          meta: { title: '发起比赛讨论', requiresAuth: true },
+        },
+        {
+          path: 'discuss/:tid(\\d+)/edit',
+          name: 'discuss-edit',
+          component: discussEditor,
+          props: true,
+          meta: { title: '编辑话题', requiresAuth: true },
         },
         {
           path: 'discuss/:tid',
@@ -72,6 +113,32 @@ const router = createRouter({
           name: 'list-detail',
           component: () => import('@/views/ListDetailView.vue'),
           meta: { title: '题单', requiresAuth: true },
+        },
+        ...problemOrigins.flatMap(([origin, root]) => [
+          {
+            path: root + '/problems/:id/solution',
+            name: origin + '-problem-solution',
+            component: () => import('@/views/ProblemSolutionView.vue'),
+            meta: { title: '题解', requiresAuth: true },
+          },
+          {
+            path: root + '/problems/:id/edit',
+            name: origin + '-problem-edit',
+            component: () => import('@/views/ProblemEditView.vue'),
+            meta: { title: '编辑题目', requiresAuth: true },
+          },
+        ]),
+        {
+          path: studyRoots.list + '/problems/:id',
+          name: 'list-problem',
+          component: () => import('@/views/ProblemDetailView.vue'),
+          meta: { title: '题单题目', requiresAuth: true },
+        },
+        {
+          path: studyRoots.pk + '/problems/:id',
+          name: 'pk-problem',
+          component: () => import('@/views/ProblemDetailView.vue'),
+          meta: { title: '课堂 PK 题目', requiresAuth: true },
         },
         {
           path: 'problems/create',
@@ -125,7 +192,7 @@ const router = createRouter({
           meta: { title: '比赛' },
         },
         {
-          path: 'contests/:id/problems/:pid',
+          path: studyRoots.contest + '/problems/:id',
           name: 'contest-problem',
           component: () => import('@/views/ContestProblemView.vue'),
           meta: { title: '赛题' },
@@ -140,7 +207,7 @@ const router = createRouter({
           // 作业做题专属路由（v0.77）：面包屑 + 切题统一头，与比赛/考试做题页形态对齐；
           // 复用 ProblemDetailView（题段参数沿用 :id，作业段 :aid 区分）。
           // 可见性后端把门（作业详情非班级成员 403 → 前端降级普通题页）
-          path: 'assignments/:aid/problems/:id',
+          path: studyRoots.assignment + '/problems/:id',
           name: 'assignment-problem',
           component: () => import('@/views/ProblemDetailView.vue'),
           meta: { title: '作业题目' },
@@ -152,7 +219,7 @@ const router = createRouter({
           meta: { title: '考试' },
         },
         {
-          path: 'exams/:id/problems/:pid',
+          path: studyRoots.exam + '/problems/:id',
           name: 'exam-problem',
           component: () => import('@/views/ExamProblemView.vue'),
           meta: { title: '考题' },
@@ -253,6 +320,12 @@ const router = createRouter({
       props: { kind: 'problem' },
       meta: { title: '导出试卷', requiresAuth: true },
     },
+    ...problemOrigins.filter(([origin]) => origin !== 'contest').map(([origin, root]) => ({
+      path: '/' + root + '/problems/:id/challenge',
+      name: origin + '-problem-challenge',
+      component: () => import('@/views/ChallengeView.vue'),
+      meta: { title: '挑战模式', requiresAuth: true },
+    })),
     {
       path: '/problems/:id/challenge',
       name: 'problem-challenge',
@@ -269,7 +342,7 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to, from) => {
   // 与请求身份同一来源（pinia store，每标签页一份内存态）：
   // 直接读共享 localStorage 会拿到其他标签页登录的账号，守卫与请求判权不一致
   const userStore = useUserStore()
@@ -280,8 +353,16 @@ router.beforeEach((to) => {
       return { path: '/login', query: { redirect: to.fullPath } }
     }
   }
-  if (to.meta.requiresAdmin && !userStore.canAdmin) {
-    return { path: '/' }
+  if (to.meta.requiresAdmin) {
+    // 直达 /admin 先核对当前授权，避免按上次登录时的权限挂载面板。
+    if (!from.meta.requiresAdmin) {
+      try {
+        if (!userStore.syncAccess(await authApi.me())) return { path: '/' }
+      } catch {
+        return { path: '/' }
+      }
+    }
+    if (!userStore.canAdmin) return { path: '/' }
   }
   // 通用权限位守卫：requiresPerm 为权限位 id（如 problem.create）
   if (to.meta.requiresPerm && !userStore.can(to.meta.requiresPerm as string)) {

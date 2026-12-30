@@ -7,8 +7,10 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -275,7 +277,7 @@ func TestClassEditPerms(t *testing.T) {
 		t.Fatal("class.edit.all 应可管理任意班级（含他人班）")
 	}
 	_, body := doJSON(r, "GET", "/api/classes/9", jiaowu, "")
-		data := body["data"].(map[string]any)
+	data := body["data"].(map[string]any)
 	if data["invite_code"] != "ab12" {
 		t.Fatalf("edit.all 管理视角应下发邀请码，got %v", data["invite_code"])
 	}
@@ -296,5 +298,79 @@ func TestClassEditPerms(t *testing.T) {
 	}
 	if got := f.classPatches[10].Name; got == nil || *got != "教务代管" {
 		t.Fatalf("edit.all 编辑应落 patch，got %+v", f.classPatches[10])
+	}
+}
+
+func (f *fakeRepo) CountClassMembers(ctx context.Context, id int64) (int64, error) {
+	list, err := f.ListMembers(ctx, id)
+	return int64(len(list)), err
+}
+
+func (f *fakeRepo) ClassDifficulties(_ context.Context, ids []int64, restricted map[int64][]int64) (map[int64]int, error) {
+	out := map[int64]int{}
+	for _, id := range ids {
+		for _, a := range f.assignments {
+			if a.ClassID != id {
+				continue
+			}
+			for _, pid := range a.Problems {
+				if slices.Contains(restricted[0], pid) || slices.Contains(restricted[id], pid) {
+					continue
+				}
+				if p := f.problems[pid]; p != nil && !p.Hidden && p.Difficulty > out[id] {
+					out[id] = p.Difficulty
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestClassLevelPublicDifficulty(t *testing.T) {
+	f := &fakeRepo{problems: map[int64]*repo.Problem{}, assignments: map[int64]*repo.Assignment{}}
+	for i := int64(1); i <= 7; i++ {
+		f.problems[i] = &repo.Problem{ID: i, Difficulty: int(i), Hidden: i == 7}
+	}
+	for i := int64(1); i <= 2; i++ {
+		f.assignments[i] = &repo.Assignment{ClassID: i, Problems: []int64{1, 2, 3, 4, 5, 6, 7}}
+	}
+	now := time.Now()
+	makeRound := func(id int64) *repo.Contest {
+		return &repo.Contest{Start: now.Add(-time.Hour), End: now.Add(time.Hour), Problems: []repo.ContestProblem{{PID: id}}}
+	}
+	future, hidden, ongoing, meta, after := makeRound(6), makeRound(5), makeRound(2), makeRound(3), makeRound(4)
+	future.Start = now.Add(time.Minute)
+	hidden.HideDuring = true
+	meta.HideMeta = true
+	meta.ClassID = 1
+	after.End = now.Add(-time.Minute)
+	f.unpubContests = []*repo.Contest{future, hidden, ongoing, after}
+	f.exams = []*repo.Exam{meta}
+	h := &Handlers{repo: f}
+	levels, err := h.classDifficulties(context.Background(), []int64{1, 2})
+	if err != nil || levels[1] != 2 || levels[2] != 3 {
+		t.Fatalf("levels=%v err=%v", levels, err)
+	}
+}
+
+func TestAssignmentCardProgressUsesVisibleProblems(t *testing.T) {
+	f := baseFake()
+	f.roles["inspector"] = &repo.Role{ID: "inspector", Perms: []string{repo.PermClassViewAll}}
+	f.problems[2] = &repo.Problem{ID: 2, Hidden: true}
+	f.problems[3] = &repo.Problem{ID: 3}
+	f.problems[4] = &repo.Problem{ID: 4}
+	f.problems[5] = &repo.Problem{ID: 5}
+	f.bestScores = map[int64]int{2: 100, 3: 100, 4: 60, 5: 100}
+	f.assignments[1] = &repo.Assignment{ID: 1, ClassID: 9, Problems: []int64{2, 3, 4, 5, 99}}
+	f.unpubContests = []*repo.Contest{{ID: 12, Start: time.Now().Add(time.Hour), Problems: []repo.ContestProblem{{PID: 5}}}}
+	h := newTestHandlers(f)
+	token := f.addUser(h, 123, "viewer", "inspector", 0)
+	code, body := doJSON(classEngine(h), "GET", "/api/classes/9/assignments", token, "")
+	if code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	row := body["data"].(map[string]any)["list"].([]any)[0].(map[string]any)
+	if row["problem_count"] != float64(2) || row["solved"] != float64(1) {
+		t.Fatalf("unexpected row %v", row)
 	}
 }

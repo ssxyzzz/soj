@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { contestDisplay } from '@/utils/contestDisplay'
-import { usePolling } from '@/composables/usePolling'
-import { RouterLink, useRouter } from 'vue-router'
+import { Plus } from 'lucide-vue-next'
+import { useRoundClock } from '@/composables/useRoundClock'
+import { useStudyFilters } from '@/composables/useStudyFilters'
+import StudyActivity from '@/components/study/StudyActivity.vue'
+import StudyToolbar from '@/components/study/StudyToolbar.vue'
+import { compareRounds, nextBoundary } from '@/utils/study'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
 import { contestApi } from '@/api'
@@ -11,14 +15,14 @@ import RailCard from '@/components/RailCard.vue'
 import ProblemPicker from '@/components/ProblemPicker.vue'
 import SwitchRow from '@/components/SwitchRow.vue'
 import { useUserStore } from '@/stores/user'
-import { fmtShort } from '@/utils/format'
+import RoundReminder from '@/components/study/RoundReminder.vue'
 import type { ContestListItem, PickedProblem } from '@/types'
 
 const router = useRouter()
 const userStore = useUserStore()
 
 const list = ref<ContestListItem[]>([])
-const loading = ref(false)
+const loading = ref(true)
 const showCreate = ref(false)
 const creating = ref(false)
 const form = ref({
@@ -33,59 +37,36 @@ const form = ref({
   hideMeta: true,
 })
 
-const running = computed(() => list.value.filter((c) => c.status === 'running'))
-const scheduled = computed(() => list.value.filter((c) => c.status === 'scheduled'))
-
-// v0.19 三期（v3-full 比赛页）：seg 分段过滤 + 横条卡片行（替换双表格）
-const seg = ref<'all' | 'running' | 'scheduled' | 'ended'>('all')
-const segLabel: Record<typeof seg.value, string> = {
-  all: '全部',
-  running: '进行中',
-  scheduled: '即将开始',
-  ended: '已结束',
-}
-const filtered = computed(() =>
-  seg.value === 'all' ? list.value : list.value.filter((c) => c.status === seg.value),
-)
-
-// v3 副列「我的赛程 · 下一场」：最近一场未开赛比赛的倒计时（每秒刷新；无待开赛事不渲染卡）
-// usePolling（v0.29）：后台标签页自动暂停、卸载自清
-const now = ref(Date.now())
-const clock = usePolling(() => {
-  now.value = Date.now()
-}, 1000)
-const nextContest = computed(() =>
-  [...scheduled.value].sort((a, b) => +new Date(a.start) - +new Date(b.start))[0] ?? null,
-)
-const countdown = computed(() => {
-  const c = nextContest.value
-  if (!c) return ''
-  const ms = +new Date(c.start) - now.value
-  if (ms <= 0) return '即将开赛'
-  const sec = Math.floor(ms / 1000)
-  const days = Math.floor(sec / 86400)
-  const hh = String(Math.floor((sec % 86400) / 3600)).padStart(2, '0')
-  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0')
-  const ss = String(sec % 60).padStart(2, '0')
-  return days > 0 ? `${days} 天 ${hh} : ${mm} : ${ss}` : `${hh} : ${mm} : ${ss}`
-})
-onMounted(() => {
-  load()
-  clock.start()
+const filters = [
+  { value: 'all', label: '全部' },
+  { value: 'running', label: '进行中' },
+  { value: 'scheduled', label: '未开始' },
+  { value: 'ended', label: '已结束' },
+]
+const { scope, query } = useStudyFilters(filters.map(f => f.value))
+const running = computed(() => list.value.filter(c => c.status === 'running'))
+const scheduled = computed(() => list.value.filter(c => c.status === 'scheduled'))
+const filtered = computed(() => {
+  const kw = query.value.trim().toLowerCase()
+  return list.value.filter(c => (scope.value === 'all' || c.status === scope.value)
+    && c.title.toLowerCase().includes(kw))
 })
 
+const nextContest = computed(() => running.value[0] ?? scheduled.value[0])
+const now = useRoundClock(() => nextBoundary(list.value), load)
+onMounted(load)
 
 async function load() {
-  loading.value = true
+  loading.value = !list.value.length
   try {
-    list.value = await contestApi.list()
+    list.value = (await contestApi.list()).sort(compareRounds)
   } finally {
     loading.value = false
   }
 }
 
 async function create() {
-  if (!form.value.title.trim() || form.value.range.length !== 2) {
+  if (!form.value.title.trim() || form.value.range?.length !== 2) {
     ElMessage.warning('请填写比赛名称与起止时间')
     return
   }
@@ -116,77 +97,50 @@ async function create() {
   }
 }
 
-function openContest(c: ContestListItem) {
-  router.push(`/contests/${c.id}`)
-}
-
 </script>
 
 <template>
-  <PageShell>
-      <div class="page-head">
-        <div class="kicker">CONTESTS</div>
-        <h1 class="page-title">比赛<small>{{ running.length }} 场进行中 · {{ scheduled.length }} 场待开赛</small></h1>
+  <PageShell aside-id="study-tools">
+    <div class="page-head">
+      <div class="head">
+        <div class="kicker">Contests</div>
+        <StudyRailLink :label="userStore.can('contest.bank.create') ? '比赛管理' : nextContest ? '赛事提醒' : '比赛说明'" />
       </div>
+      <h1 class="page-title">比赛<small>共 {{ list.length }} 场比赛 · {{ running.length }} 场进行中 · {{ scheduled.length }} 场未开始</small></h1>
+    </div>
 
-      <!-- v3-full：全局 .soj-seg 分段 + 横条卡片行 -->
-      <div class="soj-seg page-seg">
-        <button
-          v-for="(label, key) in segLabel"
-          :key="key"
-          :class="{ on: seg === key }"
-          @click="seg = key as typeof seg"
-        >
-          {{ label }}
-        </button>
-      </div>
-
-      <div v-loading="loading">
-        <el-empty v-if="!filtered.length" description="这里还没有比赛" :image-size="60" />
-        <div v-else class="crowd">
-          <div v-for="c in filtered" :key="c.id" class="card crow" @click="openContest(c)">
-            <span class="contest-state" :class="c.status">{{ contestDisplay[c.status].label }}</span>
-            <div class="grow">
-              <h3><RouterLink :to="`/contests/${c.id}`" class="clink" @click.stop>{{ c.title }}</RouterLink></h3>
-              <div class="meta">{{ fmtShort(c.start) }} ~ {{ fmtShort(c.end) }} · {{ c.problem_count }} 题</div>
-            </div>
-            <el-button
-              :type="contestDisplay[c.status].type"
-              style="flex: none"
-              @click.stop="openContest(c)"
-            >
-              {{ contestDisplay[c.status].action }}
-            </el-button>
-          </div>
-        </div>
-      </div>
+    <StudyToolbar
+      v-model="scope" v-model:query="query" :filters="filters" :matches="filtered.length"
+      label="比赛状态" placeholder="搜索比赛名称"
+    />
+    <div v-loading="loading" class="activities">
+      <el-empty v-if="!loading && !filtered.length" :description="list.length ? '没有符合条件的比赛' : '暂无比赛'" :image-size="70">
+        <el-button v-if="list.length" size="small" @click="query = ''; scope = 'all'">查看全部比赛</el-button>
+      </el-empty>
+      <StudyActivity
+        v-for="c in filtered" :key="c.id" kind="contest" :to="`/contests/${c.id}`"
+        :title="c.title" :status="c.status" :start="c.start" :end="c.end" :total="c.problem_count"
+      />
+    </div>
 
     <template #aside>
       <RailCard v-if="userStore.can('contest.bank.create')" class="aside-card">
         <template #title>
-          <TipLabel label="赛事管理" tip="从题库挑选赛题成场；创建后可在详情页调整题目与各项设置" />
+          <TipLabel label="比赛管理" tip="从题库挑选赛题，创建后可在比赛详情页调整题目与设置" />
         </template>
-        <el-button type="primary" class="rail-action" @click="showCreate = true">新建比赛</el-button>
+        <el-button type="primary" class="rail-action study-icon-button" @click="showCreate = true"><Plus :size="16" />新建比赛</el-button>
       </RailCard>
 
-      <RailCard v-if="nextContest" :title="`下一场 · ${nextContest.title}`" class="aside-card">
-        <div class="soj-countdown">{{ countdown }}</div>
-        <p class="hint center">{{ fmtShort(nextContest.start) }} 开赛</p>
-      </RailCard>
-
-      <RailCard title="赛制与锁题" class="aside-card">
-        <div class="dim rule-text">
-          <p>· OI 赛制：赛时正常评测但不出分，只记录提交次数；</p>
-          <p>· 每题满分 100，编程题按测试点 / 子任务计分，客观题按题给分；</p>
-          <p>· 赛后统一出榜，按总分排名；</p>
-          <p>· 比赛期间锁题：请进入比赛详情页提交。</p>
-        </div>
+      <RoundReminder v-if="nextContest" :round="nextContest" kind="contest" :now="now" />
+      <RailCard title="比赛说明" class="aside-card">
+        <p class="study-rail-note">比赛期间请从赛场进入题目并提交。每题取最高分，总分决定排名。</p>
+        <p class="study-rail-note">成绩是否实时可见、赛后何时公开，以每场比赛的设置为准。</p>
       </RailCard>
     </template>
   </PageShell>
 
-  <el-dialog v-model="showCreate" title="创建主题库比赛" width="960" top="5vh">
-    <el-form label-position="top">
+  <el-dialog v-model="showCreate" title="新建比赛" width="960" top="5vh">
+    <el-form label-position="top" class="teaching-form">
       <el-form-item label="比赛名称" required>
         <el-input v-model="form.title" maxlength="64" />
       </el-form-item>
@@ -246,84 +200,3 @@ function openContest(c: ContestListItem) {
     </template>
   </el-dialog>
 </template>
-
-<style scoped>
-/* 全局 .soj-seg 已接管形态，这里只补页面下边距 */
-.page-seg {
-  margin-bottom: var(--soj-sp-16);
-}
-
-/* v3 横条卡片行 */
-.crowd {
-  display: flex;
-  flex-direction: column;
-  gap: var(--soj-sp-12);
-}
-
-.crow {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-16);
-  padding: var(--soj-sp-16) var(--soj-sp-20);
-  cursor: pointer;
-  transition:
-    transform 0.18s,
-    box-shadow 0.18s;
-}
-
-.crow:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--soj-shadow-card-hover);
-}
-
-.crow h3 {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--soj-fs-16);
-  font-weight: var(--soj-fw-heavy);
-  color: var(--soj-heading);
-  letter-spacing: -0.2px;
-}
-
-.crow .meta {
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-3);
-  margin-top: var(--soj-sp-4);
-}
-
-.crow .grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.hint {
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-3);
-  line-height: 1.7;
-  margin: var(--soj-sp-10) 0 0;
-}
-
-.hint.center {
-  text-align: center;
-  margin-top: var(--soj-sp-8);
-}
-
-.rule-text p {
-  margin: 0 0 var(--soj-sp-6);
-  line-height: 1.6;
-}
-
-@media (max-width: 768px) {
-  .crow {
-    flex-wrap: wrap;
-  }
-
-  .crow .grow {
-    flex: 1 0 65%;
-  }
-
-  .crow > .el-button {
-    margin-left: auto;
-  }
-}
-</style>

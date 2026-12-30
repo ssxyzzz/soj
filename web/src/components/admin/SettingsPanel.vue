@@ -38,7 +38,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-tabs :model-value="tab" class="settings-tabs" @tab-change="switchTab">
+  <el-tabs :model-value="tab" class="admin-tabs" @tab-change="switchTab">
     <el-tab-pane v-for="t in tabs" :key="t" :name="t" :label="TAB_LABELS[t]" />
   </el-tabs>
 
@@ -47,10 +47,3 @@ onMounted(() => {
   <SettingsDiscussPanel v-else-if="tab === 'discuss'" />
   <SettingsAccountPanel v-else-if="tab === 'account'" />
 </template>
-
-<style scoped>
-/* 与等级设置双页签同款形制（LevelPanel .levels-tabs） */
-.settings-tabs {
-  margin-bottom: var(--soj-sp-14);
-}
-</style>

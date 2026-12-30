@@ -58,7 +58,11 @@ export function usePolling(
 
   async function tick() {
     if (stopped || running) return
-    if (document.hidden && !opts?.background) return
+    if (document.hidden && !opts?.background) {
+      // 本次 timeout 已触发，释放句柄，回到前台时才能立即补一拍。
+      timer = null
+      return
+    }
     running = true
     let keep = true
     try {

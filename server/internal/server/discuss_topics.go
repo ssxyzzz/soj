@@ -115,8 +115,8 @@ func (h *Handlers) CreateGlobalDiscuss(c *gin.Context) {
 		Scope: repo.DiscussScopeGlobal, ScopeID: 0, UID: uid,
 		Kind: b.Kind, Title: strings.TrimSpace(b.Title), Content: b.Content,
 		RelatedPids: b.RelatedPids, ListID: b.ListID, TagID: b.TagID,
-		Bounty:     b.Bounty,
-		CreatedAt:  now, UpdatedAt: now, LastActiveAt: now,
+		Bounty:    b.Bounty,
+		CreatedAt: now, UpdatedAt: now, LastActiveAt: now,
 	}
 	if t.RelatedPids == nil {
 		t.RelatedPids = []int64{}
@@ -159,7 +159,7 @@ func (h *Handlers) ListProblemDiscuss(c *gin.Context) {
 		items = append(items, topicJSON(t, users, liked, true))
 	}
 	ok(c, gin.H{
-		"list":   items, "total": total,
+		"list": items, "total": total,
 		"locked": false,
 	})
 }
@@ -417,28 +417,35 @@ func (h *Handlers) GetDiscussTopic(c *gin.Context) {
 		return
 	}
 
-	isOrganizer := false
+	var contest *discussContestGate
+	var source gin.H
+	replyBlocked := ""
 	switch t.Scope {
 	case repo.DiscussScopeProblem:
-		if _, okG := h.problemDiscussGate(c, t.ScopeID); !okG {
-			return
-		}
-	case repo.DiscussScopeContest:
-		gate, okG := h.contestDiscussGate(c, t.ScopeID)
+		gate, okG := h.problemDiscussGate(c, t.ScopeID)
 		if !okG {
 			return
 		}
-		isOrganizer = gate.Organizer
-		// 赛时私密提问：仅作者与组织者可见（404 不泄露存在性）；赛后全量公开
-		if t.Private && !gate.Ended && t.UID != uid && !gate.Organizer {
-			fail(c, http.StatusNotFound, "话题不存在")
+		// 讨论闸门已剔除无权查看隐藏题或赛时锁题的访问者。
+		source = gin.H{"title": gate.Problem.Title, "difficulty": gate.Problem.EffDifficulty()}
+	case repo.DiscussScopeContest:
+		gate, okG := h.contestTopicGate(c, t, uid)
+		if !okG {
 			return
+		}
+		contest = gate
+		source = gin.H{"title": gate.Round.Title, "start": gate.Round.Start, "end": gate.Round.End, "status": gate.Round.Status(time.Now())}
+		if !gate.Organizer && t.UID != uid && (t.Private || gate.Running) {
+			replyBlocked = "当前不能回复此话题"
 		}
 	case repo.DiscussScopeGlobal:
 		// 关闭 = 全不可读；临时锁定只封发帖入口，历史帖保留可读（通知深链不 404）
 		if !s.DiscussGlobalOpen() {
 			fail(c, http.StatusForbidden, "讨论区已关闭")
 			return
+		}
+		if s.DiscussGlobalLocked {
+			replyBlocked = "讨论区已临时锁定"
 		}
 	}
 
@@ -462,15 +469,40 @@ func (h *Handlers) GetDiscussTopic(c *gin.Context) {
 	replies := append(tops, children...)
 	uids := authorUIDsReplies(replies)
 	uids = append(uids, t.UID)
-	users := h.discussAuthors(c.Request.Context(), uids)
-	topicLiked, _ := h.repo.LikedDiscussTargets(c.Request.Context(), uid, "topic", []int64{tid})
 	replyIDs := make([]int64, 0, len(replies))
 	for _, r := range replies {
 		replyIDs = append(replyIDs, r.ID)
 	}
-	replyLiked, _ := h.repo.LikedDiscussTargets(c.Request.Context(), uid, "reply", replyIDs)
+	// 按本页作者批量补充公开展示信息，回复和楼中楼共用，避免逐楼查询。
+	ctx := c.Request.Context()
+	var users map[int64]repo.User
+	var levels map[int64]int
+	var topicLiked, replyLiked map[int64]bool
+	concurrently(
+		func() { users = h.discussAuthors(ctx, uids) },
+		func() { levels = h.levelMapFor(ctx, uids) },
+		func() { topicLiked, _ = h.repo.LikedDiscussTargets(ctx, uid, "topic", []int64{tid}) },
+		func() { replyLiked, _ = h.repo.LikedDiscussTargets(ctx, uid, "reply", replyIDs) },
+	)
+	addBadge := func(item gin.H, id int64) {
+		if u, exists := users[id]; exists {
+			if u.QQAvatar && u.QQ != "" {
+				item["avatar_url"] = qqAvatarURL(u.QQ)
+			}
+			if level, found := levels[id]; found {
+				item["level"] = level
+			}
+		}
+	}
 
 	tj := topicJSON(t, users, topicLiked, true)
+	addBadge(tj, t.UID)
+	if source != nil {
+		tj["source"] = source
+	}
+	if replyBlocked != "" {
+		tj["reply_blocked"] = replyBlocked
+	}
 	tj["content"] = t.Content
 	tj["content_html"] = t.ContentHtml
 	if t.Deleted {
@@ -479,14 +511,17 @@ func (h *Handlers) GetDiscussTopic(c *gin.Context) {
 		tj["title"] = "该帖已删除"
 	}
 	canManage := hasPerm(c, repo.PermDiscussManage)
-	tj["can_edit"] = t.UID == uid && !t.Deleted
+	tj["can_edit"] = canEditDiscussTopic(c, t, uid) && !(t.Scope == repo.DiscussScopeGlobal && s.DiscussGlobalLocked)
 	tj["can_manage"] = canManage
 	tj["can_accept"] = t.UID == uid && t.Scope == repo.DiscussScopeProblem && !t.Deleted
-	tj["is_organizer"] = isOrganizer
+	tj["can_promote"] = canPromoteDiscussion(c, t, contest)
+	tj["is_organizer"] = contest != nil && contest.Organizer
 
 	items := make([]gin.H, 0, len(replies))
 	for _, r := range replies {
-		items = append(items, replyJSON(r, users, replyLiked))
+		item := replyJSON(r, users, replyLiked)
+		addBadge(item, r.UID)
+		items = append(items, item)
 	}
 	resp := gin.H{
 		"topic":       tj,
@@ -498,11 +533,9 @@ func (h *Handlers) GetDiscussTopic(c *gin.Context) {
 	ok(c, resp)
 }
 
-// UpdateDiscussTopic PATCH /api/discuss/:tid —— 作者编辑（保「已编辑」痕迹）。
-// 写入闸与发帖同口径（v0.103 安全加固批，见 discussEditGate）：此前只查「是作者、未删除」，
-// 被禁言者与无发帖权限位者都能借编辑旧帖继续发布内容。
+// UpdateDiscussTopic 编辑主帖并保留原作者，跨作者的成功修改另记安全日志。
 func (h *Handlers) UpdateDiscussTopic(c *gin.Context) {
-	uid, _, _, logged := currentUser(c)
+	uid, uname, _, logged := currentUser(c)
 	if !logged {
 		fail(c, http.StatusUnauthorized, "未登录")
 		return
@@ -513,10 +546,6 @@ func (h *Handlers) UpdateDiscussTopic(c *gin.Context) {
 	}
 	t, err := h.repo.GetDiscussTopic(c.Request.Context(), tid)
 	if respondRepoErr(c, err, "话题不存在", "读取话题失败") {
-		return
-	}
-	if t.UID != uid {
-		fail(c, http.StatusForbidden, "只能编辑自己发布的话题")
 		return
 	}
 	if t.Deleted {
@@ -539,6 +568,9 @@ func (h *Handlers) UpdateDiscussTopic(c *gin.Context) {
 		strings.TrimSpace(b.Title), b.Content, b.Kind, b.RelatedPids, b.ListID, b.TagID); err != nil {
 		fail(c, http.StatusInternalServerError, "保存失败")
 		return
+	}
+	if t.UID != uid {
+		h.securityLog(c, repo.SecDiscussEdit, uid, uname, fmt.Sprintf("编辑讨论话题 #%d（原作者 uid=%d）", tid, t.UID))
 	}
 	ok(c, gin.H{"updated": tid})
 }

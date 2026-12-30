@@ -14,11 +14,11 @@ import { pushActive, useTopic } from '@/composables/useEventStream'
 import CopyButton from '@/components/CopyButton.vue'
 import MdView from '@/components/MdView.vue'
 import { useUserStore } from '@/stores/user'
-import { copyText } from '@/utils/clipboard'
 import { BACKUP_DOWNLOAD_LIMIT_BYTES, BACKUP_DOWNLOAD_URL } from '@/types'
 import type { BackupStatus, TaskPushEvent } from '@/types'
 
 const userStore = useUserStore()
+const canRun = computed(() => userStore.can('backup.run'))
 
 // 使用说明的渲染缓存（v0.53 渲染收口）：写死 md 常量经 /api/render 渲一次，
 // 模块级缓存——同会话重开面板零请求；失败留空（面板主体功能不受影响）
@@ -125,7 +125,7 @@ const poll = usePolling(async () => {
 
 useTopic('task', (raw) => {
   const ev = raw as unknown as TaskPushEvent
-  if (ev.job !== 'backup') return
+  if (!canRun.value || ev.job !== 'backup') return
   void loadBackup().then(() => announceTerminal())
 })
 
@@ -216,9 +216,6 @@ async function downloadArchive(filename: string) {
   }
 }
 
-onMounted(loadBackup)
-onMounted(loadGuide) // 使用说明渲染缓存（v0.53 渲染收口：md 常量经 /api/render 渲一次）
-
 const backupModeMeta: Record<string, { label: string; type: 'info' | 'warning' | 'success'; desc: string }> = {
   uninitialized: {
     label: '尚未备份过',
@@ -268,25 +265,21 @@ function downloadKey() {
   URL.revokeObjectURL(a.href)
 }
 
-async function copyKey() {
-  copyText(offlineKey.value)
-}
-
-onMounted(loadBackup)
+onMounted(() => {
+  void loadBackup()
+  if (canRun.value) void loadGuide()
+})
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>数据备份</span>
-        <template v-if="userStore.can('backup.run')">
-          <el-button v-if="jobRunning" type="warning" plain @click="cancelBackup">取消备份</el-button>
-          <el-button v-else type="primary" :loading="backingUp" @click="runBackup">
-            立即备份（服务器留存）
-          </el-button>
-        </template>
-      </div>
+  <AdminCard :title="canRun ? '数据备份' : '备份密钥管理'" :tip="canRun ? '文件保留在服务器。完成后可下载，较大的归档需从服务器取回。' : undefined">
+    <template #actions>
+      <template v-if="canRun">
+        <el-button v-if="jobRunning" type="warning" plain @click="cancelBackup">取消备份</el-button>
+        <el-button v-else type="primary" :loading="backingUp" @click="runBackup">
+          立即备份
+        </el-button>
+      </template>
     </template>
     <div v-loading="backupLoading">
       <!-- 状态一行条：模式 + 三类最近备份时间 + 巡检红灯（2026-10-26 精简排版） -->
@@ -298,11 +291,11 @@ onMounted(loadBackup)
         >
           {{ backupModeMeta[backupStatus.mode]?.label ?? backupStatus.mode }}
         </el-tag>
-        <span v-if="backupStatus?.last_backup_at" class="muted">
+        <span v-if="canRun && backupStatus?.last_backup_at" class="muted">
           上次备份 {{ new Date(backupStatus.last_backup_at).toLocaleString() }}
         </span>
-        <span v-else class="muted">还没有备份过</span>
-        <template v-if="backupStatus?.last_db_at || backupStatus?.last_media_at">
+        <span v-else-if="canRun" class="muted">还没有备份过</span>
+        <template v-if="canRun && (backupStatus?.last_db_at || backupStatus?.last_media_at)">
           <span class="muted">
             每日库备
             <template v-if="backupStatus?.last_db_at">{{ new Date(backupStatus.last_db_at).toLocaleString() }}</template>
@@ -314,10 +307,10 @@ onMounted(loadBackup)
             <template v-else>未开启</template>
           </span>
         </template>
-        <el-tag v-if="dbBackupStale" type="danger" size="small">库备超 25 小时——自动备份可能没在跑</el-tag>
+        <el-tag v-if="canRun && dbBackupStale" type="danger" size="small">库备已超过 25 小时，请检查自动备份</el-tag>
       </div>
       <!-- 备份任务行（v0.26 任务化）：进行中常驻提示；终态给出产物下载入口 -->
-      <div v-if="jobState" class="job-row">
+      <div v-if="canRun && jobState" class="job-row">
         <template v-if="jobState.state === 'running'">
           <el-tag type="primary" size="small">备份进行中（{{ jobState.tier }}）</el-tag>
           <span class="muted">开始于 {{ new Date(jobState.started_at).toLocaleString() }}，万题数据打包可能需要几分钟</span>
@@ -340,17 +333,17 @@ onMounted(loadBackup)
           <span class="muted">{{ jobState.error }}</span>
         </template>
       </div>
-      <p class="backup-desc">{{ backupModeMeta[backupStatus?.mode ?? 'uninitialized']?.desc }}</p>
-      <div v-if="userStore.can('backup.keys') && backupStatus?.mode !== 'tier1'" class="backup-actions">
+      <p v-if="backupStatus" class="backup-desc">
+        {{ !canRun && backupStatus.mode === 'uninitialized' ? '首次备份时可自动生成密钥，也可先设置离线钥匙。' : backupModeMeta[backupStatus.mode]?.desc }}
+      </p>
+      <div v-if="userStore.can('backup.keys') && backupStatus && backupStatus.mode !== 'tier1'" class="backup-actions">
         <el-button @click="enableOfflineKey">
-          升级为离线钥匙（更安全，推荐）
+          升级为离线钥匙
         </el-button>
       </div>
 
-      <el-divider content-position="center">
-        <span class="section-title">如何恢复</span>
-      </el-divider>
-      <div class="tips">
+      <h3 v-if="canRun" class="section-title">如何恢复</h3>
+      <div v-if="canRun" class="tips">
         <div class="cmd-line">
           <code>./scripts/restore.sh soj-backup-xxxx.v1.tar.age --pull-key</code>
           <CopyButton text="./scripts/restore.sh soj-backup-xxxx.v1.tar.age --pull-key" />
@@ -363,7 +356,7 @@ onMounted(loadBackup)
       </div>
 
       <!-- 使用说明：文案写死，参考手册定位，默认折叠（2026-10-26 精简排版） -->
-      <el-collapse class="guide-collapse">
+      <el-collapse v-if="canRun" class="guide-collapse">
         <el-collapse-item name="guide">
           <template #title>
             <span class="section-title">使用说明（备份了什么 / 自动备份 / 本机查看）</span>
@@ -411,8 +404,8 @@ onMounted(loadBackup)
         class="mono"
         spellcheck="false"
       />
-      <div class="key-actions">
-        <el-button size="small" @click="copyKey">复制</el-button>
+      <div class="key-actions button-row">
+        <CopyButton :text="offlineKey" />
         <el-button size="small" @click="downloadKey">下载 .txt</el-button>
         <span class="key-warning">建议：存进密码管理器 + 打印一份纸质离线保存，不要只留在服务器上</span>
       </div>
@@ -423,7 +416,7 @@ onMounted(loadBackup)
         </el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
@@ -443,6 +436,7 @@ onMounted(loadBackup)
 /* 备份任务行（v0.26）：状态徽章 + 提示/下载链接，窄屏自动换行 */
 .job-row {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--soj-sp-12);
   flex-wrap: wrap;
@@ -481,6 +475,7 @@ onMounted(loadBackup)
 
 .key-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-8);
   margin-top: var(--soj-sp-10);

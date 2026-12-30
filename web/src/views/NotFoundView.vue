@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
-
-const router = useRouter()
+import PageCrumbs from '@/components/PageCrumbs.vue'
 </script>
 
 <template>
-  <!-- v3-full .nf：居中渐变大字 404 + 说明 + 回首页主钮 -->
   <div class="page">
     <div class="nf">
       <div class="code">404</div>
       <div class="msg">页面不存在或已被移除</div>
-      <el-button type="primary" size="large" @click="router.push('/')">回到首页</el-button>
+      <PageCrumbs :items="[{ label: '首页', to: '/' }, { label: '页面不存在' }]" />
     </div>
   </div>
 </template>

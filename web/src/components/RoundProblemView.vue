@@ -1,12 +1,13 @@
 <script setup lang="ts">
-// 比赛/考试做题页共享组件（v0.5.4 ① 合并，原 ContestProblemView/ExamProblemView 94→97% 同构）。
-// 差异仅三处：文案（比赛/考试）、详情页路由前缀（/contests|/exams）、加载失败回退
-// （比赛回赛事页、考试回班级列表）——全部由 kind 派生。
-import { computed, onMounted, ref, watch } from 'vue'
+// 考试与比赛共用场次题面。考试公开后学生使用普通练习模式，沿用原场次导航。
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Clock3 } from 'lucide-vue-next'
 
 import { contestApi, examApi, problemApi, type RoundKind } from '@/api'
+import { problemPath, roundBoundary, scopedProblemPath } from '@/utils/study'
+import { useRoundClock } from '@/composables/useRoundClock'
 import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
 import { useImmersiveMode } from '@/composables/useImmersiveMode'
@@ -15,6 +16,9 @@ import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import AllCodesDialog from '@/components/problem/AllCodesDialog.vue'
 import ProblemStatement from '@/components/problem/ProblemStatement.vue'
+import RoundCountdown from '@/components/study/RoundCountdown.vue'
+import RoundScheduleBadge from '@/components/study/RoundScheduleBadge.vue'
+import { roundCrumbs } from '@/utils/crumbs'
 import ProblemHeadCard from '@/components/problem/cards/ProblemHeadCard.vue'
 import ProblemMaintainCard from '@/components/problem/cards/ProblemMaintainCard.vue'
 import ProblemVideoDialog from '@/components/problem/cards/ProblemVideoDialog.vue'
@@ -24,7 +28,7 @@ import MySubmissionsMiniCard from '@/components/problem/cards/MySubmissionsMiniC
 import ObjectiveAnswer from '@/components/ObjectiveAnswer.vue'
 import ObjectiveSolutionCard from '@/components/ObjectiveSolutionCard.vue'
 import SubmitDialog from '@/components/SubmitDialog.vue'
-import { fmtDate, isQueueStatus } from '@/utils/format'
+import { isQueueStatus } from '@/utils/format'
 import { useUserStore } from '@/stores/user'
 import type {
   ContestDetail, ContestMySubmission, ObjectiveAnswer as ObjAnswer, ProblemDetail, Submission, SubPushEvent,
@@ -41,20 +45,12 @@ const userStore = useUserStore()
 const api = computed(() => (props.kind === 'exam' ? examApi : contestApi))
 const name = computed(() => (props.kind === 'exam' ? '考试' : '比赛'))
 const roundBase = computed(() => `/${props.kind}s`)
-// 统一头面包屑段（v0.77）：考试两段（班级可点回班级）/比赛一段（不挂班级）；末段=
-// 当前题目名；「返回xx」按钮随旧头退役（拍板②）
-const crumbItems = computed(() => {
-  const items: { label: string; to?: string }[] = []
-  if (props.kind === 'exam' && round.value?.class_id && round.value.class_name) {
-    items.push({ label: round.value.class_name, to: `/classes/${round.value.class_id}` })
-  }
-  if (round.value) items.push({ label: round.value.title, to: `${roundBase.value}/${round.value.id}` })
-  if (problem.value) items.push({ label: problem.value.title })
-  return items
-})
-
 const round = ref<ContestDetail | null>(null)
 const problem = ref<ProblemDetail | null>(null)
+const crumbItems = computed(() => {
+  if (!round.value || !problem.value) return []
+  return [...roundCrumbs(props.kind, round.value), { label: problem.value.title }]
+})
 const loading = ref(true)
 const mine = ref<ContestMySubmission[]>([])
 const revealed = ref(false)
@@ -79,23 +75,18 @@ const submitting = ref(false)
 // 所有代码入口：题库全量可见人群（admin/root）在赛事做题页也可查看，普通参与者维持无此入口
 const canViewOthers = computed(() => userStore.can('problem.view.all'))
 
-const roundId = computed(() => Number(route.params.id))
-const pid = computed(() => Number(route.params.pid))
+const ProblemDetailView = defineAsyncComponent(() => import('@/views/ProblemDetailView.vue'))
+const review = ref(false)
+const roundId = computed(() => Number(props.kind === 'exam' ? route.params.examId : route.params.contestId))
+const pid = computed(() => Number(route.params.id))
+const origin = computed(() => ({ kind: props.kind, id: roundId.value }))
 const running = computed(() => round.value?.status === 'running')
 // 榜单入口（用户拍板）：比赛/考试结束后全员可见本题全部提交（原「所有代码」仅 admin
 // 恒显且赛时也开——赛时不下开防作弊，admin 赛时看代码走管理面）
 const ended = computed(() => round.value?.status === 'ended')
-const statusText = computed(() => {
-  switch (round.value?.status) {
-    case 'running': return '进行中'
-    case 'scheduled': return '未开始'
-    default: return '已结束'
-  }
-})
-
-// 加载失败回退：比赛回赛事页；考试回班级列表（考试路由不在主导航）
+// 加载失败时回到所属场次。
 function fallbackRoute(): string {
-  return props.kind === 'exam' ? '/classes' : `${roundBase.value}/${roundId.value}`
+  return `${roundBase.value}/${roundId.value}`
 }
 
 // 赛事优先级（v0.7.3）：考试题被主题库比赛收录（隐藏期覆盖赛前/赛中/赛后）时，
@@ -113,7 +104,10 @@ let loadVersion = 0
 async function load() {
   const version = ++loadVersion
   const current = pid.value
+  const scope = roundId.value
   loading.value = true
+  problem.value = null
+  review.value = false
   showMine.value = false
   revealed.value = false
   mine.value = []
@@ -125,7 +119,7 @@ async function load() {
       problemApi.detail(pid.value),
       loadMine(), // 自带 try/catch 不外抛，失败仅清列表
     ])
-    if (version !== loadVersion || pid.value !== current) return
+    if (version !== loadVersion || pid.value !== current || roundId.value !== scope) return
     round.value = rd
     problem.value = p
     const toContest = contestSupersede()
@@ -133,15 +127,16 @@ async function load() {
       router.replace(toContest)
       return
     }
-    // 考试彻底结束（已发布，锁已解除）：题目交还题库，学生入口回题库题目页
-    // （被比赛覆盖的情形已在上面先进比赛）；组织者留在考试上下文看本场明细
-    if (props.kind === 'exam' && round.value?.published && !round.value.is_organizer) {
-      router.replace(`/problems/${pid.value}`)
+    if (!rd.problems?.some(item => item.id === current)) {
+      problem.value = null
+      router.replace(fallbackRoute())
       return
     }
+    // 成绩公开后允许学生普通练习，URL 与导航仍属于本场，且不能向已结束的考试提交。
+    review.value = props.kind === 'exam' && rd.published && !rd.is_organizer
   } catch (err) {
     // 隐藏期 404 也带锁信息（failData）：被比赛覆盖时同样引导进比赛，而不是弹回
-    if (version !== loadVersion || pid.value !== current) return
+    if (version !== loadVersion || pid.value !== current || roundId.value !== scope) return
     const lock = (err as Error & { data?: { locked?: boolean; lock_kind?: string; contest_id?: number } })?.data
     if (props.kind === 'exam' && lock?.locked && lock.lock_kind === 'contest' && lock.contest_id) {
       router.replace(`/contests/${lock.contest_id}/problems/${pid.value}`)
@@ -172,7 +167,8 @@ async function loadMine() {
 
 function goProblem(targetPid: number) {
   if (targetPid === pid.value) return
-  router.push(`${roundBase.value}/${roundId.value}/problems/${targetPid}`)
+  const row = round.value?.problems?.find(p => p.id === targetPid)
+  if (row) router.push(scopedProblemPath(row, origin.value))
 }
 
 // 递交入口（提交/在线编程）只属于进行中的比赛；参赛者在未开始/已结束的场次
@@ -208,6 +204,10 @@ async function handleObjectiveSubmit(answers: ObjAnswer[]) {
 }
 
 async function handleSubmit(lang: string, code: string) {
+  if (!running.value) {
+    ElMessage.warning(`${name.value}未在进行中，代码已保留`)
+    return
+  }
   submitting.value = true
   try {
     const r = await api.value.submit(roundId.value, pid.value, lang, code)
@@ -275,6 +275,21 @@ function pollRevealed(sid: number) {
   if (!pushActive.value) revealedPoll.restart()
 }
 
+// 跨过场次时间点仅更新可见性和个人记录。保留当前题面、工作台实例和输入。
+const changeAt = computed(() => roundBoundary(round.value))
+const now = useRoundClock(() => changeAt.value, async () => {
+  const version = loadVersion
+  const data = await api.value.detail(roundId.value)
+  if (version !== loadVersion || data.id !== roundId.value) return
+  if (data.result_hidden) {
+    revealed.value = false
+    showSubmitDetail.value = false
+    showMine.value = false
+  }
+  round.value = data
+  await loadMine()
+})
+
 onMounted(load)
 
 // 同题不同场次也要重新取数，不能沿用上一场的公开状态或草稿。
@@ -287,18 +302,21 @@ watch([roundId, pid], () => {
 </script>
 
 <template>
-  <div v-loading="loading">
-      <!-- v0.79 题面专注模式：stmtFocus 时独立头与右栏让位，题面铺满。
-           v0.80 用户拍板：统一头卡收进主列（不再 standalone 横跨全宽），副列留给功能卡；
-           v0.90 收编 ProblemHeadCard（与题库/作业做题页同一实现），meta=时间段+状态、sub=OI 赛制提示 -->
+  <ProblemDetailView v-if="review && round && problem" :review="{ round, problem }" />
+  <div v-else v-loading="loading">
+      <!-- 专注模式下隐藏头卡和副列，保留题面。 -->
       <PageShell v-if="round && problem" :hide-aside="stmtFocus">
       <ProblemHeadCard v-if="!stmtFocus" :crumbs="crumbItems" :problem-ids="(round.problems ?? []).map((p) => p.id)" :current-pid="pid" @select="goProblem">
         <template #meta>
-          <span class="rtime">{{ fmtDate(round.start) }} ~ {{ fmtDate(round.end) }}</span>
-          <span class="sub-status" :class="running ? 'blue' : 'gray'"><span class="dot" :class="running ? 'blue' : 'gray'"></span>{{ statusText }}</span>
+          <div v-if="!ended" class="round-clock">
+            <Clock3 :size="15" aria-hidden="true" />
+            <span>{{ running ? '剩余' : kind === 'exam' ? '距开考' : '距开赛' }}</span>
+            <RoundCountdown compact :ms="changeAt - now" :running="running" />
+          </div>
+          <RoundScheduleBadge :round="round" />
         </template>
         <template v-if="!revealed" #sub>
-          <span class="rtime">OI 赛制：赛时只记录提交次数，不出分</span>
+          <span class="result-note">当前只记录提交，成绩暂未公开</span>
         </template>
       </ProblemHeadCard>
 
@@ -387,7 +405,7 @@ watch([roundId, pid], () => {
             <el-button v-if="problem.solution_video_url" style="width: 100%" @click="showVideo = true">
               视频讲解
             </el-button>
-            <el-button v-if="problem.can_view_solutions" style="width: 100%" @click="router.push(`/problems/${pid}/solution`)">
+            <el-button v-if="problem.can_view_solutions" style="width: 100%" @click="router.push(problemPath(pid, origin, 'solution'))">
               文字题解
             </el-button>
           </div>
@@ -437,8 +455,23 @@ watch([roundId, pid], () => {
 </template>
 
 <style scoped>
-/* v3 .rtime：--soj-fs-12 弱化说明（头卡 meta/sub 插槽内容，样式随定义方作用域） */
-.rtime {
+.round-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--soj-sp-6);
+  color: var(--soj-ink-3);
+  font-size: var(--soj-fs-14);
+  white-space: nowrap;
+}
+
+.round-clock span { font-size: var(--soj-fs-13); }
+
+@container (max-width: 280px) {
+  .round-clock { gap: var(--soj-sp-4); }
+  .round-clock, .round-clock span { font-size: var(--soj-fs-12); }
+}
+
+.result-note {
   font-size: var(--soj-fs-12);
   color: var(--soj-ink-3);
 }

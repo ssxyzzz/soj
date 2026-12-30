@@ -26,16 +26,16 @@ import type { TaskPushEvent, TidyApplyItem, TidyHistoryBatch, TidyHistoryDetail,
 // 模式卡（v0.49 双模式 + v0.92 历史第三卡）：AI整理（建议流）/ 手动整理（直改流）/ 整理历史（回看）
 const MODE_META = {
   ai: {
-    label: 'AI整理',
-    desc: '综合 = 难度+知识点一次判读（五源共享一次外呼，全库整理外呼减半）；来源 = 标题规则重挂。只产建议不写库，预览勾选确认后才应用。',
+    label: 'AI 整理',
+    desc: '先生成建议，勾选并确认后才会修改题库。',
   },
   manual: {
     label: '手动整理',
-    desc: '分页题目表（每页 100 题）直接手改难度 / 知识点 / 来源标签，保存即写库并计入已整理水位，不经 AI。',
+    desc: '逐题编辑难度、知识点和来源标签，保存后计为已整理。',
   },
   history: {
     label: '整理历史',
-    desc: 'AI 确认应用与手动整理保存的每一批次都留痕：谁、何时、逐题从什么改成什么，可追溯可审计。',
+    desc: '按批次查看操作人、时间和每道题的改动。',
   },
 } as const
 
@@ -51,16 +51,16 @@ const diffOptions = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, label: `D
 const KIND_META = {
   combo: {
     label: '综合',
-    desc: '难度+知识点一次判读（五源共享一次外呼，搜索一次，全库整理外呼减半）：难度对照锚点表、知识点对照知识树层级锚点+难度锚点档位校准（逐字一致、父级自动补链、低级可行只标低级、一题多解同档才都标）。输出整体解析失败则两维都不出建议。',
+    desc: 'AI 同时判断难度和知识点，按难度说明与知识树校准，自动补齐上级知识点。解析失败时不生成建议。',
   },
   meta: {
     label: '来源标签',
-    desc: '纯规则零 AI：重跑标题方括号解析（年份/地区/来源名）对齐来源树重挂，树外孤儿 ID 清除；标题无线索的题只列出不动。',
+    desc: '根据题名中的年份、地区和来源匹配标签，清理失效引用。没有线索的题保持原样，不调用 AI。',
   },
 } as const
 
 const kind = ref<keyof typeof KIND_META>('combo')
-const redo = ref(false) // 重新整理已整理过的题（默认只整理未整理的，断点续整）
+const redo = ref(false) // 包含已整理的题目（默认只整理未整理的，断点续整）
 const rangeFrom = ref<number | undefined>() // 题号范围下界（含；空 = 全库）
 const rangeTo = ref<number | undefined>() // 题号范围上界（含；空 = 全库）
 const starting = ref(false)
@@ -571,36 +571,32 @@ onMounted(async () => {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>题库整理</span>
-        <el-button v-if="running" type="warning" plain @click="cancelTidy">取消整理</el-button>
-        <el-button v-else-if="done" type="primary" plain @click="discardResults">发起新整理</el-button>
-      </div>
+  <AdminCard title="题库整理">
+    <template #actions>
+      <el-button v-if="running" type="warning" plain @click="cancelTidy">取消整理</el-button>
+      <el-button v-else-if="done" type="primary" plain @click="discardResults">发起新整理</el-button>
     </template>
 
-    <!-- 发起区：模式卡（AI整理 / 手动整理 / 整理历史）+ AI 三类任务卡。任务进行中或已有
+    <!-- 发起区：模式卡（AI 整理 / 手动整理 / 整理历史）+ 综合与来源标签两类任务。任务进行中或已有
          结果待处置时收起（结果属于「当次任务当次处置」，弃置结果后回到这里） -->
     <template v-if="!running && (!status || status.state === 'idle')">
       <div class="mode-cards">
-        <div
+        <button
           v-for="(m, k) in MODE_META"
           :key="k"
           class="kind-card mode-card"
           :class="{ on: mode === k }"
-          role="button"
-          tabindex="0"
+          type="button"
+          :aria-pressed="mode === k"
           @click="mode = k"
-          @keydown.enter="mode = k"
         >
-          <div class="kc-title">{{ m.label }}</div>
-          <div class="kc-desc">{{ m.desc }}</div>
-        </div>
+          <span class="kc-title">{{ m.label }}</span>
+          <span class="kc-desc">{{ m.desc }}</span>
+        </button>
       </div>
       <!-- 整理历史（v0.92）：批次列表 + 点开逐题明细 -->
       <template v-if="mode === 'history'">
-        <el-table :data="histList" size="small" v-loading="histLoading">
+        <el-table :data="histList" size="small" v-loading="histLoading" empty-text="暂无整理记录">
           <el-table-column prop="id" label="批次" width="70" />
           <el-table-column label="时间" width="170">
             <template #default="{ row }">{{ new Date(row.at).toLocaleString() }}</template>
@@ -632,17 +628,15 @@ onMounted(async () => {
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="histTotal > HIST_PAGE_SIZE" class="pager-row">
-          <el-pagination
-            background
-            layout="prev, pager, next, total"
+        <div v-if="histTotal > HIST_PAGE_SIZE" class="pager">
+          <ListPager
+            with-total
             :total="histTotal"
             :page-size="HIST_PAGE_SIZE"
             :current-page="histPage"
             @current-change="(p: number) => { histPage = p; void loadHistory() }"
           />
         </div>
-        <el-empty v-if="!histLoading && !histTotal" description="还没有整理记录——AI 确认应用或手动整理保存后自动留痕" :image-size="72" />
 
         <!-- 单批明细：逐题 old→new（名字快照，树改版不影响回看） -->
         <el-dialog v-model="detailShow" :title="histDetail ? `批次 #${histDetail.id} · ${histDetail.by_name} · ${new Date(histDetail.at).toLocaleString()}` : '批次明细'" width="760px">
@@ -667,25 +661,20 @@ onMounted(async () => {
       </template>
       <template v-else-if="mode === 'ai'">
         <div class="kind-cards">
-          <div
+          <button
             v-for="(m, k) in KIND_META"
             :key="k"
             class="kind-card"
             :class="{ on: kind === k }"
-            role="button"
-            tabindex="0"
+            type="button"
+            :aria-pressed="kind === k"
             @click="kind = k"
-            @keydown.enter="kind = k"
           >
-            <div class="kc-title">{{ m.label }}</div>
-            <div class="kc-desc">{{ m.desc }}</div>
-          </div>
+            <span class="kc-title">{{ m.label }}</span>
+            <span class="kc-desc">{{ m.desc }}</span>
+          </button>
         </div>
         <div class="run-row">
-          <el-button type="primary" :loading="starting" @click="runTidy">
-            开始整理（{{ KIND_META[kind].label }}）
-          </el-button>
-          <el-checkbox v-model="redo">重新整理已整理过的题</el-checkbox>
           <span class="range-box">
             <span class="muted">题号</span>
             <el-input-number v-model="rangeFrom" :min="1" :controls="false" placeholder="起始" class="range-input" />
@@ -693,7 +682,10 @@ onMounted(async () => {
             <el-input-number v-model="rangeTo" :min="1" :controls="false" placeholder="结束" class="range-input" />
             <span class="muted">留空 = 全库</span>
           </span>
-          <TipLabel tip="默认只整理未整理过的（已应用的自动排除，从后继续）；可指定题号范围只扫部分题；只产建议不写库，勾选确认后才应用" />
+          <el-checkbox v-model="redo">包含已整理的题目</el-checkbox>
+          <el-button type="primary" :loading="starting" @click="runTidy">
+            开始整理（{{ KIND_META[kind].label }}）
+          </el-button>
         </div>
       </template>
       <ManualTidyPanel v-else />
@@ -733,7 +725,7 @@ onMounted(async () => {
 
     <!-- 结果差异表 -->
     <template v-if="done && suggestions.length">
-      <div class="result-bar">
+      <div class="result-bar button-row">
         <span class="muted">
           已勾选 <b>{{ selectedCount }}</b>/{{ suggestionTotal }} 题{{ pageLabel }}
           <template v-if="jobKind === 'combo' && (selAdd.size || selRm.size)"> · 新增 {{ selAdd.size }} · 移除 {{ selRm.size }}</template>
@@ -765,7 +757,7 @@ onMounted(async () => {
         :data="tableRows"
         size="small"
       >
-        <el-table-column width="42" label="">
+        <el-table-column width="54" label="">
           <template #header>
             <el-tooltip content="勾选 = 应用时写难度（建议值或改判值）" placement="top">
               <span class="muted">难度</span>
@@ -885,10 +877,9 @@ onMounted(async () => {
       </el-table>
 
       <!-- 分页器（v0.49 服务端分页；v0.94.1 每页条数可调）：只拉当前页切片，翻页/换条数勾选清空（当前页独立语义） -->
-      <div v-if="suggestionTotal > pageSizeOptions[0]" class="pager-row">
-        <el-pagination
-          background
-          layout="sizes, prev, pager, next, total"
+      <div v-if="suggestionTotal > pageSizeOptions[0]" class="pager">
+        <ListPager
+          with-total
           :total="suggestionTotal"
           :page-sizes="pageSizeOptions"
           :page-size="pageSize"
@@ -910,24 +901,29 @@ onMounted(async () => {
     >
       <span class="muted">
         {{ jobKind === 'combo' ? '这些题难度与知识点都已应用过整理' : '这些题已应用过整理' }}，默认不再进任务。
-        如需全量重跑：点右上角「发起新整理」→ 勾选「重新整理已整理过的题」→ 重新开始。
+        如需全量重跑：点右上角「发起新整理」→ 勾选「包含已整理的题目」→ 重新开始。
       </span>
     </el-alert>
     <div v-else-if="done && !suggestionTotal" class="muted" style="padding: var(--soj-sp-12) 0">
       本次任务没有产出任何建议（{{ status?.error || (rangeLabel ? `${rangeLabel} 内没有待整理的题` : '题库为空，或在产出第一条建议前被取消') }}）。
     </div>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.head {
-  gap: var(--soj-sp-12); /* 全局 .head 之上的增量：行距 sp-12（全局默认 sp-8） */
+.kind-cards,
+.mode-cards {
+  display: grid;
+  gap: var(--soj-sp-12);
 }
 
 .kind-cards {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--soj-sp-12);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mode-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: var(--soj-sp-16);
 }
 
 /* 综合表合列（v0.94.1 去横向滚动）：难度「现→建议」同行排布；知识点「现/＋/－」三行堆叠 */
@@ -969,41 +965,42 @@ onMounted(async () => {
   min-width: 0;
 }
 
-/* 模式卡（v0.49 双模式；v0.92 三卡）：AI整理 / 手动整理 / 整理历史，嵌在任务卡上方 */
-.mode-cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--soj-sp-12);
-  margin-bottom: var(--soj-sp-12);
-}
-
-.pager-row {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--soj-sp-12);
-}
-
 .kind-card {
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--soj-sp-6);
+  text-align: left;
+  font: inherit;
+  color: var(--soj-heading);
+  background: var(--soj-card);
+  border: 1px solid var(--soj-line-2);
+  border-radius: var(--el-border-radius-base);
   padding: var(--soj-sp-12) var(--soj-sp-14);
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.kind-card:focus-visible {
+  outline: 2px solid var(--soj-blue);
+  outline-offset: 2px;
+}
+
+.kind-card:hover {
+  border-color: var(--soj-blue-line);
 }
 
 .kind-card.on {
-  border-color: var(--el-color-primary);
-  box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+  color: var(--soj-blue);
+  background: var(--soj-blue-soft);
+  border-color: var(--soj-blue);
 }
 
 .kc-title {
-  font-weight: var(--soj-fw-emphasis);
-  margin-bottom: var(--soj-sp-6);
+  font-weight: var(--soj-fw-bold);
 }
 
 .kc-desc {
-  color: var(--el-text-color-secondary);
-  font-size: var(--soj-fs-13); /* --soj-fs-secondary 未定义，原兜底 13px 即 fs-13 */
+  color: var(--soj-ink-2);
+  font-size: var(--soj-fs-13);
   line-height: 1.6;
 }
 
@@ -1015,8 +1012,13 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 
+.run-row .el-button {
+  margin-left: auto;
+}
+
 .range-box {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-6);
 }
@@ -1027,12 +1029,13 @@ onMounted(async () => {
 
 .progress-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-14);
 }
 
 .prog {
-  flex: 1;
+  flex: 1 1 200px;
 }
 
 .state-alert {
@@ -1084,18 +1087,14 @@ onMounted(async () => {
   font-family: var(--font-mono);
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
-
-.muted {
-  color: var(--el-text-color-secondary);
-}
-
-/* 窄屏：任务卡纵排（面板内非整页，≤992px 收为一列；模式卡两列够放不动） */
-@media (max-width: 992px) {
+@media (max-width: 680px) {
+  .mode-cards,
   .kind-cards {
     grid-template-columns: 1fr;
+  }
+
+  .range-input {
+    width: 76px;
   }
 }
 </style>

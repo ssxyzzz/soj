@@ -1,79 +1,34 @@
 <script setup lang="ts">
-// 话题详情页（v0.24）：三区话题的统一落地页（通知深链直达）。
-// 题内话题给「返回本题」，比赛话题给「返回比赛」，全站话题给「返回讨论区」。
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import PageShell from '@/components/PageShell.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import DiscussTopicDetail from '@/components/discuss/DiscussTopicDetail.vue'
-import { discussApi } from '@/api'
+import { discussCrumbs } from '@/utils/crumbs'
 import type { DiscussTopic } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
-const topic = ref<DiscussTopic | null>(null)
-
 const tid = computed(() => Number(route.params.tid))
 
-const backRoute = computed(() => {
-  const t = topic.value
-  if (!t) return '/discuss'
-  if (t.scope === 'problem') return `/problems/${t.scope_id}`
-  if (t.scope === 'contest') return `/contests/${t.scope_id}`
-  return '/discuss'
-})
-const backLabel = computed(() => {
-  const t = topic.value
-  if (t?.scope === 'problem') return '返回本题'
-  if (t?.scope === 'contest') return '返回比赛'
-  return '返回讨论区'
-})
+// 复用主楼已读取的所属区域，避免导航单独再拉一次话题详情。
+function topicCrumbs(topic: DiscussTopic | null) {
+  const scope = topic?.scope ?? 'global'
+  const crumbs = discussCrumbs(scope, topic?.scope_id ?? 0, topic?.source?.title)
+  const label = scope === 'problem' ? '题目讨论' : scope === 'contest' ? '比赛讨论' : '话题详情'
+  return [...crumbs, { label }]
+}
 
-watch(
-  tid,
-  async (v) => {
-    if (!Number.isInteger(v) || v <= 0) {
-      router.replace('/discuss')
-      return
-    }
-    try {
-      const r = await discussApi.detail(v)
-      topic.value = r.topic
-    } catch {
-      topic.value = null
-    }
-  },
-  { immediate: true },
-)
+const valid = computed(() => Number.isInteger(tid.value) && tid.value > 0)
+watch(valid, ok => {
+  if (!ok) router.replace('/discuss')
+}, { immediate: true })
 </script>
 
 <template>
-  <PageShell>
-    <div class="page-head">
-      <div class="kicker">DISCUSS</div>
-      <h1 class="page-title">
-        话题
-        <small v-if="topic">
-          {{
-            topic.scope === 'problem'
-              ? `题目讨论 · 来自 P${topic.scope_id}`
-              : topic.scope === 'contest'
-                ? `比赛讨论 · 来自 C${topic.scope_id}`
-                : '学习分享区'
-          }}
-        </small>
-        <small v-else>加载中…</small>
-      </h1>
-    </div>
-    <DiscussTopicDetail :key="tid" :tid="tid" />
-    <div class="dtv-back">
-      <el-button text @click="router.push(backRoute)">← {{ backLabel }}</el-button>
-    </div>
-  </PageShell>
+  <DiscussTopicDetail v-if="valid" :key="tid" :tid="tid">
+    <template #heading="{ topic }">
+      <PageCrumbs :items="topicCrumbs(topic)" />
+    </template>
+  </DiscussTopicDetail>
 </template>
-
-<style scoped>
-.dtv-back {
-  margin-top: var(--soj-sp-16);
-}
-</style>

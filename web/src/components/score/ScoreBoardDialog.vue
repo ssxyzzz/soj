@@ -2,10 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { useMediaQuery } from '@/composables/useWindowListener'
 import UserNameLevel from '@/components/UserNameLevel.vue'
 
 import ScoreCell from './ScoreCell.vue'
 import type { ScoreBoardView, ScoreCellView, ScoreProblemView, ScoreRowView } from './types'
+
+const compact = useMediaQuery('(max-width: 640px)')
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +37,10 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const scoreTip = computed(() => {
+  const legend = '绿色满分 · 橙色部分分 · 红色零分'
+  return props.board?.canInspect ? `点击分数格查看提交明细。${legend}` : legend
+})
 
 // 客户端分页（v0.63 挂载冻结扫尾批）：全参赛者 × 全题矩阵一次挂载在百人场次 =
 // 行×题个 ScoreCell 组件实例 + 每题列表头 tooltip，弹窗打开即冻结——50 行/页封顶，
@@ -89,11 +96,11 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
   >
     <template #header>
-      <TipLabel :label="title" tip="点击分数格可查看该题对应提交；绿色满分 · 橙色部分分 · 红色零分" />
+      <TipLabel :label="title" :tip="scoreTip" />
     </template>
-    <div class="toolbar">
+    <div class="toolbar score-tools">
       <span class="dim">共 {{ board?.rows.length ?? 0 }} 人 · {{ board?.problems.length ?? 0 }} 题</span>
-      <span class="actions">
+      <span class="actions button-row">
         <el-button size="small" :loading="loading" @click="emit('refresh')">刷新</el-button>
         <el-button
           v-if="canExport"
@@ -116,15 +123,25 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
         :row-class-name="rowClass as never"
         class="score-table"
       >
-        <el-table-column label="排名" width="60" align="center" fixed="left">
+        <!-- 小屏只固定一列，给横向滚动的逐题分数留出空间。 -->
+        <el-table-column v-if="compact" label="选手 / 总分" width="150" fixed="left">
+          <template #default="{ row }">
+            <UserNameLevel class="compact-user" :name="row.name" :level="row.level" :me="row.uid === myUid" :uid="row.uid" />
+            <div class="compact-score">
+              <span v-if="row.rank != null" class="dim">#{{ row.rank }}</span>
+              <span class="total">{{ row.total }} 分</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column v-else label="排名" width="60" align="center" fixed="left">
           <template #default="{ row }">{{ row.rank ?? '—' }}</template>
         </el-table-column>
-        <el-table-column label="昵称" min-width="190" fixed="left">
+        <el-table-column v-if="!compact" label="昵称" min-width="190" fixed="left">
           <template #default="{ row }">
             <UserNameLevel :name="row.name" :level="row.level" :me="row.uid === myUid" :uid="row.uid" />
           </template>
         </el-table-column>
-        <el-table-column label="总分" width="64" align="center" fixed="left">
+        <el-table-column v-if="!compact" label="总分" width="84" align="center" fixed="left">
           <template #default="{ row }"><span class="total">{{ row.total }}</span></template>
         </el-table-column>
         <el-table-column
@@ -136,7 +153,7 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
           class-name="prob-col"
         >
           <template #header>
-            <el-tooltip :content="p.title" placement="top" :show-after="200">
+            <el-tooltip :content="`P${p.pid} ${p.title}`" placement="top" :show-after="200">
               <el-link v-if="p.route" type="primary" @click="goProblem(p)">
                 {{ p.label }}
               </el-link>
@@ -154,10 +171,9 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
       </el-table>
       <el-empty v-else description="暂无成绩" :image-size="60" />
       <!-- 分页（v0.63）：50 行/页封顶挂载；已自动定位到「我」所在页 -->
-      <div v-if="(board?.rows.length ?? 0) > PAGE" class="pager-row">
-        <el-pagination
-          background
-          layout="prev, pager, next, total"
+      <div v-if="(board?.rows.length ?? 0) > PAGE" class="pager">
+        <ListPager
+          with-total
           :total="board?.rows.length ?? 0"
           :page-size="PAGE"
           :current-page="page"
@@ -169,8 +185,7 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
 </template>
 
 <style scoped>
-/* 全局 .toolbar 之上的增量：两端对齐（不换行工具条） */
-.toolbar {
+.score-tools {
   justify-content: space-between;
 }
 
@@ -180,7 +195,7 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
   gap: var(--soj-sp-8);
 }
 
-/* T1/T2 默认不铺下划线，悬停再提示可点（密集表头降低视觉噪音） */
+/* 数字题序默认不铺下划线，悬停再提示可点（密集表头降低视觉噪音） */
 .score-table :deep(.el-link) {
   text-decoration: none;
 }
@@ -198,7 +213,7 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
 }
 
 /* 题目列横向空间（2026-10-27）：.cell 默认左右内距 12px 把 52px 列宽吃到只剩 28px——
-   「T11」表头挤出省略点、36px 分数药丸两侧被裁、右下角错误次数角标整块落在裁切区外。
+   两位数题序表头挤出省略点、36px 分数药丸两侧被裁、右下角错误次数角标整块落在裁切区外。
    题目列内距收到 sp-6（64px 列宽 = 52px 内容，表头/药丸/角标全部放得下），行内看 26+ 列
    依旧走表格横向滚动 */
 .score-table :deep(.prob-col .cell) {
@@ -212,9 +227,11 @@ function rowClass({ row }: { row: ScoreRowView }): { 'me-row': boolean } {
   font-variant-numeric: tabular-nums;
 }
 
-.pager-row {
+.compact-user { flex-wrap: wrap; }
+
+.compact-score {
   display: flex;
-  justify-content: center;
-  margin-top: var(--soj-sp-10);
+  gap: var(--soj-sp-8);
+  font-size: var(--soj-fs-13);
 }
 </style>

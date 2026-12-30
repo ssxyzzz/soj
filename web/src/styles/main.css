@@ -296,7 +296,6 @@ html {
   --soj-danger-deep: #bc3038;
   --soj-success-deep: #08734c;
   --soj-teal-deep: #0f766e;
-  --soj-contest-running-text: var(--soj-blue-deeper);
 
   /* 品牌渐变三停（MainLayout 装饰条 + LoginView 标题渐变共用，v0.57 收口）：
      默认浅色 = teal→deep→primary 三 token 派生（2026-11-02 用户拍板随主题换色）；
@@ -492,7 +491,6 @@ html {
   --soj-ach-gold-line: #e7c268;
   --soj-ach-color-bg: #f7f4ff;
   --soj-ach-color-line: #c4b5fd;
-  --soj-login-back-bg: rgba(255, 255, 255, 0.8); /* 登录页「返回首页」钮 */
   /* hljs 代码高亮 token 色（v0.102 变量化）：浅色 = github 主题原值逐项对齐，
      规则见「Markdown 内容排版」hljs 段；深色值见深色块 */
   --hl-fg: #24292e;
@@ -592,7 +590,6 @@ html[data-theme='dark'] {
   --soj-wa-bg: color-mix(in srgb, var(--soj-wa) 15%, transparent);
   --soj-tle-bg: color-mix(in srgb, var(--soj-tle) 15%, transparent);
   --soj-run: #5ca0f6;
-  --soj-contest-running-text: #85baff;
   --soj-run-bg: color-mix(in srgb, var(--soj-run) 15%, transparent);
 
   /* 影：深底上靠「更黑」拉开层次 */
@@ -669,7 +666,6 @@ html[data-theme='dark'] {
   --soj-ach-bronze-line: color-mix(in srgb, #dcb58a 60%, transparent);
   --soj-ach-color-bg: color-mix(in srgb, #c4b5fd 13%, transparent);
   --soj-ach-color-line: color-mix(in srgb, #c4b5fd 60%, transparent);
-  --soj-login-back-bg: color-mix(in srgb, var(--soj-card) 82%, transparent);
 
   /* hljs：沿用深色代码面 token 的色相约定——关键字蓝（--soj-code-kw）/ 注释蓝灰 */
   --hl-fg: var(--soj-code-fg);
@@ -921,6 +917,10 @@ body.ambient-on::after {
   background: linear-gradient(90deg, var(--soj-blue-hi), var(--soj-teal));
 }
 
+.page-head > .soj-crumbs {
+  margin-bottom: var(--soj-sp-8);
+}
+
 .page-title {
   margin: 0;
   font-size: var(--soj-fs-page-title);
@@ -958,6 +958,199 @@ body.ambient-on::after {
    压回默认 20px，v0.28 起失效至 2026-11-24 复位 */
 .el-card .el-card__body {
   padding: 14px 20px 18px;
+}
+
+/* 后台的三个分区共用主列间距，页签头不再额外留白。 */
+.admin-tabs.el-tabs .el-tabs__header {
+  margin-bottom: 0;
+}
+
+/* 管理后台已有一行横滚分区，窄屏子页签按内容平铺，避免深链直接进入末项时看不到当前页。 */
+@media (max-width: 600px) {
+  .admin-head .el-button--small {
+    padding-inline: var(--soj-sp-12);
+  }
+
+  .admin-tabs.el-tabs .el-tabs__nav {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    column-gap: var(--soj-sp-12);
+  }
+
+  .admin-tabs.el-tabs .el-tabs__item {
+    padding-inline: 0;
+    height: 34px;
+    font-size: var(--soj-fs-13);
+  }
+
+  .admin-tabs.el-tabs .el-tabs__active-bar {
+    display: none;
+  }
+
+  .admin-tabs.el-tabs .el-tabs__item.is-active {
+    box-shadow: inset 0 -2px var(--soj-blue);
+  }
+}
+
+@media (max-width: 370px) {
+  .admin-head .el-button--small {
+    padding-inline: var(--soj-sp-6);
+  }
+
+  .admin-tabs.el-tabs .el-tabs__nav {
+    column-gap: var(--soj-sp-6);
+  }
+
+  .admin-tabs.el-tabs .el-tabs__item {
+    font-size: var(--soj-fs-12);
+  }
+}
+
+/* 举报、订单的分段筛选与同排小按钮等高。 */
+.admin-main .el-radio-button--small .el-radio-button__inner {
+  line-height: 20px;
+  padding: var(--soj-sp-6) var(--soj-sp-8);
+  font-size: var(--soj-fs-13);
+}
+
+/* 后台分组标题与表单标签共用左缘，长标题可折行，避免分隔线上的绝对定位文字遮住控件。 */
+.admin-main h3.section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-12);
+  margin: var(--soj-sp-24) 0 var(--soj-sp-14);
+  font-size: var(--soj-fs-14);
+  color: var(--soj-heading);
+}
+
+.admin-main h3.section-title:first-child {
+  margin-top: 0;
+}
+
+.admin-main h3.section-title::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--soj-line);
+}
+
+/* 长表单滚动时保留标题和保存入口，层级低于全站顶栏和弹层。 */
+.settings-card.el-card {
+  overflow: visible;
+}
+
+.settings-card > .el-card__header {
+  position: sticky;
+  top: var(--soj-nav-h);
+  z-index: 5;
+  padding-block: var(--soj-sp-14);
+  background: var(--soj-card);
+  border-radius: var(--soj-radius-card) var(--soj-radius-card) 0 0;
+}
+
+.settings-card > .el-card__body {
+  padding-top: var(--soj-sp-8);
+}
+
+.settings-card :is(input, textarea, button, [tabindex]) {
+  scroll-margin-top: calc(var(--soj-nav-h) + 72px);
+}
+
+.admin-form {
+  container: admin-form / inline-size;
+}
+
+.admin-form > .el-form-item:last-child {
+  margin-bottom: 0;
+}
+
+.admin-form .el-form-item__label,
+.admin-main .el-dialog .el-form-item__label,
+.teaching-form .el-form-item__label {
+  color: var(--soj-ink-2);
+  font-size: var(--soj-fs-14);
+  font-weight: var(--soj-fw-emphasis);
+}
+
+.admin-form .setting-row.el-form-item {
+  display: grid;
+  margin: 0;
+}
+
+/* 说明折到下一行时，标签仍与第一行的输入框对齐。 */
+.admin-form .setting-row .el-form-item__label {
+  align-self: start;
+  min-height: var(--el-component-size);
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0;
+  height: auto;
+  line-height: 1.5;
+}
+
+/* 190px 标签列和 16px 间距之外，能并排两个分项时，组名对齐分项标题。 */
+@container admin-form (min-width: 602px) {
+  .admin-form .setting-row:has(.number-fields) .el-form-item__label {
+    min-height: 0;
+  }
+}
+
+.admin-form .setting-row .el-form-item__content {
+  gap: var(--soj-sp-8) var(--soj-sp-16);
+  line-height: 1.6;
+}
+
+.admin-form .el-input-number,
+.admin-form .setting-value > .el-input {
+  width: 160px;
+  max-width: 100%;
+}
+
+.admin-form .setting-wide > .el-input {
+  width: min(100%, 320px);
+}
+
+.admin-form .setting-row:has(+ .section-title) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.admin-form .setting-row:last-child {
+  padding-bottom: 0;
+}
+
+/* 弹窗内的说明跟随输入框换行，保持标签与控件垂直居中。 */
+.admin-form .el-form-item:not(.setting-row) .el-form-item__label {
+  height: auto;
+  align-items: center;
+}
+
+.admin-form .el-form-item:not(.setting-row) .el-form-item__content {
+  gap: var(--soj-sp-6) var(--soj-sp-10);
+}
+
+.admin-form .form-note,
+.frow .fd-inline {
+  color: var(--soj-ink-3);
+  font-size: var(--soj-fs-13);
+  line-height: 1.6;
+}
+
+/* 设置面板的分段选项与普通输入框等高。 */
+.admin-form .el-radio-button__inner {
+  min-height: var(--el-component-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--soj-sp-16);
+  font-size: var(--soj-fs-14);
+}
+
+@media (max-width: 640px) {
+  .admin-form .setting-row .el-form-item__label {
+    min-height: 0;
+  }
 }
 
 /* 表格留白加大（v3 行高口径 12–13px 级），行更透气；small 表（测试点明细）收半档。
@@ -1123,13 +1316,13 @@ strong {
 }
 
 .contest-state.running {
-  background: var(--soj-run-bg);
-  color: var(--soj-contest-running-text);
+  background: var(--soj-ac-bg);
+  color: var(--soj-teal-deep);
 }
 
 .contest-state.scheduled {
-  background: var(--soj-tle-bg);
-  color: var(--soj-warning-deep);
+  background: var(--soj-blue-soft);
+  color: var(--soj-blue-deep);
 }
 
 .contest-state.ended {
@@ -2346,13 +2539,25 @@ samp {
   margin-bottom: 8px;
 }
 
-/* 提交详情头行（2026-10-30）：返回列表居左、AI 找 bug 居右 */
+/* 提交详情头行：左侧面包屑和管理操作，右侧 AI 找 bug。 */
 .detail-top {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--soj-sp-8);
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
 }
+
+.detail-top-l {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  gap: var(--soj-sp-8) var(--soj-sp-12);
+}
+
+.detail-top-l .el-button + .el-button { margin-left: 0; }
 
 .detail-desc {
   margin-bottom: 4px;
@@ -2996,16 +3201,8 @@ samp {
   --el-tag-border-color: var(--soj-probtype-border);
   --el-tag-text-color: var(--soj-probtype-text);
 }
-/* 交互题说明提示（ProblemStatement el-alert，type=info）：与题型徽章同族浅蓝。
-   EP 结构：.el-alert--info.is-light (0,2,0) 定 bg 与根 color（标题/图标继承之），
-   .el-alert__description (0,3,0) 单独定 description。
-   2026-10-25：文件 IO 提示与「暂无测试数据」提示（.notice-alert，type=warning）并入
-   同族——EP 琥珀橙是全站唯一暖色大色块，与蓝调页面冲突（验收反馈「颜色不和谐」）；
-   语义仍是「注意事项」，浅青族为站内提示条的既定语言。
-   2026-11-01 复发修复：选择器提级到 (0,4,0)（EP 的 .el-alert--warning.is-light 根
-   color (0,2,0)、description (0,3,0) 恒被压过）——原 (0,2,0)/(0,3,0) 与 EP 同阶靠
-   加载顺序取胜，vite 打包下 EP chunk 后置即被打回 --el-color-warning(#ff8c00)，
-   实测橙字浅青底（用户反馈「配色不好看」）。 */
+/* 交互题说明和缺少测试数据的提示使用题型徽章的浅青色。
+   提高选择器优先级，以覆盖按需加载的 Element Plus 提示样式。 */
 .el-alert.el-alert--warning.is-light.notice-alert,
 .el-alert.el-alert--info.is-light.ptype-alert {
   --el-alert-bg-color: var(--soj-probtype-bg);
@@ -3048,6 +3245,27 @@ samp {
 .soj-input.compact {
   height: 36px;
   padding-inline: var(--soj-sp-14);
+}
+
+/* 后台搜索保留 EP 的清空与输入法处理，尺寸与紧凑筛选一致。 */
+.el-input.admin-search {
+  --el-input-width: 260px;
+  --el-input-height: 36px;
+  --el-input-border-color: var(--soj-line-2);
+  --el-input-border-radius: var(--soj-radius-pill);
+  --el-input-icon-color: var(--soj-ink-3);
+  max-width: 100%;
+  font-size: var(--soj-fs-14);
+}
+
+.el-input.admin-search .el-input__wrapper {
+  padding-inline: var(--soj-sp-14);
+}
+
+@media (max-width: 600px) {
+  .el-input.admin-search {
+    --el-input-width: 100%;
+  }
 }
 
 .el-select.soj-filter-select .el-select__wrapper {
@@ -3248,6 +3466,109 @@ samp {
   color: var(--soj-blue);
 }
 
+/* 题单、班级和教学详情共用的次要信息、卡片交互和副列说明。 */
+.study-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--soj-sp-6) var(--soj-sp-16);
+  color: var(--soj-ink-3);
+  font-size: var(--soj-fs-13);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-meta > span,
+.study-meta > time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--soj-sp-6);
+}
+
+.study-meta svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.activities {
+  display: grid;
+  gap: var(--soj-sp-12);
+  container: activities / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.study-card {
+  position: relative;
+  cursor: pointer;
+  transition: box-shadow .18s, border-color .18s;
+}
+
+.study-card:hover,
+.study-card:focus-within {
+  border-color: var(--soj-blue-line);
+  box-shadow: var(--soj-shadow-card-hover);
+}
+
+.study-card.dragging {
+  opacity: .55;
+}
+
+.study-grip {
+  flex: none;
+  color: var(--soj-ink-3);
+  cursor: grab;
+  display: inline-flex;
+  padding-block: var(--soj-sp-4);
+  user-select: none;
+}
+
+.study-grip:hover {
+  color: var(--soj-blue);
+}
+
+.study-icon-button > span {
+  gap: var(--soj-sp-6);
+}
+
+.study-header .class-badge {
+  color: var(--soj-blue-deep);
+  background: var(--soj-blue-soft);
+  font-size: var(--soj-fs-12);
+  font-weight: var(--soj-fw-emphasis);
+  border-radius: var(--soj-radius-pill);
+  padding: var(--soj-sp-4) var(--soj-sp-8);
+}
+
+.study-header .class-badge.private { color: var(--soj-warning-deep); background: var(--soj-tle-bg); }
+
+/* 班级和作业弹窗里的开关按整行排，避免窄屏拆字。 */
+.teaching-form .switch-row {
+  width: 100%;
+  line-height: 1.5;
+}
+
+.teaching-form .switch-row .el-switch {
+  flex: none;
+}
+
+.teaching-form .el-range-editor {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.study-rail-note {
+  margin: 0;
+  font-size: var(--soj-fs-13);
+  color: var(--soj-ink-2);
+  line-height: 1.75;
+}
+
+.study-rail-note + .study-rail-note,
+.entry-actions + .study-rail-note {
+  margin-top: var(--soj-sp-10);
+}
+
 /* ---- 渐变进度条 .soj-pbar（v3 .pbar：8px 胶囊 90° 主蓝→青） ---- */
 .soj-pbar {
   height: 8px;
@@ -3341,51 +3662,6 @@ samp {
   color: var(--soj-blue);
 }
 
-/* ---- 邀请码胶囊 .soj-inv-chip（v3 .inv-chip 演进：虚线主蓝边胶囊即复制按钮。
-     2026-10-25 从班级信息卡挪入管理卡；2026-10-26 与复制按钮合一，体量对齐
-     entry-actions 40px 动作按钮，文案「复制邀请码：xxxx」） ---- */
-.soj-inv-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: var(--soj-blue-soft);
-  border: 1px dashed var(--soj-blue-line);
-  font-weight: var(--soj-fw-emphasis);
-  font-size: var(--soj-fs-14);
-  color: var(--soj-blue);
-}
-
-/* 码段 mono 微字距；标签中文走正文字体 */
-.soj-inv-chip .inv-code {
-  font-family: var(--font-mono);
-  letter-spacing: 1px;
-}
-
-/* 管理卡动作列内：与相邻 el-button 同宽同高（.entry-actions .el-button = 100% × 40px） */
-.entry-actions .soj-inv-chip {
-  width: 100%;
-  height: 40px;
-}
-
-/* 可点击变体 .is-clickable：hover 描边加深微亮（2026-10-26 码与复制合一） */
-button.soj-inv-chip.is-clickable {
-  cursor: pointer;
-}
-
-button.soj-inv-chip.is-clickable:hover {
-  border-style: solid;
-  border-color: var(--soj-blue);
-  background: color-mix(in srgb, var(--soj-blue-soft) 55%, var(--soj-blue-line));
-}
-
-button.soj-inv-chip.is-clickable:focus-visible {
-  outline: 2px solid var(--soj-blue);
-  outline-offset: 2px;
-}
-
 /* ---- 角色胶囊 .soj-role-chip（v3 role-chip：root 红 / admin 橙 / teacher 蓝 / 其余灰） ---- */
 .soj-role-chip {
   display: inline-flex;
@@ -3454,6 +3730,35 @@ button.soj-inv-chip.is-clickable:focus-visible {
   font-size: var(--soj-fs-14);
   font-weight: var(--soj-fw-emphasis);
   color: var(--soj-ink-2);
+}
+
+/* 个人设置、后台设置共用窄屏行。单个开关与标签同排，说明独占下一行。 */
+@media (max-width: 640px) {
+  .frow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--soj-sp-8);
+  }
+
+  .frow:has(> .fctrl > .el-switch, .setting-value > .el-switch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .frow:has(> .fctrl > .el-switch) > .fctrl,
+  .frow:has(.setting-value > .el-switch) > .el-form-item__content {
+    display: contents;
+  }
+
+  .admin-form .setting-row:has(.setting-value > .el-switch) .el-form-item__label {
+    align-self: center;
+  }
+
+  .frow .fd-inline {
+    grid-column: 1 / -1;
+  }
+
+  .frow > .fl:empty {
+    display: none;
+  }
 }
 
 /* ---- 深色代码窗 .soj-codepane / 日志窗 .soj-ilog（v3 #0D1E3C 系） ---- */

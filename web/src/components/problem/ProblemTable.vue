@@ -1,14 +1,6 @@
 <script setup lang="ts">
-// 统一题目表格（v0.89 统一批②）：题库表为超集蓝本，题单/作业/比赛/考试做减法配置，
-// 消灭四处各写各的 el-table（列宽三种口径、难度空值双口径、通过率 tooltip/原生 title 两套、
-// acceptRate 三份逐字重复）。场景差异走 props/slot 收敛：
-//   - 题号形态 numbering：P1000（题库/题单）| T1 序号（比赛/作业）
-//   - 锁题 lockedFrozen：题单锁题行冻结纯文本（题库锁题行照常可点进赛事）
-//   - 赛时遮罩：行级 row.result_hidden（比赛/作业数据自带）——状态列「已提交」/—、
-//     标签与通过率列 —，口径比原作业多遮了比赛知识点列（该字段 result_hidden 时本就不下发，行为不变）
-//   - 打包导出 selection 仅题库，收藏星同时用于题单与作业
-// 口径统一（以题库为准）：难度空值横杠（作业 || 3 兜底退役）、通过率原生 title（v0.62
-// 挂载冻结口径，el-tooltip 退役）、TierBadge 默认尺寸（题单 size=sm 退役）、状态列游客「—」。
+// 题库和题单展示真实题号，作业和场次另加独立数字题序。
+// 隐藏字段以服务端权限为准，区分整场隐藏和单题缺失。
 import { RouterLink } from 'vue-router'
 import FavoriteStar from './FavoriteStar.vue'
 
@@ -46,11 +38,12 @@ export interface ProblemTableRow {
 const props = withDefaults(
   defineProps<{
     rows: ProblemTableRow[]
-    /** 题号形态：P = P1000（含收藏星位）；T = T1/T2 场内序号 */
-    numbering?: 'P' | 'T'
+    sequence?: boolean
+    hideMeta?: boolean
+    dense?: boolean
     /** 状态列整列开关（比赛/作业游客隐藏）；游客见状态列时显示「—」 */
     showStatus?: boolean
-    /** 通过率列开关（题单无此列） */
+    /** 成绩隐藏期收起通过率列。 */
     showRate?: boolean
     /** 打包导出勾选列（仅题库） */
     selection?: boolean
@@ -70,7 +63,9 @@ const props = withDefaults(
     titleTo: (row: ProblemTableRow) => string
   }>(),
   {
-    numbering: 'P',
+    sequence: false,
+    hideMeta: false,
+    dense: false,
     showStatus: true,
     showRate: true,
     selection: false,
@@ -126,6 +121,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 <template>
   <el-table
     class="problem-table"
+    :class="{ sequenced: sequence, dense: sequence || dense || lockedFrozen, 'no-meta': hideMeta, 'no-rate': !showRate }"
     stripe
     v-loading="loading"
     :data="rows"
@@ -136,11 +132,15 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
     @selection-change="(rows: ProblemTableRow[]) => emit('selection-change', rows)"
   >
     <el-table-column v-if="selection" type="selection" width="48" reserve-selection :selectable="() => true" />
-    <el-table-column v-if="showStatus" class-name="pt-status" label="状态" width="140">
+    <el-table-column v-if="sequence" class-name="pt-seq" label="题序" width="64" align="center">
+      <template #default="{ $index }"><span class="seq">{{ $index + 1 }}</span></template>
+    </el-table-column>
+    <el-table-column v-if="showStatus" class-name="pt-status" label="状态" :width="sequence ? 124 : 140">
       <template #default="{ row }">
         <template v-if="row.result_hidden">
-          <el-tag v-if="row.submitted" size="small" type="info">已提交</el-tag>
-          <span v-else class="dim">—</span>
+          <span class="sub-status" :class="row.submitted ? 'blue' : 'gray'">
+            <span class="dot" :class="row.submitted ? 'blue' : 'gray'"></span>{{ row.submitted ? '已提交' : '未提交' }}
+          </span>
         </template>
         <SubStatus v-else-if="userStore.token && row.status" :status="row.status" :score="row.my_score" />
         <span v-else-if="userStore.token" class="dim">未做</span>
@@ -148,16 +148,13 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
       </template>
     </el-table-column>
     <el-table-column class-name="pt-number" label="题号" width="96">
-      <template #default="{ row, $index }">
-        <!-- 收藏星标（v0.86；v0.89 铺开题单/作业）：仅登录视角渲染（游客列内纯题号），
-             P/T 两种题号形态都在星后；点击拦截冒泡防触发整行跳转 -->
+      <template #default="{ row }">
         <FavoriteStar
           v-if="favorite && userStore.token && !row.locked && !row.result_hidden"
           :active="row.favorite"
           @toggle="emit('toggle-favorite', row as ProblemTableRow)"
         />
-        <span v-if="numbering === 'P'" class="mono dim">P{{ row.id }}</span>
-        <span v-else class="mono dim">T{{ $index + 1 }}</span>
+        <span class="mono dim">P{{ row.id }}</span>
       </template>
     </el-table-column>
     <el-table-column class-name="pt-title" label="题目" min-width="190">
@@ -179,14 +176,14 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
         </el-tag>
       </template>
     </el-table-column>
-    <el-table-column class-name="pt-difficulty" label="难度" width="104">
+    <el-table-column v-if="!hideMeta" class-name="pt-difficulty" label="难度" width="104">
       <template #default="{ row }">
         <!-- 难度空值横杠（赛时 hideMeta 服务端不下发 / 作业缺省），不按 D3 兜底 -->
         <TierBadge v-if="row.difficulty != null" :tier="row.difficulty" kind="difficulty" />
         <span v-else class="dim">—</span>
       </template>
     </el-table-column>
-    <el-table-column class-name="pt-tags" min-width="156">
+    <el-table-column v-if="!hideMeta" class-name="pt-tags" min-width="156">
       <template #header>
         <!-- 知识点/标签切换列头（题库双树）：默认静态「知识点」，题库传 tagSwitch 得到切换按钮 -->
         <button v-if="tagSwitch" class="tag-col-toggle" title="点击切换知识点 / 标签" @click="emit('toggle-tag-tree')">
@@ -267,8 +264,25 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
   opacity: 1;
 }
 
-/* 同一份表格按实际列宽换行，保留跨页选择、行事件和标签测量。
-   仅本表有这六列及可选勾选列，重排规则限定在组件内。 */
+/* 数字题序与题库编号分列，不改变行键和跨页选择。 */
+.seq {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  border-radius: var(--el-border-radius-small);
+  background: var(--soj-blue-soft);
+  color: var(--soj-blue-deep);
+  font-size: var(--soj-fs-13);
+  font-weight: var(--soj-fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 只收紧学习列表正文，选题器、其他业务表格及窄屏点击空间不受影响。 */
+@container problems (min-width: 824px) {
+  .problem-table.dense :deep(tbody td.el-table__cell) { padding-block: var(--soj-sp-10); }
+}
+
 .problem-table {
   container: problems / inline-size;
 }
@@ -302,13 +316,17 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
     background: var(--el-table-header-bg-color);
   }
 
-  .problem-table :deep(thead tr > th:is(.pt-status, .pt-number, .pt-difficulty, .pt-rate)) { display: none; }
+  .problem-table :deep(thead tr > th:is(.pt-seq, .pt-status, .pt-number, .pt-difficulty, .pt-rate)) { display: none; }
   .problem-table :deep(.el-table__row--striped) { background: var(--el-fill-color-lighter); }
   .problem-table :deep(.el-table__row:hover) { background: var(--el-table-row-hover-bg-color); }
 
   /* 斑马纹需要覆盖整行，不能只涂到分散的网格单元格。 */
   .problem-table :deep(tbody tr.el-table__row td.el-table__cell) { background: transparent !important; }
   .problem-table :deep(.el-table-column--selection) { grid-area: check; }
+  .problem-table.sequenced :deep(.pt-seq) { grid-area: check; }
+  .problem-table.sequenced.no-meta.no-rate :deep(tbody tr) {
+    grid-template-areas: "check number title status";
+  }
   .problem-table :deep(.pt-status) { grid-area: status; text-align: right; }
   .problem-table :deep(.pt-number) { grid-area: number; }
   .problem-table :deep(.pt-title) { grid-area: title; }
@@ -337,7 +355,7 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
 }
 
 @container problems (max-width: 490px) {
-  .problem-table :deep(tbody tr) {
+  .problem-table:not(.sequenced) :deep(tbody tr) {
     grid-template-areas:
       "check number . status"
       "title title title title"
@@ -345,6 +363,21 @@ function rowClassName({ row }: { row: ProblemTableRow }) {
   }
 
   .problem-table :deep(.pt-rate > .cell::before) { content: none; }
-  .problem-table :deep(tbody tr:not(:has(.el-table-column--selection)) .pt-number) { grid-column: 1 / 3; }
+  .problem-table:not(.sequenced) :deep(tbody tr:not(:has(.el-table-column--selection)) .pt-number) { grid-column: 1 / 3; }
+}
+/* 小屏题序与题号同行，窄到题名只剩一两个字时才单独换行。 */
+@container problems (max-width: 400px) {
+  .problem-table.sequenced :deep(tbody tr) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    padding-inline: 0;
+  }
+  .problem-table.sequenced :deep(tbody .cell) { padding-inline: var(--soj-sp-2); }
+  .problem-table.sequenced :deep(.pt-status .sub-status) { padding-inline: var(--soj-sp-6); }
+  .seq { min-width: 20px; }
+}
+@container problems (max-width: 340px) {
+  .problem-table.sequenced :deep(.pt-number .cell),
+  .problem-table.sequenced :deep(.pt-status .sub-status) { font-size: var(--soj-fs-12); }
+  .problem-table.sequenced :deep(.pt-title .cell) { font-size: var(--soj-fs-13); line-height: 1.5; }
 }
 </style>

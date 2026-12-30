@@ -12,6 +12,8 @@
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import { outlineTitle } from '@/utils/listDraft'
 import { problemApi } from '@/api'
 import TagFilter from '@/components/problem/TagFilter.vue'
 import TierBadge from '@/components/TierBadge.vue'
@@ -25,6 +27,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:nodeKey', v: string): void
   (e: 'close'): void
+  (e: 'locate-chapter', index: number): void
   (e: 'dirty'): void
 }>()
 
@@ -32,28 +35,34 @@ const emit = defineEmits<{
 interface ManageableNode {
   key: string
   node: ListEntryDraft
-  crumb: string // 弹窗头面包屑
+  chapter: string
+  chapterIndex: number
   label: string // 跨节标记短标签（如 1.2 变量计算 / 第2章 分支）
 }
 
 const flat = computed<ManageableNode[]>(() => {
   const out: ManageableNode[] = []
   props.chs.forEach((c, ci) => {
+    const chapter = `第${ci + 1}章 ${outlineTitle(String(ci + 1), c.title) || '未命名'}`
     if (c.children.length) {
       c.children.forEach((s, si) => {
+        const no = `${ci + 1}.${si + 1}`
+        const label = `${no} ${outlineTitle(no, s.title) || '未命名'}`
         out.push({
           key: `sec:${ci}-${si}`,
           node: s,
-          crumb: `第${ci + 1}章 ${c.title || '未命名'} › ${ci + 1}.${si + 1} ${s.title || '未命名'}`,
-          label: `${ci + 1}.${si + 1} ${s.title || '未命名'}`,
+          chapter,
+          chapterIndex: ci,
+          label,
         })
       })
     } else {
       out.push({
         key: `ch:${ci}`,
         node: c,
-        crumb: `第${ci + 1}章 ${c.title || '未命名'}`,
-        label: `第${ci + 1}章 ${c.title || '未命名'}`,
+        chapter,
+        chapterIndex: ci,
+        label: chapter,
       })
     }
   })
@@ -62,7 +71,13 @@ const flat = computed<ManageableNode[]>(() => {
 
 const idx = computed(() => flat.value.findIndex((n) => n.key === props.nodeKey))
 const node = computed(() => (idx.value >= 0 ? flat.value[idx.value].node : null))
-const crumb = computed(() => (idx.value >= 0 ? flat.value[idx.value].crumb : ''))
+const crumbs = computed(() => {
+  const current = flat.value[idx.value]
+  if (!current) return [{ label: '管理题目' }]
+  const parent = { label: '编辑题单', select: () => emit('close') }
+  const chapter = { label: current.chapter, select: () => emit('locate-chapter', current.chapterIndex) }
+  return current.key.startsWith('sec:') ? [parent, chapter, { label: current.label }] : [parent, chapter]
+})
 
 function step(dir: -1 | 1) {
   const j = idx.value + dir
@@ -299,15 +314,15 @@ function removeAt(i: number) {
     @update:model-value="(v: boolean) => !v && emit('close')"
   >
     <template #header>
-      <TipLabel
-        :label="crumb || '管理题目'"
-        tip="已挂其他章节/小节的题点「移到本节」即可挪过来（原位置移除）；误删可撤销"
-      />
+      <div class="section-nav">
+        <PageCrumbs :items="crumbs" />
+        <TipLabel tip="已挂其他章节或小节的题可点「移到本节」移入，误删可撤销" />
+      </div>
     </template>
     <div class="spd-nav">
-      <el-button size="small" :disabled="idx <= 0" @click="step(-1)">◀ 上一节</el-button>
+      <el-button size="small" :disabled="idx <= 0" @click="step(-1)">上一节</el-button>
       <span class="spd-pos mono">{{ idx + 1 }} / {{ flat.length }}</span>
-      <el-button size="small" :disabled="idx < 0 || idx >= flat.length - 1" @click="step(1)">下一节 ▶</el-button>
+      <el-button size="small" :disabled="idx < 0 || idx >= flat.length - 1" @click="step(1)">下一节</el-button>
     </div>
 
     <div class="spd-search">
@@ -318,7 +333,7 @@ function removeAt(i: number) {
     <div class="spd-cols">
       <div class="spd-col">
         <div class="col-head spd-cand-head">
-          <span>候选题目（双击加入 · 勾选后批量加入）</span>
+          <TipLabel label="候选题目" tip="双击可加入单题，也可以勾选多题后点击「加入所选」。" />
           <el-button size="small" type="primary" plain :disabled="!selCount" @click="addSelected">
             加入所选{{ selCount ? ` (${selCount})` : '' }}
           </el-button>
@@ -368,12 +383,12 @@ function removeAt(i: number) {
             @dragover="onDragOver"
           >
             <span class="drag">⠿</span>
-            <span class="t-no mono">T{{ i + 1 }}</span>
+            <span class="t-no mono">{{ i + 1 }}</span>
             <span class="spd-title">#{{ p.id }} {{ p.title }}</span>
             <el-tag v-if="p.hidden" size="small" type="danger">隐藏题</el-tag>
             <el-button class="del" size="small" type="danger" link @click="removeAt(i)">删除</el-button>
           </div>
-          <el-empty v-if="node && !node.problems.length" description="还没有题目，从左侧候选添加" :image-size="40" />
+          <el-empty v-if="node && !node.problems.length" description="从候选题目中选择要添加的题目" :image-size="40" />
         </div>
       </div>
     </div>
@@ -385,8 +400,15 @@ function removeAt(i: number) {
 </template>
 
 <style scoped>
+.section-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--soj-sp-6);
+}
+
 .spd-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--soj-sp-12);
   margin-bottom: var(--soj-sp-10);
@@ -413,8 +435,12 @@ function removeAt(i: number) {
 }
 
 .col-head {
-  color: var(--el-text-color-secondary);
-  font-size: var(--soj-fs-small);
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  color: var(--soj-heading);
+  font-weight: var(--soj-fw-emphasis);
+  font-size: var(--soj-fs-14);
   margin-bottom: var(--soj-sp-6);
 }
 
@@ -483,5 +509,13 @@ function removeAt(i: number) {
 
 .del {
   flex: none;
+}
+@media (max-width: 720px) {
+  .spd-cols { grid-template-columns: minmax(0, 1fr); }
+  .spd-list { height: min(34vh, 280px); }
+  .spd-cand-head { flex-wrap: wrap; }
+  .spd-row { padding-inline: var(--soj-sp-8); }
+  .spd-nav { justify-content: space-between; gap: var(--soj-sp-4); }
+  .spd-title { white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

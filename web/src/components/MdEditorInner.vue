@@ -747,7 +747,7 @@ onBeforeUnmount(() => {
               <span>预览更新失败，暂显示旧内容</span>
               <button type="button" @click="runPreview">重试</button>
             </div>
-            <MdView :html="previewHtml" />
+            <slot name="preview" :html="previewHtml"><MdView :html="previewHtml" /></slot>
           </template>
           <div v-else-if="previewState === 'loading'" class="md-preview-state">渲染中…</div>
           <div v-else-if="previewState === 'idle'" class="md-preview-state">开始输入后此处实时预览</div>
@@ -992,5 +992,19 @@ onBeforeUnmount(() => {
 
 .md-editor-status.is-error {
   color: var(--el-color-danger);
+}
+/* 教学页面与讨论编辑页在小屏上下预览，保留用户的编辑模式偏好。 */
+@media (max-width: 640px) {
+  .study-editor:not(.md-auto):has(.md-preview-pane) { min-height: 340px; }
+  .study-editor .md-body { flex-direction: column; }
+  /* 长文在编辑区内部滚动，不让源码按全文高度把下方预览挤出容器。 */
+  .study-editor:not(.md-auto) .md-edit-pane { min-height: 0; }
+  .study-editor .md-divider { display: none; }
+  .study-editor .md-preview-pane {
+    min-height: 0;
+    border-left: 0;
+    border-top: 1px solid var(--soj-line);
+  }
+  .study-editor.md-auto .md-preview-pane { flex: none; }
 }
 </style>

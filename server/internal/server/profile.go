@@ -91,7 +91,7 @@ func profileJSON(u *repo.User, editable repo.ProfileEditConfig) gin.H {
 
 // GetMyProfile 当前用户的个人信息与偏好（要求登录）。
 func (h *Handlers) GetMyProfile(c *gin.Context) {
-	uid, _, _, logged := currentUser(c)
+	uid, _, role, logged := currentUser(c)
 	if !logged {
 		fail(c, http.StatusUnauthorized, "未登录")
 		return
@@ -106,6 +106,8 @@ func (h *Handlers) GetMyProfile(c *gin.Context) {
 		return
 	}
 	info := profileJSON(u, h.profileEditable(c))
+	// 顶栏复用身份中间件解析的当前权限，刷新页面无需重新登录或额外查库。
+	info["access"] = gin.H{"id": uid, "role": role, "perms": c.GetStringSlice("perms")}
 	// 首登改密提醒：随 profile 下发——布局层每次挂载/登录后都会拉 profile，前端免增请求
 	info["pwdRemind"] = u.PwdRemind
 	// 等级（v0.11）：徽章/进度渲染；聚合失败降级省略，不阻塞个人设置

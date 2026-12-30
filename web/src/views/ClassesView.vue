@@ -1,20 +1,44 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
+import { CalendarDays, ClipboardList, GripVertical, LockKeyhole, Pin, Plus, UsersRound } from 'lucide-vue-next'
+import TierBadge from '@/components/TierBadge.vue'
+import StudyMark from '@/components/study/StudyMark.vue'
+import StudyToolbar from '@/components/study/StudyToolbar.vue'
 import { classApi } from '@/api'
 import PageShell from '@/components/PageShell.vue'
 import RailCard from '@/components/RailCard.vue'
 import { useUserStore } from '@/stores/user'
 import { fmtDay } from '@/utils/format'
+import { studySummary } from '@/utils/study'
+import { useStudyFilters } from '@/composables/useStudyFilters'
 import type { ClassCard } from '@/types'
 
 const router = useRouter()
 const userStore = useUserStore()
 
 const list = ref<ClassCard[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const filters = [
+  { value: 'joined', label: '我的班级' },
+  { value: 'all', label: '全部班级' },
+]
+const { scope, query } = useStudyFilters(filters.map(f => f.value), 'joined')
+const invite = ref<{ focus: () => void }>()
+function focusInvite() {
+  invite.value?.focus()
+  document.getElementById('class-invite')?.scrollIntoView({ block: 'center' })
+}
+const joinedCount = computed(() => list.value.filter(c => c.joined).length)
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return list.value.filter(c => {
+    if (scope.value === 'joined' && !c.joined) return false
+    return c.name.toLowerCase().includes(q)
+  })
+})
 const showCreate = ref(false)
 const creating = ref(false)
 const createForm = reactive({ name: '', intro: '', private: false })
@@ -33,7 +57,8 @@ const isPinned = (id: number) => pins.value.includes(id)
 function saveMarks() {
   const order = list.value.filter((c) => c.joined).map((c) => c.id)
   const p = list.value.filter((c) => c.joined && isPinned(c.id)).map((c) => c.id)
-  classApi.saveMarks(p, order).catch(() => {})
+  pins.value = p
+  classApi.saveMarks(p, order).catch(load)
 }
 
 function togglePin(c: ClassCard) {
@@ -75,7 +100,7 @@ function onDragstart(c: ClassCard, e: DragEvent) {
 }
 
 function onDragover(c: ClassCard, e: DragEvent) {
-  if (dragId.value == null || c.id === dragId.value) return
+  if (dragId.value == null || !c.joined || c.id === dragId.value) return
   const from = list.value.findIndex((x) => x.id === dragId.value)
   const to = list.value.findIndex((x) => x.id === c.id)
   if (from < 0 || to < 0) return
@@ -186,101 +211,99 @@ onMounted(load)
 </script>
 
 <template>
-  <PageShell>
-      <div class="page-head">
-        <div class="kicker">CLASSES</div>
-        <h1 class="page-title">班级<small>邀请码入班 · 作业与考试按班组织</small></h1>
+  <PageShell aside-id="study-tools">
+    <div class="page-head">
+      <div class="head">
+        <div class="kicker">Classes</div>
+        <StudyRailLink label="邀请码加入" />
       </div>
-      <el-empty v-if="!loading && !list.length" description="还没有你能看到的班级，用右侧邀请码加入吧" />
-      <el-row v-loading="loading" :gutter="16">
-        <el-col v-for="c in list" :key="c.id" :xs="24" :sm="12">
-          <el-card
-            class="card clcard"
-            :class="{ dragging: dragId === c.id }"
-            shadow="hover"
-            :draggable="armedId === c.id"
-            @dragstart="onDragstart(c, $event)"
-            @dragover="onDragover(c, $event)"
-            @drop="commitDrag"
-            @dragend="commitDrag"
-            @click="router.push(`/classes/${c.id}`)"
+      <h1 class="page-title">
+        班级<small>我的班级 {{ joinedCount }} 个 · 全部班级 {{ list.length }} 个</small>
+      </h1>
+    </div>
+    <StudyToolbar v-model="scope" v-model:query="query" :filters="filters" label="班级范围" :matches="shown.length" placeholder="搜索班级名称" />
+    <div v-loading="loading" class="classes">
+      <el-empty v-if="!loading && scope === 'joined' && !joinedCount" description="你还没有加入班级" :image-size="70">
+        <div class="button-row">
+          <el-button size="small" @click="query = ''; scope = 'all'">查看全部班级</el-button>
+          <el-button size="small" type="primary" @click="focusInvite">邀请码加入</el-button>
+        </div>
+      </el-empty>
+      <el-empty v-else-if="!loading && !shown.length" :description="list.length ? '没有符合条件的班级' : '暂时没有班级，可使用邀请码加入'" :image-size="70">
+        <el-button v-if="list.length" size="small" @click="query = ''; scope = 'all'">查看全部班级</el-button>
+      </el-empty>
+      <article
+        v-for="c in shown"
+        :key="c.id"
+        class="card study-card classroom"
+        :class="{ dragging: dragId === c.id }"
+        :draggable="armedId === c.id"
+        @dragstart="onDragstart(c, $event)"
+        @dragover="onDragover(c, $event)"
+        @drop="commitDrag"
+        @dragend="commitDrag"
+        @click="router.push(classHref(c))"
+      >
+        <div class="class-head">
+          <div class="identity">
+            <StudyMark kind="class" />
+            <h2><RouterLink :to="classHref(c)" :title="c.name" class="clink" draggable="false" @click.stop>{{ c.name }}</RouterLink></h2>
+            <TierBadge v-if="c.difficulty" class="class-tier" :tier="c.difficulty" />
+          </div>
+          <div class="identity-tags">
+            <span v-if="c.private" class="private"><LockKeyhole :size="12" />私密</span>
+            <span v-if="c.joined" class="joined">我的班级</span>
+            <el-button v-else type="primary" link size="small" @click.stop="openJoin(c)">加入班级</el-button>
+          </div>
+          <button
+            v-if="c.joined" type="button"
+            class="pin-btn" :class="{ on: isPinned(c.id) }"
+            :aria-pressed="isPinned(c.id)" :aria-label="`${isPinned(c.id) ? '取消置顶' : '置顶'}${c.name}`"
+            :title="isPinned(c.id) ? '取消置顶' : '置顶'"
+            @click.stop="togglePin(c)"
           >
-            <div class="name-row">
-              <h3 class="name"><RouterLink :to="classHref(c)" class="clink" @click.stop>{{ c.name }}</RouterLink></h3>
-              <!-- 身份徽章组（v0.73.1 拍板）：右对齐贴置顶钮左侧，名称加粗放大后不再同挤左侧 -->
-              <div class="chips">
-                <span v-if="c.private" class="cl-chip lock">🔒 私密</span>
-                <!-- 建班人视角显示「xxx的班」；其余成员已加入，非成员给加入入口。
-                     私密徽章与身份徽章互相独立（2026-10-25：私密班的建班人不再丢「xxx的班」） -->
-                <span v-if="c.owner_id === userStore.uid" class="cl-chip joined">{{ c.owner_name }}的班</span>
-                <span v-else-if="c.joined" class="cl-chip joined">✓ 已加入</span>
-                <el-button v-else size="small" type="primary" link @click.stop="openJoin(c)">加入</el-button>
-              </div>
-              <!-- 置顶钮：锚名称行右缘垂直居中（2026-10-26 拍板：与首行平齐、与六点同列） -->
-              <button
-                v-if="c.joined"
-                type="button"
-                class="pin-btn"
-                :class="{ on: isPinned(c.id) }"
-                :title="isPinned(c.id) ? '取消置顶' : '置顶'"
-                @click.stop="togglePin(c)"
-              >
-                📌
-              </button>
-            </div>
-            <p class="intro">{{ c.intro.trim() || '暂无简介' }}</p>
-            <div class="meta">
-              <span>{{ c.member_count }} 名成员</span>·<span>{{ c.assignment_count }} 个作业</span>·<span>创建于 {{ fmtDay(c.created_at) }}</span>
-              <!-- 六点拖拽手柄（仅已入班）：锚信息行右缘垂直居中，与置顶钮同列；
-                   拖拽仅从手柄发起（避免整卡误拖/文本不可选），置顶优先、组内互拖、不跨组 -->
-              <span
-                v-if="c.joined"
-                class="drag-handle"
-                title="拖动排序"
-                @mousedown="armDrag(c)"
-                @mouseup="disarm"
-                @click.stop
-              ></span>
-            </div>
-          </el-card>
-        </el-col>
-      </el-row>
+            <Pin :size="17" />
+          </button>
+        </div>
+        <p class="class-intro">{{ studySummary(c.intro) || '暂无简介' }}</p>
+        <div class="class-foot">
+          <div class="study-meta">
+            <span><UsersRound aria-hidden="true" />{{ c.member_count }} 名成员</span>
+            <span><ClipboardList aria-hidden="true" />{{ c.assignment_count }} 份作业</span>
+            <time :datetime="c.created_at" title="创建日期"><CalendarDays aria-hidden="true" />{{ fmtDay(c.created_at) }}</time>
+          </div>
+          <span
+            v-if="c.joined" class="study-grip" title="拖动调整班级顺序"
+            @mousedown="armDrag(c)" @mouseup="disarm" @click.stop
+          ><GripVertical :size="17" /></span>
+        </div>
+      </article>
+    </div>
 
     <template #aside>
-      <RailCard v-if="canCreate()" class="aside-card">
-        <template #title>
-          <TipLabel label="班级管理" tip="创建后生成 4 位邀请码，学生凭码入班；可见性口径见下方「可见性」说明卡" />
-        </template>
-        <el-button type="primary" class="rail-action" @click="showCreate = true">创建班级</el-button>
+      <RailCard v-if="canCreate()" title="班级管理" class="aside-card">
+        <el-button type="primary" class="rail-action study-icon-button" @click="showCreate = true"><Plus :size="16" />创建班级</el-button>
       </RailCard>
-
-      <RailCard title="邀请码加入" class="aside-card">
-        <div class="entry-actions">
-          <el-input
-            v-model="joinCode"
-            placeholder="请向老师索取邀请码"
-            maxlength="4"
-            @keyup.enter="joinByCode"
-          />
-          <el-button :loading="joining" class="rail-action" @click="joinByCode">加入班级</el-button>
-        </div>
+      <RailCard id="class-invite" title="邀请码加入" class="aside-card">
+        <form class="invite-form" @submit.prevent="joinByCode">
+          <el-input ref="invite" v-model="joinCode" placeholder="输入 4 位邀请码" aria-label="班级邀请码" maxlength="4" />
+          <el-button :loading="joining" native-type="submit">加入</el-button>
+        </form>
+        <p class="study-rail-note">请向老师索取邀请码，私密班级也可凭码加入。</p>
       </RailCard>
-
-      <RailCard title="班级内能做什么" class="aside-card">
-        <p class="hint">老师按周发布作业，题目从题库挑选；作业页统一查看完成情况，客观题自动判分，主观题人工评分。</p>
-      </RailCard>
-
-      <RailCard title="可见性" class="aside-card">
-        <p class="hint">私密班级不出现在全站列表，仅通过邀请码加入；退出班级后历史提交保留。</p>
+      <RailCard title="班级说明" class="aside-card">
+        <p class="study-rail-note">加入班级后可查看作业、考试和课堂 PK。私密班级仅对成员和有查看权限的用户可见。</p>
+        <p class="study-rail-note">点击图钉可置顶常用班级，拖动右下角的手柄可在同组内排序。</p>
       </RailCard>
     </template>
+
     <el-dialog
       v-model="showJoin"
       :title="`加入 ${joinTarget?.name ?? ''}`"
       width="460"
       @closed="joinTarget = null"
     >
-      <el-input v-model="joinTargetCode" placeholder="请向老师索取邀请码" maxlength="4" @keyup.enter="joinTargetSubmit" />
+      <el-input v-model="joinTargetCode" aria-label="邀请码" placeholder="输入老师提供的 4 位邀请码" maxlength="4" @keyup.enter="joinTargetSubmit" />
       <template #footer>
         <el-button @click="showJoin = false">取消</el-button>
         <el-button type="primary" :loading="joiningTarget" @click="joinTargetSubmit">加入</el-button>
@@ -298,9 +321,10 @@ onMounted(load)
       </el-form-item>
       <el-form-item label="可见性">
         <el-radio-group v-model="createForm.private">
-          <el-radio-button :value="false">公开（所有人可见）</el-radio-button>
-          <el-radio-button :value="true">私密（仅成员可见）</el-radio-button>
+          <el-radio-button :value="false">公开</el-radio-button>
+          <el-radio-button :value="true">私密</el-radio-button>
         </el-radio-group>
+        <p class="visibility-note">{{ createForm.private ? '私密班级仅对成员可见，学生凭邀请码加入。' : '公开班级会出现在班级列表中，学生凭邀请码加入。' }}</p>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -311,165 +335,127 @@ onMounted(load)
 </template>
 
 <style scoped>
-.card {
-  margin-bottom: var(--soj-sp-16);
+.classes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: var(--soj-sp-16);
 }
 
-.name-row {
+.classes .el-empty { grid-column: 1 / -1; }
+.classroom {
+  padding: var(--soj-sp-16) var(--soj-sp-20);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--soj-sp-12);
+  container-type: inline-size;
+}
+
+.class-head, .class-foot, .identity, .identity-tags, .identity-tags > span {
   display: flex;
   align-items: center;
   gap: var(--soj-sp-8);
+}
+
+.class-head, .class-foot {
+  position: relative;
   flex-wrap: wrap;
 }
 
-/* 身份徽章组：右对齐贴置顶钮左侧（徽章可多枚，组内同款间距） */
-.chips {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
+.class-head { flex-wrap: nowrap; }
+.class-tier { flex: none; }
+.class-head:has(.pin-btn), .class-foot:has(.study-grip) { padding-right: var(--soj-sp-32); }
+.identity { min-width: 0; gap: var(--soj-sp-10); }
+.identity .study-mark { width: 34px; height: 34px; }
+.identity h2 {
+  font-size: var(--soj-fs-20);
+  color: var(--soj-heading);
+  font-weight: var(--soj-fw-heavy);
+  margin: 0;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity-tags {
+  flex: none;
   margin-left: auto;
+  flex-wrap: wrap;
+  gap: var(--soj-sp-6);
+  font-size: var(--soj-fs-12);
+  font-weight: var(--soj-fw-emphasis);
+  overflow-wrap: anywhere;
 }
 
-/* 置顶钮与六点手柄（2026-10-26 拍板）：各自锚定所在行右缘垂直居中——置顶对齐
-   名称行、六点对齐信息行；同宽盒子（20px）同 right 锚点保证竖对齐同列。
-   行右侧预留 var(--soj-sp-24)，长名称/长信息不钻到图标下面 */
-.name-row,
-.meta {
-  position: relative;
-  padding-right: var(--soj-sp-24);
+.identity-tags > span {
+  gap: var(--soj-sp-4);
+  border-radius: var(--soj-radius-pill);
+  padding: var(--soj-sp-4) var(--soj-sp-8);
 }
 
-/* 置顶钮（仅已入班）：置顶态全彩，未置顶灰度 */
-.pin-btn {
+.private { color: var(--soj-warning-deep); background: var(--soj-tle-bg); }
+.joined { color: var(--soj-blue-deep); background: var(--soj-blue-soft); }
+.pin-btn, .study-grip {
   position: absolute;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  font-size: var(--soj-fs-14);
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.35;
-  filter: grayscale(1);
-  transition: opacity 0.15s;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
 }
 
-.pin-btn:hover {
-  opacity: 0.75;
-}
-
-.pin-btn.on {
-  opacity: 1;
-  filter: none;
-}
-
-/* 六点拖拽手柄：grab 光标，hover 主蓝；盒 10×16 右偏 5px 使中心与 20px 置顶钮同列 */
-.drag-handle {
-  position: absolute;
-  right: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 10px;
-  height: 16px;
-  cursor: grab;
-  background-image: radial-gradient(circle, var(--soj-ink-3) 1.2px, transparent 1.3px);
-  background-size: 5px 5.34px;
-}
-
-.drag-handle:hover {
-  background-image: radial-gradient(circle, var(--soj-blue) 1.2px, transparent 1.3px);
-}
-
-:deep(.clcard.dragging) {
-  opacity: 0.55;
-}
-
-/* 手柄 absolute 锚点（卡片自身 relative；global .card 无定位）；
-   全卡可点进班级（2026-10-26 拍板：对齐题单卡交互）——指针 + hover 上浮 */
-:deep(.clcard) {
-  position: relative;
+.pin-btn {
+  border-radius: var(--el-border-radius-base);
+  color: var(--soj-ink-3);
+  background: transparent;
+  border: 0;
   cursor: pointer;
 }
 
-:deep(.clcard:hover) {
-  transform: translateY(-2px);
-}
-
-/* v3 clcard：班级名藏蓝 fs-16/heavy（2026-10-25 用户反馈关键信息偏小上调），hover 主蓝 */
-.name {
-  margin: 0;
-  cursor: pointer;
-  color: var(--soj-heading);
-  font-size: var(--soj-fs-20); /* v0.73.1 拍板：卡片名 16→20 调大醒目 */
-  font-weight: var(--soj-fw-heavy);
-}
-
-.name:hover {
-  color: var(--soj-blue);
-}
-
-/* v3 .joined / .lock 胶囊 */
-.cl-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--soj-sp-4);
-  font-size: var(--soj-fs-12);
-  font-weight: var(--soj-fw-bold);
-  padding: var(--soj-sp-2) var(--soj-sp-8);
-  border-radius: 999px;
-  flex: none;
-}
-
-.cl-chip.joined {
-  color: var(--soj-ac);
-  background: var(--soj-ac-bg);
-}
-
-.cl-chip.lock {
-  color: var(--soj-tle);
-  background: var(--soj-tle-bg);
-}
-
-.intro {
-  color: var(--soj-ink-2);
-  margin: var(--soj-sp-6) 0 var(--soj-sp-8);
+.pin-btn:hover, .pin-btn.on { color: var(--soj-blue); background: var(--soj-blue-soft); }
+.pin-btn.on svg { fill: currentColor; }
+.pin-btn svg { transform: rotate(35deg); }
+.class-intro {
   font-size: var(--soj-fs-14);
-  line-height: 1.7;
+  color: var(--soj-ink-2);
+  line-height: 1.65;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 0;
 }
 
-.meta {
-  display: flex;
-  gap: var(--soj-sp-8);
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: var(--soj-fs-13);
-  color: var(--soj-ink-2);
-  margin-top: var(--soj-sp-2);
-}
+.class-intro:empty { display: none; }
+.class-foot { margin-top: auto; min-height: 24px; }
+.study-meta { gap: var(--soj-sp-4) var(--soj-sp-14); }
+.study-meta > * { gap: var(--soj-sp-4); white-space: nowrap; }
+.study-meta svg { width: 14px; height: 14px; }
 
-.hint {
+.invite-form { display: flex; align-items: center; gap: var(--soj-sp-8); margin-bottom: var(--soj-sp-10); }
+.invite-form .el-input { min-width: 0; }
+.visibility-note {
+  flex-basis: 100%;
+  margin: var(--soj-sp-6) 0 0;
   font-size: var(--soj-fs-13);
   color: var(--soj-ink-3);
-  line-height: 1.7;
-  margin: var(--soj-sp-10) 0 0;
+  line-height: 1.6;
 }
 
-.top-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--soj-sp-8);
-  margin-left: auto;
-  flex-shrink: 0;
+@media (max-width: 600px) {
+  .classroom { padding: var(--soj-sp-16); }
+}
+
+@container (max-width: 330px) {
+  .class-head { flex-wrap: wrap; }
+  .identity { width: 100%; }
+  .pin-btn { top: 17px; }
+  .identity-tags { margin-left: 0; }
+  .study-meta { gap: var(--soj-sp-4) var(--soj-sp-10); }
 }
 </style>

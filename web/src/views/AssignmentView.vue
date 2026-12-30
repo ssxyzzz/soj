@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// 作业详情（v0.7 按 design.md 重排）：名称卡（20px + 说明）→ 题目表；
-// 副列管理卡 → 成绩表。题目表列：T1/状态/题目/难度/标签/通过率（难度 2026-10-27 补，对齐题库）。
+// 标题展示说明，个人成绩与班级成绩表按查看权限分别呈现。
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -9,10 +8,15 @@ import { assignmentApi, problemApi } from '@/api'
 import { downloadFile } from '@/api/download'
 import AiSummaryDialog from '@/components/AiSummaryDialog.vue'
 import MdEditor from '@/components/MdEditor.vue'
-import PageCrumbs from '@/components/PageCrumbs.vue'
+import { BookOpen, CalendarDays } from 'lucide-vue-next'
+import { assignmentCrumbs } from '@/utils/crumbs'
+import StudyHeader from '@/components/study/StudyHeader.vue'
+import AnswerProgress from '@/components/study/AnswerProgress.vue'
+import { assignmentProblemRoute, answerProgress } from '@/utils/study'
 import ProblemPicker from '@/components/ProblemPicker.vue'
 import CopyFromListButton from '@/components/CopyFromListButton.vue'
-import MdView from '@/components/MdView.vue'
+import FoldNotice from '@/components/FoldNotice.vue'
+import { fmtDay } from '@/utils/format'
 import PageShell from '@/components/PageShell.vue'
 import ProblemTable from '@/components/problem/ProblemTable.vue'
 import RailCard from '@/components/RailCard.vue'
@@ -82,34 +86,24 @@ const scoreTitle = computed(() => (assignment.value ? `成绩表 · ${assignment
 
 const problemTotal = computed(() => assignment.value?.problems?.length ?? 0)
 
-// v3「完成情况」卡：成绩表我的行总分；已提交 = 有我方状态的题数
-const myScore = computed(() => {
-  const row = scoreBoard.value?.rows.find((r) => r.uid === myUid.value)
-  return row?.total ?? null
-})
-const mySubmitted = computed(
-  () => (assignment.value?.problems ?? []).filter((p) => p.status || p.submitted).length,
-)
+const personal = computed(() => answerProgress(assignment.value?.problems ?? []))
 
 async function load() {
-  loading.value = true
-  try {
-    assignment.value = await assignmentApi.detail(Number(route.params.id))
-    if (userStore.token) loadProgress()
-  } catch {
-    router.replace('/')
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadProgress() {
+  if (progressLoading.value) return
+  const id = Number(route.params.id)
   progressLoading.value = true
   try {
-    progress.value = await assignmentApi.progress(Number(route.params.id))
+    const [detail, rows] = await Promise.all([
+      assignmentApi.detail(id),
+      userStore.token ? assignmentApi.progress(id).catch(() => []) : [],
+    ])
+    if (Number(route.params.id) !== id) return
+    assignment.value = detail
+    progress.value = rows
   } catch {
-    progress.value = []
+    if (!assignment.value) router.replace('/classes')
   } finally {
+    loading.value = false
     progressLoading.value = false
   }
 }
@@ -143,16 +137,19 @@ const userSubsLoading = ref(false)
 const userSubs = ref<Submission[]>([])
 const userSubsTitle = ref('')
 
+let inspection = 0
 async function openUserSubs(uid: number, uname: string, pid: number, ptitle: string) {
+  const request = ++inspection
+  userSubs.value = []
   showUserSubs.value = true
   userSubsLoading.value = true
   userSubsTitle.value = `${uname} · ${ptitle}`
   try {
     if (!assignment.value) return
     const r = await assignmentApi.userSubmissions(assignment.value.id, pid, uid)
-    userSubs.value = r.list
+    if (request === inspection) userSubs.value = r.list
   } finally {
-    userSubsLoading.value = false
+    if (request === inspection) userSubsLoading.value = false
   }
 }
 
@@ -178,14 +175,7 @@ async function onToggleFavorite(row: { id: number }) {
 }
 
 function problemHref(row: { id: number; contest_id?: number; exam_id?: number }) {
-  if (row.exam_id) {
-    return `/exams/${row.exam_id}/problems/${row.id}`
-  } else if (row.contest_id) {
-    return `/contests/${row.contest_id}/problems/${row.id}`
-  } else {
-    // v0.77 作业做题专属路由：面包屑 + 切题（与比赛/考试做题页形态统一）
-    return `/assignments/${route.params.id}/problems/${row.id}`
-  }
+  return assignmentProblemRoute(Number(route.params.id), row)
 }
 
 // ---- 编辑作业 / 删作业 ----
@@ -269,28 +259,25 @@ onMounted(() => {
 
 <template>
   <div v-loading="loading">
-    <PageShell v-if="assignment">
-      <!-- 名称卡：名称 20px + 说明 -->
-      <el-card>
-        <div class="assignment-body">
-          <!-- v0.77 统一面包屑：班级可点回班级，末段=作业名（承担原 big-title 视觉）；
-               「返回班级」链接退役（拍板③面包屑替换名称行，导航由面包屑承担） -->
-          <PageCrumbs :items="[{ label: assignment.class_name || '班级', to: `/classes/${assignment.class_id}` }, { label: assignment.title }]" />
-          <div v-if="assignment.intro" class="intro">
-            <MdView :html="assignment.intro_html ?? ''" />
-          </div>
-        </div>
-      </el-card>
+    <PageShell v-if="assignment" aside-id="study-tools">
+      <StudyHeader
+        :rail-label="assignment.manageable ? '管理与成绩' : userStore.token ? '完成情况' : ''"
+        kind="assignment" :title="assignment.title"
+        :crumbs="assignmentCrumbs(assignment)"
+      >
+        <template #meta>
+          <span><BookOpen />作业 · {{ problemTotal }} 题</span>
+          <time :datetime="assignment.created_at"><CalendarDays />{{ fmtDay(assignment.created_at) }} 发布</time>
+        </template>
+        <FoldNotice v-if="assignment.intro" id="work-notice" :html="assignment.intro_html ?? ''" />
+      </StudyHeader>
 
-      <!-- 题目表（v0.89 统一 ProblemTable + 收藏铺开）：T 序号 / 状态 / 题目 / 难度 / 标签 /
-           通过率，整行可点跳题 + 收藏星；result_hidden 行级赛时遮罩（已提交/横杠），
-           难度空值横杠（原 || 3 兜底退役） -->
       <el-card class="block">
-        <template #header><span>作业题目（{{ problemTotal }}）</span></template>
+        <template #header>作业题目</template>
         <ProblemTable
           v-if="problemTotal"
           :rows="assignment.problems"
-          numbering="T"
+          sequence
           :show-status="!!userStore.token"
           favorite
           clickable
@@ -313,23 +300,12 @@ onMounted(() => {
           </div>
         </RailCard>
 
-        <!-- v3「完成情况」：我的得分 / 已提交（登录可见） -->
-        <RailCard v-if="userStore.token" title="完成情况" class="aside-card">
-          <div class="soj-kv">
-            <div class="k">
-              <b>{{ myScore ?? '—' }}<small>/{{ problemTotal * 100 }}</small></b>
-              <span>我的得分</span>
-            </div>
-            <div class="k">
-              <b>{{ mySubmitted }}<small>/{{ problemTotal }}</small></b>
-              <span>已提交</span>
-            </div>
-          </div>
-        </RailCard>
-
-        <!-- 成绩表：作业始终显示（老师与持「查看班级作业成绩表」者全班，否则只自己——行数由服务端决定） -->
+        <AnswerProgress
+          v-if="userStore.token" title="完成情况" :progress="personal" :loading="progressLoading"
+          :refresh="!showRank" :details="!showRank" @refresh="load" @open="showScoreBoard = true"
+        />
         <ScoreSummaryCard
-          v-if="userStore.token"
+          v-if="userStore.token && showRank"
           class="aside-card"
           :board="scoreBoard"
           :loading="progressLoading"
@@ -338,23 +314,23 @@ onMounted(() => {
           :my-uid="myUid"
           :can-refresh="true"
           @open="showScoreBoard = true"
-          @refresh="loadProgress"
+          @refresh="load"
         />
       </template>
     </PageShell>
 
     <el-dialog v-model="showEdit" title="编辑作业" width="960" top="5vh">
-      <el-form label-position="top">
+      <el-form label-position="top" class="teaching-form">
         <el-form-item label="作业名称" required>
           <el-input v-model="editTitle" maxlength="64" />
         </el-form-item>
         <el-form-item label="作业说明">
-          <MdEditor v-model="editIntro" height="150px" variant="compact" />
+          <MdEditor class="study-editor" v-model="editIntro" height="150px" variant="compact" />
         </el-form-item>
       </el-form>
       <template #footer>
         <div class="edit-footer">
-          <el-button type="danger" @click="removeAssignment">删作业</el-button>
+          <el-button type="danger" @click="removeAssignment">删除作业</el-button>
           <div>
             <el-button @click="showEdit = false">取消</el-button>
             <el-button type="primary" :loading="savingEdit" @click="saveEdit">保存</el-button>
@@ -383,7 +359,7 @@ onMounted(() => {
       :can-export="!!assignment?.manageable"
       :exporting="exporting"
       :my-uid="myUid"
-      @refresh="loadProgress"
+      @refresh="load"
       @export="exportCsv"
       @inspect="inspectCell"
     />
@@ -393,6 +369,7 @@ onMounted(() => {
       :title="`提交明细 · ${userSubsTitle}`"
       :loading="userSubsLoading"
       :list="userSubs"
+      :debug-source="assignment ? { assignment_id: assignment.id } : undefined"
       empty-text="该学生在此题没有提交"
     />
 
@@ -401,33 +378,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* v0.77：title-row/big-title/.back 随面包屑替换名称行退役（Crumbs 组件自带样式） */
-
-/* 随主列撑满卡片，与卡片左右缘对齐 */
-.assignment-body {
-  margin: 0;
-}
-
-.intro {
-  margin-top: var(--soj-sp-10);
-  color: var(--el-text-color-regular);
-  line-height: 1.7;
-}
-
-.block {
-  margin-top: var(--soj-sp-16);
-}
-
-
-
-
-
-
-
-
 /* 编辑弹窗 footer：删作业靠左，取消/保存靠右 */
 .edit-footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--soj-sp-8);
   justify-content: space-between;
   align-items: center;
   width: 100%;

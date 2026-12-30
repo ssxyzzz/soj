@@ -2,8 +2,33 @@ package repo
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
+
+func TestDiscussEditOthersDefaults(t *testing.T) {
+	if !ValidPermSet([]string{PermDiscussEditOthers}) {
+		t.Fatal("编辑他人讨论应能单独授予")
+	}
+	for i := range builtinRoles {
+		r := &builtinRoles[i]
+		if got := slices.Contains(EffectivePerms(r), PermDiscussEditOthers); got != (r.ID == RoleRoot) {
+			t.Errorf("%s 编辑他人讨论的默认权限 = %v", r.ID, got)
+		}
+	}
+}
+
+func TestDiscussModerationDefaults(t *testing.T) {
+	for i := range builtinRoles {
+		role := &builtinRoles[i]
+		for _, perm := range []string{PermDiscussPromote, PermDiscussManage} {
+			want := role.ID == RoleAdmin || role.ID == RoleRoot
+			if got := slices.Contains(EffectivePerms(role), perm); got != want {
+				t.Errorf("%s 的 %s = %t，期望 %t", role.ID, perm, got, want)
+			}
+		}
+	}
+}
 
 func TestValidPermSet(t *testing.T) {
 	cases := []struct {

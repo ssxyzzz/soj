@@ -241,6 +241,31 @@ func (h *Handlers) GetProblem(c *gin.Context) {
 	if !okID {
 		return
 	}
+	h.serveProblem(c, id, nil)
+}
+
+// GetListProblem 验证题单和题目的关联。题目本身仍走题库的可见性及赛事锁题判断。
+func (h *Handlers) GetListProblem(c *gin.Context) {
+	id, valid := parseID(c, "id")
+	if !valid {
+		return
+	}
+	pid, valid := parseID(c, "pid")
+	if !valid {
+		return
+	}
+	list, err := h.repo.ProblemListForItem(c.Request.Context(), id, pid)
+	if respondRepoErr(c, err, "题单或题目不存在", "读取题单失败") {
+		return
+	}
+	if list.Hidden && !h.listManageable(c, list) {
+		fail(c, http.StatusNotFound, "题单或题目不存在")
+		return
+	}
+	h.serveProblem(c, pid, list)
+}
+
+func (h *Handlers) serveProblem(c *gin.Context, id int64, list *repo.ProblemList) {
 	ctx := c.Request.Context()
 	p, err := h.repo.GetProblem(ctx, id)
 	if respondRepoErr(c, err, "题目不存在", "读取题目失败") {
@@ -418,6 +443,9 @@ func (h *Handlers) GetProblem(c *gin.Context) {
 			resp["contest_id"] = vk.RefID
 			resp["contest_title"] = vk.Round.Title
 		}
+	}
+	if list != nil {
+		resp["list"] = gin.H{"id": list.ID, "title": list.Title}
 	}
 	ok(c, resp)
 }

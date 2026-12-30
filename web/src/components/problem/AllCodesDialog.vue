@@ -4,6 +4,7 @@
 //     未解锁时 Tab 内提示（can_view_boards 由服务端判定）；
 //   - 全部代码 = 原有列表 + 详情交互（排序三档/语言/提交者筛选，点行进详情）；
 //   - 榜单渲染做不可见字符过滤（TopsCoding 用户名 RTL 控制符伪装翻车教训）。
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -288,6 +289,11 @@ async function onOthersRestoreScore() {
     scoreRestoring.value = false
   }
 }
+
+function backToList() {
+  othersPoll.stop()
+  othersView.value = 'list'
+}
 </script>
 
 <template>
@@ -494,10 +500,10 @@ async function onOthersRestoreScore() {
           </div>
         </template>
         <template v-else-if="othersDetail">
-          <!-- 详情头行：返回列表 + 管理操作居左（重测/取消成绩/恢复成绩，v0.97.29 各自权限位可见） -->
+          <!-- 详情头行：面包屑 + 管理操作居左（重测/取消成绩/恢复成绩，v0.97.29 各自权限位可见） -->
           <div class="detail-top">
             <div class="detail-top-l">
-              <el-button @click="othersView = 'list'; othersPoll.stop()">← 返回列表</el-button>
+              <PageCrumbs :items="[{ label: '全部代码', select: backToList }, { label: `提交 #${othersDetail.id}` }]" />
               <el-button v-if="canRejudgeDetail" link type="primary" :loading="rejudging" @click="onOthersRejudge">
                 重测
               </el-button>
@@ -641,13 +647,4 @@ async function onOthersRestoreScore() {
   color: var(--soj-ink-3);
 }
 
-/* 详情头行左侧操作组：返回列表 + 重测/取消成绩/恢复成绩/成绩已取消标记 */
-.detail-top-l {
-  display: flex;
-  align-items: center;
-}
-
-.detail-top-l .el-tag {
-  margin-left: 12px;
-}
 </style>

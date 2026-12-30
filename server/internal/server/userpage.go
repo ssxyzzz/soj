@@ -32,6 +32,13 @@ func (h *Handlers) UserProfile(c *gin.Context) {
 		return
 	}
 
+	// 讨论副列仅展示公开排名和解题数，独立加载，不读取提交明细与首 AC 清单。
+	if c.Query("view") == "rank" {
+		rank, _ := h.rankOf(ctx, id)
+		ok(c, gin.H{"rank": rank})
+		return
+	}
+
 	// 资料区（v0.23 起按本人公开开关下发）：学校/年级/性别/QQ 逐字段判定——
 	// 关掉的整字段省略（前端 v-if 渲染）；存量未配置沿用 v0.17 口径（性别/学校/年级公开、QQ 私密）
 	vis := u.EffProfileVis()

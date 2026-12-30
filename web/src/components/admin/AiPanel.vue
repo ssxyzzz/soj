@@ -126,75 +126,64 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-card v-loading="loading">
-    <div class="panel-h panel-head">
-      <TipLabel label="AI 助教" tip="未配置可用的供应商时，学生端 AI 入口整体隐藏。Key 只写不回显：已配置的档位留空 Key 即保留原值" />
-      <div class="acts" style="margin-left: auto; display: flex; gap: var(--soj-sp-8)">
-        <el-button @click="addProvider('GLM')">+ GLM</el-button>
-        <el-button @click="addProvider('DeepSeek')">+ DeepSeek</el-button>
-        <el-button @click="addProvider()">+ 自定义</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </div>
-    </div>
+  <AdminCard v-loading="loading" title="AI 助教" tip="没有可用供应商时，学生端不显示 AI 助教入口。API Key 留空时保留已保存的密钥。">
+    <template #tools>
+      <el-button @click="addProvider('GLM')">+ GLM</el-button>
+      <el-button @click="addProvider('DeepSeek')">+ DeepSeek</el-button>
+      <el-button @click="addProvider()">+ 自定义</el-button>
+    </template>
+    <template #actions>
+      <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
+    </template>
 
+    <h3 class="section-title">模型供应商</h3>
     <el-table :data="providers" size="small" empty-text="还没有供应商——用上方 GLM / DeepSeek 预设快速添加">
       <el-table-column label="启用" width="60">
         <template #default="{ row }">
           <el-radio v-model="active" :value="row.name"><span /></el-radio>
         </template>
       </el-table-column>
-      <el-table-column label="档名" width="140">
+      <el-table-column label="配置名称" width="140">
         <template #default="{ row }"><el-input v-model="row.name" maxlength="32" placeholder="如 glm / ds" /></template>
       </el-table-column>
-      <el-table-column label="Base URL" min-width="230">
+      <el-table-column label="接口地址" min-width="230">
         <template #default="{ row }"><el-input v-model="row.base_url" :placeholder="baseUrlHint" /></template>
       </el-table-column>
       <el-table-column label="API Key" width="190">
         <template #default="{ row }">
           <el-input
-v-model="row.api_key" type="password" show-password
+            v-model="row.api_key" type="password" show-password
             :placeholder="row.has_key ? '已配置（留空不改）' : 'sk-…'"
-/>
+          />
         </template>
       </el-table-column>
       <el-table-column label="模型" width="160">
         <template #default="{ row }"><el-input v-model="row.model" placeholder="glm-4.6 / deepseek-chat" /></template>
       </el-table-column>
-      <el-table-column label="" width="70">
+      <el-table-column label="操作" width="70">
         <template #default="{ $index }">
           <el-button size="small" link type="danger" @click="removeProvider($index)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-divider content-position="left">计费</el-divider>
-    <el-form label-position="left" label-width="190px" style="max-width: 720px">
-      <el-form-item>
-        <template #label>
-          <TipLabel label="AI 名字" tip="学生端 AI 助教的称呼（1–12 字，默认「小玉」；面板、找 bug 按钮等文案统一显示）" />
-        </template>
-        <el-input v-model="tutorName" maxlength="12" style="width: 180px" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="每日每人调用上限（次）" tip="提示 + 找 bug 合计；学生档（默认 5）" />
-        </template>
+    <h3 class="section-title">使用与计费</h3>
+    <AdminForm>
+      <SettingRow label="助教名称" hint="学生看到的助教名称，最多 12 个字。">
+        <el-input v-model="tutorName" maxlength="12" />
+      </SettingRow>
+      <SettingRow label="学生每日上限" unit="次" hint="每名学生每天获取提示和查找错误的次数合并计算。">
         <el-input-number v-model="dailyLimit" :min="1" :max="100" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="特权层每日上限（次）" tip="教师 / 管理员免费但计次（默认 20）；0 = 不限；root 恒不限次" />
-        </template>
+      </SettingRow>
+      <SettingRow label="教师与管理员每日上限" unit="次" hint="免费使用，填 0 不限。超级管理员不受限制。">
         <el-input-number v-model="staffDailyLimit" :min="0" :max="1000" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="单价" tip="写死锚定题解解锁价：两级提示合计 = 题解价 × 70%（理解:思路 = 1:2 拆分）；找 bug = 题解价 × 90%；均向下取整、最低 1 玉。题解价 = 难度 × 解锁系数（玉经济设置）" />
-        </template>
-      </el-form-item>
-    </el-form>
+      </SettingRow>
+      <SettingRow label="计费规则" tip="两级提示按约 1∶2 分配，基础价格向下取整，每次至少 1 玉。等级折扣在此基础上计算。" wide>
+        两级提示合计为题解价的 70%，查错为 90%。
+      </SettingRow>
+    </AdminForm>
 
-    <el-divider content-position="left">调用审计</el-divider>
+    <h3 class="section-title">调用审计</h3>
     <el-table :data="calls" size="small" empty-text="还没有 AI 调用">
       <el-table-column prop="at" label="时间" width="140" />
       <el-table-column prop="uid" label="用户" width="70" />
@@ -202,7 +191,7 @@ v-model="row.api_key" type="password" show-password
       <el-table-column label="类型" width="80">
         <template #default="{ row }">{{ kindText[row.kind] ?? row.kind }}</template>
       </el-table-column>
-      <el-table-column prop="tokens" label="tokens" width="90" />
+      <el-table-column prop="tokens" label="Token 数" width="90" />
       <el-table-column prop="prompt_chars" label="素材字符" width="90" />
       <el-table-column label="费用" width="70">
         <template #default="{ row }">{{ row.cost }} 玉</template>
@@ -216,19 +205,20 @@ v-model="row.api_key" type="password" show-password
         </template>
       </el-table-column>
     </el-table>
-    <div v-if="callTotal > 20" style="display: flex; justify-content: flex-end; align-items: center; gap: var(--soj-sp-8); margin-top: var(--soj-sp-10)">
-      <span style="color: var(--soj-ink-2); font-size: var(--soj-fs-13)">共 {{ callTotal }} 条</span>
+    <!-- 审计记录用游标翻页，只能前后移动。 -->
+    <div v-if="callTotal > 20" class="pager audit-pager button-row">
+      <span class="dim">共 {{ callTotal }} 条</span>
       <el-button size="small" :disabled="pageIdx === 0" @click="loadCalls(pageIdx - 1)">上一页</el-button>
       <el-button size="small" :disabled="!nextCursor" @click="loadCalls(pageIdx + 1)">下一页</el-button>
     </div>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-.panel-head {
-  padding: var(--soj-sp-16) var(--soj-sp-20);
-  display: flex;
+.audit-pager {
   align-items: center;
-  gap: var(--soj-sp-10);
+  flex-wrap: wrap;
+  gap: var(--soj-sp-8);
+  font-size: var(--soj-fs-13);
 }
 </style>

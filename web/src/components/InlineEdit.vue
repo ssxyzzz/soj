@@ -6,11 +6,12 @@ import { nextTick, ref } from 'vue'
 const props = withDefaults(
   defineProps<{
     modelValue: string
+    displayValue?: string
     placeholder?: string // 空值时的占位文字（如「添加描述」）
     maxlength?: string | number // 模板静态属性传字符串、脚本传数字，两可
     variant?: 'title' | 'desc'
   }>(),
-  { placeholder: '', maxlength: 32, variant: 'title' },
+  { displayValue: '', placeholder: '', maxlength: 32, variant: 'title' },
 )
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
@@ -49,16 +50,25 @@ function cancel() {
     @keydown.esc.prevent="cancel"
     @click.stop
   />
-  <span
+  <button
     v-else
+    type="button"
     :class="['ie-text', `ie-${variant}`, { 'ie-empty': !modelValue }]"
-    :title="placeholder"
+    :title="modelValue || placeholder"
     @click.stop="start"
-  >{{ modelValue || placeholder }}</span>
+  >
+    {{ displayValue || modelValue || placeholder }}
+  </button>
 </template>
 
 <style scoped>
 .ie-text {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
   cursor: text;
   min-width: 0;
   overflow: hidden;

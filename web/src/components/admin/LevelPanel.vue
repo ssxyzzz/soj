@@ -86,20 +86,17 @@ function diffChipClass(i: number): Record<string, boolean> {
 </script>
 
 <template>
-  <el-tabs v-model="lvTab" class="levels-tabs">
+  <el-tabs v-model="lvTab" class="admin-tabs">
     <el-tab-pane name="user" label="用户等级" />
     <el-tab-pane name="difficulty" label="难度等级" />
   </el-tabs>
 
-  <el-card v-if="lvTab === 'user'">
-    <template #header>
-      <div class="head">
-        <span>用户等级</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </div>
+  <AdminCard v-if="lvTab === 'user'" class="settings-card" title="用户等级">
+    <template #actions>
+      <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
     </template>
 
-    <div class="section-title"><TipLabel label="等级名称" tip="Lv.1–10，站点文案可自定义；色块即徽章实时预览" /></div>
+    <h3 class="section-title"><TipLabel label="等级名称" tip="可自定义 1 到 10 级的名称，左侧徽章显示对应的等级颜色。" /></h3>
     <div class="names-grid">
       <div v-for="(label, i) in form.names" :key="i" class="name-cell">
         <span class="tier-chip" :class="chipClass(i)">Lv.{{ i + 1 }}</span>
@@ -107,7 +104,7 @@ function diffChipClass(i: number): Record<string, boolean> {
       </div>
     </div>
 
-    <div class="section-title"><TipLabel label="升级阈值" tip="累计经验；经验不衰减，每题 = 难度分逐档翻倍（D1=1 … D10=512），默认阈值 = 每档 200 题全 AC 恰好升一级；顺序与上方名称区对应，Lv.1 起步档恒为 0" /></div>
+    <h3 class="section-title"><TipLabel label="升级阈值" tip="升级所需的累计经验。1 级固定为 0，后续各级必须逐级提高。题目每提高一个难度等级，经验翻倍。" /></h3>
     <div class="thresholds-grid">
       <div class="threshold-cell">
         <span class="tier-chip" :class="chipClass(0)">Lv.1</span>
@@ -118,17 +115,14 @@ function diffChipClass(i: number): Record<string, boolean> {
         <el-input-number v-model="form.thresholds[i]" :min="1" :step="50" :controls="false" class="threshold-value" />
       </div>
     </div>
-  </el-card>
+  </AdminCard>
 
-  <el-card v-else>
-    <template #header>
-      <div class="head">
-        <span>难度等级</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </div>
+  <AdminCard v-else class="settings-card" title="难度等级">
+    <template #actions>
+      <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
     </template>
 
-    <div class="section-title"><TipLabel label="难度名称" tip="难度 1–10 档的展示文字，默认与等级名相同、可独立修改；题库徽章/筛选与建题选择器均显示此名" /></div>
+    <h3 class="section-title"><TipLabel label="难度名称" tip="这些名称会显示在题库徽章、筛选器和建题表单中，可独立于用户等级修改。" /></h3>
     <div class="names-grid">
       <div v-for="(label, i) in form.difficulty_names" :key="i" class="name-cell">
         <span class="tier-chip" :class="diffChipClass(i)">{{ form.difficulty_names[i] }}</span>
@@ -136,7 +130,7 @@ function diffChipClass(i: number): Record<string, boolean> {
       </div>
     </div>
 
-    <div class="section-title"><TipLabel label="难度说明（学生）" tip="面向学生的展示文案（每档 ≤100 字）：题库「难度说明」说明卡与建题/编辑页难度提示展示；留空 = 该档不显示" /></div>
+    <h3 class="section-title"><TipLabel label="学生可见的难度说明" tip="显示在题库和建题页面。每档最多 100 字，留空则隐藏。" /></h3>
     <div class="notes-list">
       <div v-for="i in 10" :key="i" class="note-cell">
         <span class="tier-chip" :class="diffChipClass(i - 1)">{{ form.difficulty_names[i - 1] }}</span>
@@ -149,7 +143,7 @@ function diffChipClass(i: number): Record<string, boolean> {
     </div>
 
     <!-- AI 整理说明（v0.95 双轨拆分）：详细知识点与难度锚点，仅作 AI 整理判读素材，学生端不可见 -->
-    <div class="section-title"><TipLabel label="AI 整理说明" tip="面向 AI 的详细知识点与难度锚点（每档 ≤2000 字）：仅作 AI 整理综合判读的锚点表素材，学生端不可见；留空 = 该档回退上方学生说明" /></div>
+    <h3 class="section-title"><TipLabel label="AI 难度判断参考" tip="仅用于 AI 整理题库，学生不可见。每档最多 2000 字，留空时使用学生可见的说明。" /></h3>
     <div class="notes-list">
       <div v-for="i in 10" :key="i" class="note-cell note-cell--top">
         <span class="tier-chip" :class="diffChipClass(i - 1)">{{ form.difficulty_names[i - 1] }}</span>
@@ -159,23 +153,14 @@ function diffChipClass(i: number): Record<string, boolean> {
           :rows="2"
           :autosize="{ minRows: 2, maxRows: 8 }"
           maxlength="2000"
-          :placeholder="`第 ${i} 档 AI 说明（留空回退学生说明）`"
+          :placeholder="`第 ${i} 档 AI 说明（留空使用学生可见的说明）`"
         />
       </div>
     </div>
-  </el-card>
+  </AdminCard>
 </template>
 
 <style scoped>
-/* 双页签（用户等级/难度等级）：形制同题目管理的知识树/标签树切换 */
-.levels-tabs {
-  margin-bottom: var(--soj-sp-12);
-}
-
-.section-title {
-  margin: var(--soj-sp-16) 0 var(--soj-sp-10);
-}
-
 .names-grid,
 .thresholds-grid {
   display: grid;

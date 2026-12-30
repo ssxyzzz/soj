@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import { clearCodeDrafts } from '@/utils/codeDraft'
+import { adminNavigation } from '@/utils/adminAccess'
 import type { LevelBadgeInfo, UserPrefs } from '@/types'
 
 // 登录态持久化在 localStorage（soj_token / soj_nickname / soj_role / soj_perms）。
@@ -69,14 +70,23 @@ export const useUserStore = defineStore('user', () => {
   // 不落 localStorage——刷新后由 profile 恢复；跳过/改密由服务端清标志，弹窗宿主写本态关弹窗
   const pwdRemind = ref(false)
 
-  // 管理后台入口：root 或持有任一后台能力（角色管理面板仅 root 可见，面板内部再判）
-  const canAdmin = computed(
-    () =>
-      role.value === 'root' ||
-      perms.value.some((p) =>
-        ['admin.user.manage', 'admin.settings', 'backup.run', 'backup.keys'].includes(p),
-      ),
-  )
+  const adminGroups = computed(() => token.value ? adminNavigation(role.value, perms.value) : [])
+  const canAdmin = computed(() => adminGroups.value.length > 0)
+
+  // 登录后的角色会变化。旧标签页只更新自己的内存态，不能覆盖另一标签页的新会话。
+  function syncAccess(me: { id: number; role: string; perms: string[] }) {
+    if (!token.value || me.id !== uid.value || !Array.isArray(me.perms)) return false
+    if (role.value === me.role && perms.value.length === me.perms.length && perms.value.every((p, i) => p === me.perms[i])) return true
+    role.value = me.role
+    perms.value = me.perms
+    if (lsGet('soj_token') === token.value) {
+      try {
+        localStorage.setItem('soj_role', me.role)
+        localStorage.setItem('soj_perms', JSON.stringify(me.perms))
+      } catch { /* 存储不可写时，当前会话仍使用服务端返回的权限。 */ }
+    }
+    return true
+  }
 
   function can(perm: string): boolean {
     return role.value === 'root' || perms.value.includes(perm)
@@ -155,5 +165,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('soj_avatar')
   }
 
-  return { token, uid, nickname, role, perms, prefs, level, isStaff, canOnline, canChallenge, avatarUrl, jadeBalance, jadeCurrency, pwdRemind, canAdmin, can, setLogin, setPrefs, setLevel, setJade, setNickname, setAvatarUrl, renewToken, logout }
+  return { token, uid, nickname, role, perms, prefs, level, isStaff, canOnline, canChallenge, avatarUrl, jadeBalance, jadeCurrency, pwdRemind, adminGroups, canAdmin, can, syncAccess, setLogin, setPrefs, setLevel, setJade, setNickname, setAvatarUrl, renewToken, logout }
 })

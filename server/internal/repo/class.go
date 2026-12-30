@@ -114,7 +114,7 @@ type ClassCard struct {
 	Name            string    `bson:"name"            json:"name"`
 	Intro           string    `bson:"intro"           json:"intro"`
 	OwnerID         int64     `bson:"ownerId"         json:"owner_id"`
-	OwnerName       string    `bson:"ownerName"       json:"owner_name"` // 建班人昵称（空则回退用户名，再空为 ""）
+	Difficulty      int       `bson:"-" json:"difficulty,omitempty"`
 	MemberCount     int64     `bson:"memberCount"     json:"member_count"`
 	AssignmentCount int64     `bson:"assignmentCount" json:"assignment_count"`
 	Private         bool      `bson:"private"         json:"private"`
@@ -169,13 +169,6 @@ func (r *Repo) ListClasses(ctx context.Context) ([]ClassCard, error) {
 			"foreignField": "classId",
 			"as":           "a",
 		}}},
-		// 建班人昵称（班级卡片「xxx的班」标记用）；昵称空回退用户名，建班人账号已删则空串
-		{{Key: "$lookup", Value: bson.M{
-			"from":         "users",
-			"localField":   "ownerId",
-			"foreignField": "_id",
-			"as":           "owner",
-		}}},
 		{{Key: "$project", Value: bson.M{
 			"name":            1,
 			"intro":           1,
@@ -184,11 +177,6 @@ func (r *Repo) ListClasses(ctx context.Context) ([]ClassCard, error) {
 			"createdAt":       1,
 			"memberCount":     bson.M{"$size": "$m"},
 			"assignmentCount": bson.M{"$size": "$a"},
-			"ownerName": bson.M{"$ifNull": bson.A{bson.M{"$cond": bson.A{
-				bson.M{"$gt": bson.A{bson.M{"$arrayElemAt": bson.A{"$owner.nickname", 0}}, ""}},
-				bson.M{"$arrayElemAt": bson.A{"$owner.nickname", 0}},
-				bson.M{"$arrayElemAt": bson.A{"$owner.uname", 0}},
-			}}, ""}},
 		}}},
 		{{Key: "$sort", Value: bson.M{"_id": 1}}},
 	}
@@ -416,6 +404,69 @@ func (r *Repo) RemoveMember(ctx context.Context, classID, uid int64) error {
 		return mongo.ErrNoDocuments
 	}
 	return nil
+}
+
+func (r *Repo) CountClassMembers(ctx context.Context, classID int64) (int64, error) {
+	return r.db.Collection("classmembers").CountDocuments(ctx, bson.M{"classId": classID})
+}
+
+// ClassDifficulties 一次聚合只返回每班的最高公开难度。校验可见性后跨班按题号去重，
+// 再按题号关联难度，不把作业正文或题面带回服务。限制键 0 表示全站比赛。
+func (r *Repo) ClassDifficulties(ctx context.Context, ids []int64, restricted map[int64][]int64) (map[int64]int, error) {
+	out := make(map[int64]int, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"classId": bson.M{"$in": ids}}}},
+		{{Key: "$project", Value: bson.M{"classId": 1, "problems": 1}}},
+		{{Key: "$unwind", Value: "$problems"}},
+	}
+	blocked := bson.A{}
+	for classID, pids := range restricted {
+		if len(pids) == 0 {
+			continue
+		}
+		match := bson.M{"problems": bson.M{"$in": pids}}
+		if classID != 0 {
+			match["classId"] = classID
+		}
+		blocked = append(blocked, match)
+	}
+	if len(blocked) > 0 {
+		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{"$nor": blocked}}})
+	}
+	pipeline = append(pipeline, mongo.Pipeline{
+		{{Key: "$group", Value: bson.M{"_id": "$problems", "classes": bson.M{"$addToSet": "$classId"}}}},
+		{{Key: "$lookup", Value: bson.M{
+			"from": "problems", "localField": "_id", "foreignField": "_id", "as": "p",
+			"pipeline": mongo.Pipeline{
+				{{Key: "$match", Value: bson.M{"hidden": bson.M{"$ne": true}, "difficulty": bson.M{"$gte": 1, "$lte": 10}}}},
+				{{Key: "$project", Value: bson.M{"difficulty": 1}}},
+			},
+		}}},
+		{{Key: "$unwind", Value: "$p"}},
+		{{Key: "$unwind", Value: "$classes"}},
+		{{Key: "$group", Value: bson.M{"_id": "$classes", "level": bson.M{"$max": "$p.difficulty"}}}},
+	}...)
+	cur, err := r.db.Collection("assignments").Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	for cur.Next(ctx) {
+		var row struct {
+			ID    int64 `bson:"_id"`
+			Level int   `bson:"level"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			return nil, err
+		}
+		out[row.ID] = row.Level
+	}
+	return out, cur.Err()
 }
 
 func (r *Repo) ListMembers(ctx context.Context, classID int64) ([]ClassMember, error) {

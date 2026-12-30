@@ -152,19 +152,49 @@ func (h *Handlers) ListClassAssignments(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	// 跨作业一次统计当前用户的公开最高分，题量与详情使用同一可见性规则。
+	var ids []int64
+	for _, a := range list {
+		ids = append(ids, a.Problems...)
+	}
+	ids = sanitizePids(ids)
+	var best map[int64]repo.UserBestStatus
+	var summaries map[int64]*repo.ProblemSummary
+	var locks map[int64]*contestLock
+	if len(ids) > 0 {
+		var scoreErr, problemErr, lockErr error
+		concurrently(
+			func() { best, scoreErr = h.repo.UserBestStatuses(ctx, uid, ids) },
+			func() { summaries, problemErr = h.repo.ProblemSummariesByIDs(ctx, ids) },
+			func() { locks, lockErr = h.loadLockMap(ctx, uid, role) },
+		)
+		if scoreErr != nil || problemErr != nil || lockErr != nil {
+			fail(c, http.StatusInternalServerError, "读取作业进度失败")
+			return
+		}
+	}
 	items := make([]gin.H, 0, len(list))
 	for _, a := range list {
-		// 我的完成进度（与作业详情/成绩表同口径：公开提交、满分记通过）
-		solved := 0
-		if rows, err := h.repo.AssignmentProgress(ctx, a, []int64{uid}); err == nil && len(rows) > 0 {
-			solved = rows[0].Solved
+		total, solved := 0, 0
+		for _, pid := range a.Problems {
+			if !assignmentProblemVisible(summaries[pid], locks[pid]) {
+				continue
+			}
+			total++
+			if best[pid].Score >= 100 {
+				solved++
+			}
 		}
 		items = append(items, gin.H{
 			"id": a.ID, "title": a.Title, "intro": a.Intro, "intro_html": a.IntroHtml, // 渲染缓存（v0.30）
-			"problem_count": len(a.Problems), "created_at": a.CreatedAt, "solved": solved,
+			"problem_count": total, "created_at": a.CreatedAt, "solved": solved,
 		})
 	}
 	ok(c, gin.H{"visible": true, "list": items})
+}
+
+func assignmentProblemVisible(p *repo.ProblemSummary, lock *contestLock) bool {
+	return p != nil && !p.Hidden && (lock == nil || lock.Phase == "running")
 }
 
 // SetAssignmentProblems 整体保存作业题目清单（顺序即展示顺序）。
@@ -279,12 +309,9 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 	problems := make([]gin.H, 0, len(a.Problems))
 	for _, pid := range a.Problems {
 		lk := lockMap[pid]
-		if lk != nil && lk.Phase != "running" {
-			continue // 赛前/隐藏期对该视角隐藏
-		}
 		p := summaries[pid]
-		if p == nil || p.Hidden {
-			continue // 题目已删除或主题库隐藏（备题）
+		if !assignmentProblemVisible(p, lk) {
+			continue
 		}
 		item := gin.H{"id": p.ID, "title": p.Title, "difficulty": p.Difficulty}
 		resultHidden := false
@@ -297,6 +324,9 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 			r := lk.Round
 			resultHidden = !manage && !r.Published &&
 				!(r.Status(now) == "running" && !r.HideDuring)
+		}
+		if resultHidden || (lk != nil && lk.Round.HideMeta && !hasPerm(c, repo.PermProblemViewAll) && uid != lk.Round.CreatedBy) {
+			delete(item, "difficulty")
 		}
 		item["result_hidden"] = resultHidden
 		if logged {
@@ -317,7 +347,7 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 				item["my_score"] = st.Score
 			}
 		}
-		if !resultHidden {
+		if _, visible := item["difficulty"]; visible {
 			item["tags"] = orEmptyInt64(p.Tags)
 		}
 		problems = append(problems, item)
@@ -343,7 +373,7 @@ func (h *Handlers) GetAssignmentDetail(c *gin.Context) {
 		}
 	}
 	resp := gin.H{
-		"id": a.ID, "class_id": a.ClassID, "class_name": className, "title": a.Title, "intro": a.Intro, "intro_html": a.IntroHtml,
+		"id": a.ID, "class_id": a.ClassID, "class_name": className, "title": a.Title, "created_at": a.CreatedAt, "intro": a.Intro, "intro_html": a.IntroHtml,
 		"problems": problems, "manageable": manage,
 	}
 	// 管理员调整题目用完整清单：含赛前/隐藏期/主题库隐藏题，避免保存时悄悄丢失。
@@ -525,7 +555,7 @@ func (h *Handlers) AssignmentProgress(c *gin.Context) {
 // 门槛：班级管理员/root ∨「查看用户提交明细」权限位；题目可为普通题或比赛/考试来源，
 // 统计口径与 AssignmentProgress 一致（published=true，不按轮次过滤）。
 func (h *Handlers) AssignmentUserSubmissions(c *gin.Context) {
-	uid, _, role, logged := currentUser(c)
+	_, _, _, logged := currentUser(c)
 	if !logged {
 		fail(c, http.StatusUnauthorized, "未登录")
 		return
@@ -543,23 +573,41 @@ func (h *Handlers) AssignmentUserSubmissions(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "缺少 uid 参数")
 		return
 	}
+	if !h.allowAssignmentInspection(c, id, pid, targetUID) {
+		return
+	}
+	subs, err := h.repo.UserProblemSubmissions(c.Request.Context(), targetUID, pid)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "读取提交失败")
+		return
+	}
+	items := make([]gin.H, 0, len(subs))
+	for _, s := range subs {
+		items = append(items, submissionJSON(s, true, canSeeCancelReason(c, s)))
+	}
+	ok(c, gin.H{"list": items})
+}
+
+// allowAssignmentInspection 由明细和找 bug 共用。调用方另行限定为公开提交。
+func (h *Handlers) allowAssignmentInspection(c *gin.Context, id, pid, targetUID int64) bool {
+	uid, _, role, logged := currentUser(c)
 	ctx := c.Request.Context()
 	a, err := h.repo.GetAssignment(ctx, id)
 	if respondRepoErr(c, err, "作业不存在", "读取作业失败") {
-		return
+		return false
 	}
 	if !h.assignmentAccessible(c, ctx, a.ClassID, uid, role, logged) {
 		fail(c, http.StatusForbidden, "加入班级后才能查看")
-		return
+		return false
 	}
 	cl, cerr := h.repo.GetClass(ctx, a.ClassID)
 	if cerr != nil {
 		fail(c, http.StatusInternalServerError, "读取班级失败")
-		return
+		return false
 	}
 	if !h.classManageable(c, cl) && !hasPerm(c, repo.PermSubmissionViewUser) {
 		fail(c, http.StatusForbidden, "需要「查看用户提交明细」权限或为班级管理员")
-		return
+		return false
 	}
 	inAssignment := false
 	for _, p := range a.Problems {
@@ -570,26 +618,17 @@ func (h *Handlers) AssignmentUserSubmissions(c *gin.Context) {
 	}
 	if !inAssignment {
 		fail(c, http.StatusNotFound, "题目不在作业中")
-		return
+		return false
 	}
 	// 只允许查看本班成员；root 例外（榜单/成绩表管理员视角）
 	if targetUID != uid && role != repo.RoleRoot {
 		member, _ := h.repo.IsMember(ctx, a.ClassID, targetUID)
 		if !member {
 			fail(c, http.StatusForbidden, "该用户不在班级中")
-			return
+			return false
 		}
 	}
-	subs, err := h.repo.UserProblemSubmissions(ctx, targetUID, pid)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "读取提交失败")
-		return
-	}
-	items := make([]gin.H, 0, len(subs))
-	for _, s := range subs {
-		items = append(items, submissionJSON(s, true, canSeeCancelReason(c, s)))
-	}
-	ok(c, gin.H{"list": items})
+	return true
 }
 
 // AssignmentExport 作业成绩导出（班级管理员/root，v0.5.6；v0.6.2 起含排名）：

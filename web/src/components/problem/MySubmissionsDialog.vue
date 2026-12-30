@@ -1,15 +1,14 @@
 <script setup lang="ts">
 // 我的提交弹窗（v0.5.4 ② 拆分自 ProblemDetailView）：列表点行 → 同弹窗切详情
 // （代码/耗时/内存/错误信息/测试点明细）。父层提交后经 refresh() 刷新列表。
-// AI 找 bug（v0.33-④ 验收调整）：详情视图未 AC 提交可让 AI 分析（价格按题拉取、
-// 结果渲染在弹窗尾；服务端把关计费/每日上限/赛时封锁，失败自动退费）。
-import { computed, reactive, ref, watch } from 'vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { aiTutorApi, problemApi, submissionApi } from '@/api'
+import { problemApi, submissionApi } from '@/api'
 import CaseLiveBar from '@/components/CaseLiveBar.vue'
 import CodePane from '@/components/CodePane.vue'
-import MdView from '@/components/MdView.vue'
+import AiDebugButton from '@/components/AiDebugButton.vue'
 import SubStatus from '@/components/SubStatus.vue'
 import { fmtDate, fmtMem, fmtRel, fmtSec, isQueueStatus, statusDescFor } from '@/utils/format'
 import { settleCasePlayback } from '@/utils/casePlayback'
@@ -112,36 +111,6 @@ async function openMineDetail(s: Submission) {
     mineSnap.value = s
   }
   mineView.value = 'detail'
-  if (!isRevealed.value) return
-  loadAiPrice()
-  // 找 bug 结果常驻（2026-10-30 反馈）：按提交缓存；没拉过就向后端取历史分析。
-  // 缓存值与生成同口径存 content_html——MdView 只认 html，存 md 原文回看就是源码
-  if (s.id && aiDebugMap.value[s.id] === undefined) {
-    aiTutorApi
-      .result(s.id)
-      .then((r) => {
-        if (r.content_html) aiDebugMap.value[s.id] = r.content_html
-      })
-      .catch(() => {})
-  }
-}
-
-// ---- AI 找 bug（v0.33-④）----
-const aiReady = ref(false)
-const aiFree = ref(false) // root/特权层：免确认直接分析（2026-10-30）
-const aiName = ref('小玉')
-const aiDebugPrice = ref(0)
-const aiDebugging = ref(false)
-// 结果按提交 ID 常驻缓存（2026-10-30 反馈）：切详情/关弹窗不再丢，回看直接命中
-const aiDebugMap = ref<Record<number, string>>({})
-// 结果弹窗（2026-10-30 同一套拍板）：查看免费；重新生成每次扣玉、每点一次都重算
-const dbg = reactive({ show: false, content: '', loading: false }) // content = 写入时渲染 html（v0.53）
-
-function openDebugDlg() {
-  const s = mineDetail.value
-  if (!s) return
-  dbg.content = aiDebugMap.value[s.id] ?? ''
-  dbg.show = true
 }
 
 // ---- 重测 / 取消成绩 / 恢复成绩（v0.97.29）----
@@ -293,88 +262,12 @@ async function onMineRestoreScore() {
   }
 }
 
-async function loadAiPrice() {
-  aiReady.value = false
-  if (!userStore.token || !props.problemId) return
-  try {
-    const r = await aiTutorApi.status(props.problemId)
-    aiReady.value = r.enabled
-    aiFree.value = r.free ?? false
-    aiName.value = r.name ?? '小玉'
-    aiDebugPrice.value = r.debug_price ?? 0
-  } catch {
-    aiReady.value = false
-  }
-}
-
-const canAiDebug = computed(() => {
-  const s = mineDetail.value
-  return !!s && s.status !== 'Accepted' && !isQueueStatus(s.status)
-})
-
-async function onAiDebug() {
-  const s = mineDetail.value
-  if (!s) return
-  // 已有结果：直接打开结果弹窗（查看免费，拍板 B 同一套）
-  if (aiDebugMap.value[s.id]) {
-    openDebugDlg()
-    return
-  }
-  // 首次分析：扣玉确认（免费层免确认，2026-10-30）
-  if (!aiFree.value) {
-    try {
-      await ElMessageBox.confirm(
-        `花 ${aiDebugPrice.value} 玉让 ${aiName.value} 分析这份代码的错误？（对照标程定位根因，附完整修正代码）`,
-        `${aiName.value} 找 bug`,
-        { confirmButtonText: `${aiDebugPrice.value} 玉分析`, cancelButtonText: '再想想', type: 'info' },
-      )
-    } catch {
-      return
-    }
-  }
-  dbg.content = ''
-  dbg.show = true
-  await runDebug(s.id)
-}
-
-// 调 AI 分析并落缓存；弹窗开着就原位替换内容
-async function runDebug(sid: number) {
-  aiDebugging.value = true
-  dbg.loading = true
-  try {
-    const r = await aiTutorApi.debug(sid)
-    aiDebugMap.value[sid] = r.content_html
-    userStore.setJade(r.balance, userStore.jadeCurrency || '玉')
-    if (dbg.show) dbg.content = r.content_html
-    ElMessage.success('分析完成')
-  } catch {
-    // 拦截器统一提示（余额不足/每日上限/赛时封锁/生成失败已退费）
-    if (dbg.show && !aiDebugMap.value[sid]) dbg.show = false
-  } finally {
-    aiDebugging.value = false
-    dbg.loading = false
-  }
-}
-
-// 弹窗内「重新生成」：学生每次扣玉确认，每点一次都重算（拍板 B）
-async function onDebugRegen() {
-  const s = mineDetail.value
-  if (!s || aiDebugging.value) return
-  if (!aiFree.value) {
-    try {
-      await ElMessageBox.confirm(
-        `花 ${aiDebugPrice.value} 玉重新生成分析？将替换当前内容。`,
-        `${aiName.value} 找 bug`,
-        { confirmButtonText: `${aiDebugPrice.value} 玉重新生成`, cancelButtonText: '再想想', type: 'info' },
-      )
-    } catch {
-      return
-    }
-  }
-  await runDebug(s.id)
-}
-
 defineExpose({ refresh: loadMine })
+
+function backToList() {
+  minePoll.stop()
+  mineView.value = 'list'
+}
 </script>
 
 <template>
@@ -437,11 +330,11 @@ defineExpose({ refresh: loadMine })
       </div>
     </template>
     <template v-else-if="mineDetail">
-      <!-- 详情头行：返回列表 + 管理操作居左，AI 找 bug 居右（2026-10-30 反馈：从状态格挪出）；
+      <!-- 详情头行：面包屑 + 管理操作居左，AI 找 bug 居右（2026-10-30 反馈：从状态格挪出）；
            重测/取消成绩/恢复成绩 v0.97.29 各自权限位可见，赛时未揭榜不出现（服务端本就封锁，UI 同步收敛） -->
       <div class="detail-top">
         <div class="detail-top-l">
-          <el-button @click="mineView = 'list'; minePoll.stop()">← 返回列表</el-button>
+          <PageCrumbs :items="[{ label: '我的提交', select: backToList }, { label: `提交 #${mineDetail.id}` }]" />
           <el-button
             v-if="isRevealed && canRejudgeDetail"
             link
@@ -473,16 +366,7 @@ defineExpose({ refresh: loadMine })
             恢复成绩
           </el-button>
         </div>
-        <el-button
-          v-if="isRevealed && aiReady && canAiDebug"
-          link
-          type="warning"
-          size="small"
-          :loading="aiDebugging"
-          @click="onAiDebug"
-        >
-          ✦ {{ aiName }} 找 bug（{{ aiDebugPrice }} 玉）
-        </el-button>
+        <AiDebugButton v-if="modelValue && isRevealed" :submission="mineDetail" />
       </div>
       <el-descriptions :column="3" border class="detail-desc">
         <el-descriptions-item label="状态">
@@ -545,64 +429,6 @@ defineExpose({ refresh: loadMine })
         <div class="detail-sub">错误信息</div>
         <pre class="mono sub-code">{{ mineDetail.error_info }}</pre>
       </template>
-      <!-- AI 找 bug 改弹窗交互（2026-10-30 拍板 B 同一套）：结果在结果弹窗查看，
-           不再铺在详情底部 -->
     </template>
-
-    <!-- AI 找 bug 结果弹窗：动作在右上角（重新生成 / 关闭，拍板 C）；
-         查看免费，重新生成每次扣玉、每点一次都重算 -->
-    <el-dialog v-model="dbg.show" :show-close="false" width="960" top="6vh" append-to-body>
-      <template #header>
-        <div class="dlg-head">
-          <span class="dlg-title">✦ {{ aiName }} · 找 bug</span>
-          <span class="dlg-acts">
-            <el-button size="small" type="warning" :loading="aiDebugging" @click="onDebugRegen">
-              {{ aiFree ? '重新生成' : `重新生成（${aiDebugPrice} 玉）` }}
-            </el-button>
-            <el-button size="small" @click="dbg.show = false">关闭</el-button>
-          </span>
-        </div>
-      </template>
-      <div v-loading="dbg.loading" class="dbg-body">
-        <MdView v-if="dbg.content" :html="dbg.content" variant="compact" />
-      </div>
-    </el-dialog>
   </el-dialog>
 </template>
-
-<style scoped>
-/* 找 bug 结果弹窗头：标题居左、动作居右上（拍板 C） */
-.dlg-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.dlg-title {
-  font-size: var(--soj-fs-16);
-  font-weight: var(--soj-fw-bold);
-  color: var(--soj-heading);
-}
-
-.dlg-acts {
-  display: inline-flex;
-  gap: 8px;
-}
-
-.dbg-body {
-  min-height: 160px;
-  max-height: 64vh;
-  overflow: auto;
-}
-
-/* 详情头行左侧操作组：返回列表 + 重测/取消成绩/恢复成绩/成绩已取消标记 */
-.detail-top-l {
-  display: flex;
-  align-items: center;
-}
-
-.detail-top-l .el-tag {
-  margin-left: 12px;
-}
-</style>

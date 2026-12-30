@@ -68,9 +68,9 @@ async function save() {
 async function clearPassword() {
   try {
     await ElMessageBox.confirm(
-      '清除已保存的 SMTP 授权码？清除后 smtp 通道发不出信，直到重新填写授权码。',
+      '清除已保存的 SMTP 授权码？重新配置前将无法通过 SMTP 发信。',
       '清除授权码',
-      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonType: 'danger', confirmButtonText: '清除', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -88,86 +88,71 @@ async function clearPassword() {
 </script>
 
 <template>
-  <el-card>
-    <template #header>
-      <div class="head">
-        <span>注册与邮箱</span>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </div>
-    </template>
-    <el-form label-position="left" label-width="220px" style="max-width: 680px">
-      <el-form-item>
-        <template #label>
-          <TipLabel label="允许自助注册" tip="关闭后登录页不再提供注册入口，建号请走「用户管理」；已注册账号不受影响" />
-        </template>
-        <el-switch v-model="allowRegister" />
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="注册验证方式" tip="邮箱模式：注册表单出「邮箱 + 验证码」，邮箱唯一绑定；改完注册页刷新生效" />
-        </template>
-        <el-radio-group v-model="registerVerifyMode">
-          <el-radio-button value="none">无</el-radio-button>
-          <el-radio-button value="email">邮箱验证码</el-radio-button>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="忘记密码自助找回" tip="开启后登录页出现「忘记密码」入口（验证码重置，防枚举）；关闭时学生找回请联系老师重置" />
-        </template>
-        <el-switch v-model="passwordResetEnabled" />
-      </el-form-item>
+  <SettingsCard title="注册与邮箱" :saving="saving" @save="save">
+    <h3 class="section-title">注册与找回密码</h3>
+    <SettingRow label="允许自助注册" hint="关闭后请在用户管理中创建账号，已有账号仍可登录。">
+      <SettingSwitch v-model="allowRegister" aria-label="允许自助注册" />
+    </SettingRow>
+    <SettingRow label="注册验证方式" hint="启用邮箱验证后，每个邮箱只能绑定一个账号。">
+      <el-radio-group v-model="registerVerifyMode" aria-label="注册验证方式">
+        <el-radio-button value="none">无需验证</el-radio-button>
+        <el-radio-button value="email">邮箱验证码</el-radio-button>
+      </el-radio-group>
+    </SettingRow>
+    <SettingRow label="允许找回密码" hint="用户可以在登录页通过已绑定的邮箱重置密码。">
+      <SettingSwitch v-model="passwordResetEnabled" aria-label="允许找回密码" />
+    </SettingRow>
 
-      <el-divider content-position="left">邮箱通道（验证码 / 找回 / 通知）</el-divider>
-      <el-form-item>
-        <template #label>
-          <TipLabel label="发信通道" tip="log 模式验证码不外发、打服务端日志（开发调试/校内人工转告）；切 smtp 后配置不完整将拒绝启动" />
-        </template>
-        <el-radio-group v-model="mailChannel">
-          <el-radio-button value="log">log（打日志，人工转告）</el-radio-button>
-          <el-radio-button value="smtp">SMTP（真实发信）</el-radio-button>
-        </el-radio-group>
-      </el-form-item>
-      <template v-if="mailChannel === 'smtp'">
-        <el-form-item label="SMTP 主机">
-          <el-input v-model="smtpHost" placeholder="如 smtp.qq.com" style="max-width: 320px" />
-        </el-form-item>
-        <el-form-item>
-          <template #label>
-            <TipLabel label="SMTP 端口" tip="常见 465（SSL）/ 587（STARTTLS）" />
-          </template>
-          <el-input-number v-model="smtpPort" :min="1" :max="65535" />
-        </el-form-item>
-        <el-form-item label="SMTP 账号">
-          <el-input v-model="smtpUsername" style="max-width: 320px" />
-        </el-form-item>
-        <el-form-item label="SMTP 授权码">
-          <!-- 授权码不回明文（v0.103）：输入框只收新值；已存时给「已配置」占位与清除入口 -->
-          <div class="pwd-row">
-            <el-input
-              v-model="smtpPassword"
-              type="password"
-              show-password
-              style="max-width: 320px"
-              :placeholder="smtpPasswordSet ? '已配置，留空则不修改' : '服务商邮箱设置里生成的授权码，非登录密码'"
-            />
-            <el-button v-if="smtpPasswordSet" size="small" :loading="clearingPwd" @click="clearPassword">清除</el-button>
-          </div>
-        </el-form-item>
-        <el-form-item label="发件人">
-          <el-input v-model="smtpFrom" placeholder="如 SOJ <no-reply@example.com>" style="max-width: 320px" />
-        </el-form-item>
-      </template>
-    </el-form>
-  </el-card>
+    <h3 class="section-title">邮件发送</h3>
+    <SettingRow
+      label="发送方式"
+      :hint="mailChannel === 'log' ? '验证码写入服务器日志，不发送邮件。' : '通过 SMTP 发送验证码、密码重置邮件和通知。'"
+      tip="使用 SMTP 前请填写完整的服务器配置，否则邮件无法发出。"
+    >
+      <el-radio-group v-model="mailChannel" aria-label="发送方式">
+        <el-radio-button value="log">仅记日志</el-radio-button>
+        <el-radio-button value="smtp">SMTP 发信</el-radio-button>
+      </el-radio-group>
+    </SettingRow>
+    <template v-if="mailChannel === 'smtp'">
+      <SettingRow label="SMTP 主机" wide>
+        <el-input v-model="smtpHost" placeholder="如 smtp.example.com" />
+      </SettingRow>
+      <SettingRow label="SMTP 端口" hint="常用端口为 465（SSL）或 587（STARTTLS）。">
+        <el-input-number v-model="smtpPort" :min="1" :max="65535" />
+      </SettingRow>
+      <SettingRow label="SMTP 账号" wide>
+        <el-input v-model="smtpUsername" placeholder="填写发信账号" />
+      </SettingRow>
+      <SettingRow label="SMTP 授权码" hint="请使用邮件服务商生成的授权码。留空保留已保存的授权码。" wide>
+        <div class="pwd-row">
+          <el-input
+            v-model="smtpPassword"
+            type="password"
+            show-password
+            aria-label="SMTP 授权码"
+            :placeholder="smtpPasswordSet ? '已配置' : '填写授权码'"
+          />
+          <el-button v-if="smtpPasswordSet" size="small" type="danger" :loading="clearingPwd" @click="clearPassword">清除授权码</el-button>
+        </div>
+      </SettingRow>
+      <SettingRow label="发件人" wide>
+        <el-input v-model="smtpFrom" placeholder="如 SOJ <no-reply@example.com>" />
+      </SettingRow>
+    </template>
+  </SettingsCard>
 </template>
 
 <style scoped>
-/* 授权码行（v0.103）：输入框与清除按钮同行 */
 .pwd-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
   gap: var(--soj-sp-8);
 }
-</style>
 
+.pwd-row .el-input {
+  flex: 0 1 320px;
+}
+</style>

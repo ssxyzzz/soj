@@ -32,7 +32,9 @@ const (
 	PermSubmissionRateExempt = "submission.rate_exempt" // 提交不受全局限速
 	PermSolutionManage       = "solution.manage"        // 题解管理：置顶/删除他人题解（v0.5.2-1）
 	PermDiscussCreate        = "discussion.create"      // 发讨论贴：三区主楼与回复（v0.48，default 默认关闭）
-	PermDiscussManage        = "discussion.manage"      // 讨论管理：删帖/置顶/加精/锁定/处理举报与禁言（v0.24）
+	PermDiscussEditOthers    = "discussion.edit.others" // 修改他人可见的主帖，默认仅 root
+	PermDiscussPromote       = "discussion.promote"     // 置顶、加精及撤销
+	PermDiscussManage        = "discussion.manage"      // 删除、锁定、举报、禁言和比赛私密提问管理
 	PermDiscussRateExempt    = "discussion.rate_exempt" // 发帖不受讨论区限速（v0.24）
 	PermNotifyBroadcast      = "notify.broadcast"       // 全站公告广播（v0.24，默认仅 root）
 	PermUserNicknameEdit     = "user.nickname.edit"     // 本人自助修改昵称（默认用户默认开启）
@@ -100,8 +102,10 @@ var PermCatalog = []PermInfo{
 	{PermSubmissionRejudge, "重测", "单独重测任意提交 + 题目维护卡的「批量重测本题」；默认不随任何角色开启（含 admin），需 root 在角色矩阵手动授予。比赛/考试的「重测本场」仍限组织者，不受此位约束", "submission"},
 	{PermSubmissionScoreCancel, "取消成绩", "将一条已出结果的提交整体作废（得分归零、状态「成绩已取消」，榜单/进度/经验同步回退），可填写原因供学生查看；可一键恢复原判题结果。默认不随任何角色开启（含 admin），需 root 在角色矩阵手动授予", "submission"},
 	{PermSubmissionRateExempt, "提交不限速", "提交不受全站每分钟限速约束", "submission"},
-	{PermDiscussCreate, "发讨论贴", "在讨论区发主楼与回复（全站/题内/比赛三区通用）；关闭后只能浏览、点赞等，不能发任何内容。default 角色默认关闭", "discussion"},
-	{PermDiscussManage, "讨论管理", "讨论区：删帖/置顶/加精/锁定/处理举报与禁言（三区通用）", "discussion"},
+	{PermDiscussCreate, "发讨论贴", "在全站、题目和比赛讨论区发主帖、回复及修改自己的主帖。普通用户默认关闭。", "discussion"},
+	{PermDiscussEditOthers, "编辑他人讨论", "修改可见的他人主帖，保留原作者署名。仅 root 默认持有，不包含删帖、版务或编辑回复。", "discussion"},
+	{PermDiscussPromote, "推荐讨论", "置顶、加精及撤销推荐。此权限不开放管理后台或比赛私密提问。", "discussion"},
+	{PermDiscussManage, "管理讨论", "删除他人主帖或回复、锁定与解锁、处理举报和禁言，以及处理比赛私密提问。可进入后台讨论区管理。", "discussion"},
 	{PermDiscussRateExempt, "发帖不限速", "讨论发帖/回复不受全站讨论限速约束", "discussion"},
 	{PermNotifyBroadcast, "全站公告广播", "向全员发站内通知公告（受每日频次约束）；默认仅 root", "discussion"},
 	{PermUserNicknameEdit, "修改昵称", "允许用户在本人的个人设置中修改昵称；关闭后只能由管理员在用户管理中修改", "user"},

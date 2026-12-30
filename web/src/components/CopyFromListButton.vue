@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { listApi } from '@/api'
+import { outlineTitle } from '@/utils/listDraft'
 import type { ListCard, ListChapter } from '@/types'
 
 const emit = defineEmits<{ (e: 'merge', items: { id: number; title: string }[], skippedHidden: number): void }>()
@@ -96,7 +97,7 @@ async function confirm() {
           @change="sectionNo = ''"
         >
           <el-option value="" label="整个题单（全部章节）" />
-          <el-option v-for="ch in chapters" :key="ch.no" :value="ch.no" :label="`${ch.no}. ${ch.title}（${chapterCount(ch)} 题）`" />
+          <el-option v-for="ch in chapters" :key="ch.no" :value="ch.no" :label="`${ch.no}. ${outlineTitle(ch.no, ch.title)}（${chapterCount(ch)} 题）`" />
         </el-select>
         <el-select v-if="curChapter && curChapter.sections.length" v-model="sectionNo" style="width: 100%">
           <el-option value="" label="整章（含全部小节）" />
@@ -104,7 +105,7 @@ async function confirm() {
             v-for="sec in curChapter.sections"
             :key="sec.no"
             :value="sec.no"
-            :label="`${sec.no} ${sec.title}（${sec.problems.length} 题）`"
+            :label="`${sec.no} ${outlineTitle(sec.no, sec.title)}（${sec.problems.length} 题）`"
           />
         </el-select>
       </div>

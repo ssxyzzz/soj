@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 
+import { useProblemContext } from '@/composables/useProblemContext'
 import { judgeQueueApi } from '@/api/judgeQueue'
 import { useUserStore } from '@/stores/user'
 import RailCard from '@/components/RailCard.vue'
@@ -14,6 +15,7 @@ import RailCard from '@/components/RailCard.vue'
 const props = defineProps<{ problemId: number }>()
 
 const router = useRouter()
+const context = useProblemContext()
 const userStore = useUserStore()
 const rejudgeRunning = ref(false)
 const canRejudge = computed(() => userStore.can('submission.rejudge'))
@@ -42,7 +44,7 @@ async function rejudgeAll() {
 <template>
   <RailCard title="题目维护" class="aside-card">
     <div class="entry-actions">
-      <el-button type="primary" @click="router.push(`/problems/${problemId}/edit`)">编辑题目</el-button>
+      <el-button type="primary" @click="router.push(context.path(problemId, 'edit'))">编辑题目</el-button>
       <el-button v-if="canRejudge" :loading="rejudgeRunning" @click="rejudgeAll">批量重测本题</el-button>
     </div>
   </RailCard>

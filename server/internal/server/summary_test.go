@@ -34,7 +34,7 @@ func (f *fakeRepo) ProblemSummariesByIDs(_ context.Context, pids []int64) (map[i
 	out := map[int64]*repo.ProblemSummary{}
 	for _, pid := range pids {
 		if p, ok := f.problems[pid]; ok {
-			out[pid] = &repo.ProblemSummary{ID: p.ID, Title: p.Title, Difficulty: p.Difficulty, Tags: p.Tags}
+			out[pid] = &repo.ProblemSummary{ID: p.ID, Title: p.Title, Difficulty: p.Difficulty, Tags: p.Tags, Hidden: p.Hidden}
 		}
 	}
 	return out, nil

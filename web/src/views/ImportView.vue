@@ -14,6 +14,7 @@ import { usePolling } from '@/composables/usePolling'
 import { pushActive, useTopic } from '@/composables/useEventStream'
 import { useListener } from '@/composables/useWindowListener'
 import RailCard from '@/components/RailCard.vue'
+import PageCrumbs from '@/components/PageCrumbs.vue'
 import PageShell from '@/components/PageShell.vue'
 import type { BatchImportStatus, TaskPushEvent } from '@/types'
 
@@ -236,7 +237,7 @@ const finishedIssues = computed(() =>
 <template>
   <PageShell class="import-shell">
     <div class="page-head">
-      <div class="kicker">IMPORT</div>
+      <PageCrumbs :items="[{ label: '题库', to: '/problems' }, { label: '导入题目' }]" />
       <h1 class="page-title">导入题目<small>题包（含题面）统一入口</small></h1>
     </div>
     <el-card>

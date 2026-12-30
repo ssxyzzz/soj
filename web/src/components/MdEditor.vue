@@ -64,7 +64,9 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
     :auto-height="props.autoHeight"
     :attach-pid="props.attachPid"
     @update:model-value="(v: string) => emit('update:modelValue', v)"
-  />
+  >
+    <template v-if="$slots.preview" #preview="{ html }"><slot name="preview" :html="html" /></template>
+  </MdEditorInner>
 </template>
 
 <style>
