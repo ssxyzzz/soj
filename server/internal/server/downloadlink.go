@@ -39,6 +39,7 @@ const dlTTL = 5 * time.Minute
 // c.Request.URL.Path 同一形态；query 不限、参与签名）。新增下载端点须同步登记——
 // 白名单防「任意路径签名」演变成越权通道。
 var dlPathRes = []*regexp.Regexp{
+	regexp.MustCompile(`^/api/courses/[1-9][0-9]*/lessons/[a-f0-9]{24}/export$`),
 	regexp.MustCompile(`^/api/problems/[1-9][0-9]*/testdata/download$`),
 	regexp.MustCompile(`^/api/problems/export$`), // query ids= 多题打包
 	regexp.MustCompile(`^/api/(contests|exams)/[1-9][0-9]*/export$`),

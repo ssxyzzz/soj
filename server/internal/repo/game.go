@@ -33,12 +33,12 @@ func beijingDay(t time.Time) string {
 // GameStats 连击与坚持现状（个人主页 / 提交结果 payload / 排行榜快照消费）。
 // StreakDays 为读时折算后的当前有效天数（见 EffectiveStreakDays）。
 type GameStats struct {
-	ComboCur   int    `bson:"comboCur"`
-	ComboBest  int    `bson:"comboBest"`
+	ComboCur   int    `bson:"comboCur,omitempty"`
+	ComboBest  int    `bson:"comboBest,omitempty"`
 	LastAcPID  int64  `bson:"lastAcPid,omitempty"`
 	LastAcDay  string `bson:"lastAcDay,omitempty"`
-	StreakDays int    `bson:"streakDays"`
-	StreakBest int    `bson:"streakBest"`
+	StreakDays int    `bson:"streakDays,omitempty"`
+	StreakBest int    `bson:"streakBest,omitempty"`
 }
 
 // TrackJudgeOutcome 判题回写后的连击/坚持维护（仅 published 提交调用——比赛期
@@ -622,81 +622,6 @@ func (r *Repo) AchievementsForSubmit(ctx context.Context, uid, sid int64) ([]str
 	return codes, nil
 }
 
-// ---- 知识星图 ----
-
-// StarNode 星图节点：知识点 tag 及点亮进度。
-type StarNode struct {
-	TagID int64  `json:"tag_id"`
-	Name  string `json:"name"`
-	Solved int  `json:"solved"` // 去重 AC 题数
-	Lit   bool   `json:"lit"`    // ≥3 题点亮
-}
-
-// StarMap 知识星图：个人各知识点去重 AC 数（AC 提交 join 题目标签）。
-// includeHidden=false 时隐藏题不进知识点计数（公开口径按观察者权限，与全站隐藏题
-// 剔除范式一致——tag 计数本身也属隐藏题存在性信号）。
-func (r *Repo) StarMap(ctx context.Context, uid int64, includeHidden bool) ([]StarNode, error) {
-	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.M{"uid": uid, "status": StatusAccepted, "published": true}}},
-		{{Key: "$group", Value: bson.M{"_id": bson.M{"uid": "$uid", "pid": "$pid"}}}},
-		{{Key: "$lookup", Value: bson.M{
-			"from": "problems", "localField": "_id.pid", "foreignField": "_id", "as": "p",
-			"pipeline": bson.A{bson.M{"$project": bson.M{"tags": 1, "hidden": 1}}},
-		}}},
-		{{Key: "$unwind", Value: bson.M{"path": "$p", "preserveNullAndEmptyArrays": true}}},
-		{{Key: "$unwind", Value: bson.M{"path": "$p.tags", "preserveNullAndEmptyArrays": true}}},
-	}
-	if !includeHidden {
-		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{"p.hidden": bson.M{"$ne": true}}}})
-	}
-	pipeline = append(pipeline,
-		bson.D{{Key: "$group", Value: bson.M{"_id": "$p.tags", "solved": bson.M{"$sum": 1}}}},
-		bson.D{{Key: "$match", Value: bson.M{"_id": bson.M{"$ne": nil}}}},
-	)
-	cur, err := r.submissions.Aggregate(ctx, pipeline)
-	if err != nil {
-		return nil, err
-	}
-	defer cur.Close(ctx)
-	solved := map[int64]int{}
-	for cur.Next(ctx) {
-		var row struct {
-			ID     int64 `bson:"_id"`
-			Solved int   `bson:"solved"`
-		}
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
-		solved[row.ID] = row.Solved
-	}
-	if err := cur.Err(); err != nil {
-		return nil, err
-	}
-	// tag 名解析：知识树存 nodes 文档（非逐节点集合），整树拉回走 map
-	names := map[int64]string{}
-	if tree, terr := r.GetTagTree(ctx); terr == nil {
-		var walk func(nodes []TagNode)
-		walk = func(nodes []TagNode) {
-			for _, n := range nodes {
-				names[n.ID] = n.Name
-				walk(n.Children)
-			}
-		}
-		walk(tree)
-	}
-	nodes := make([]StarNode, 0, len(solved))
-	for tagID, n := range solved {
-		nodes = append(nodes, StarNode{TagID: tagID, Name: names[tagID], Solved: n, Lit: n >= 3})
-	}
-	// 按点亮与解题数倒序
-	for i := 1; i < len(nodes); i++ {
-		for j := i; j > 0 && (nodes[j].Solved > nodes[j-1].Solved); j-- {
-			nodes[j], nodes[j-1] = nodes[j-1], nodes[j]
-		}
-	}
-	return nodes, nil
-}
-
 // ---- 降临横幅（Lv≥7 升级记录）----
 
 // HeraldRow 降临行（jadeBlessings level≥7 倒序）。
@@ -748,10 +673,12 @@ func (r *Repo) RecentHeralds(ctx context.Context, limit int) ([]HeraldRow, error
 
 // RawAchievements 个人成就解锁记录（端点层与定义表 join）。
 func (r *Repo) RawAchievements(ctx context.Context, uid int64) ([]Achievement, error) {
-	cur, err := r.achievements.Find(ctx, bson.M{"uid": uid}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}))
+	cur, err := r.achievements.Find(ctx, bson.M{"uid": uid}, options.Find().SetLimit(int64(len(AchievementDefs))).SetSort(bson.D{{Key: "_id", Value: 1}}))
 	if err != nil {
 		return nil, err
 	}
+	defer cur.Close(ctx)
 	var rows []Achievement
-	return rows, cur.All(ctx, &rows)
+	err = cur.All(ctx, &rows)
+	return rows, err
 }

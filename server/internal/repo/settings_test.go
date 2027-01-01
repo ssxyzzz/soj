@@ -20,6 +20,10 @@ func TestUpdateSystemSettingsRoundTrip(t *testing.T) {
 	// 取一批有默认值兜底的代表性字段写非默认值（覆盖各批新增：讨论区/玉经济/AI 计费/
 	// AI 名字/特权层上限/资料自改开关/取号起点）
 	v := func(i int) *int { return &i }
+	if !s.ShowCourseNav() {
+		t.Fatal("未配置时应显示课程导航")
+	}
+	s.CourseNavEnabled = boolPtr(false)
 	s.DiscussTopicDailyLimit = v(9)
 	s.CurrencyName = "钻石"
 	s.JadeBountyMax = v(666)
@@ -41,6 +45,7 @@ func TestUpdateSystemSettingsRoundTrip(t *testing.T) {
 		got  any
 		want any
 	}{
+		{"CourseNavEnabled", got.ShowCourseNav(), false},
 		{"DiscussTopicDailyLimit", got.DiscussTopicDailyLimitVal(), 9},
 		{"CurrencyName", got.CurrencyNameVal(), "钻石"},
 		{"JadeBountyMax", got.JadeBountyMaxVal(), 666},

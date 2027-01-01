@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"soj/internal/auth"
+	"soj/internal/push"
 	"soj/internal/repo"
 )
 
@@ -466,22 +467,28 @@ func (h *Handlers) AdminChangeUserID(c *gin.Context) {
 	ok(c, gin.H{"stats": stats, "moved": total})
 }
 
-// ---- 系统设置（root） ----
+// ---- 系统设置（admin.settings） ----
 
-// GetSettings 读取系统设置（root）。公告/备份说明为 Markdown（v0.8 起单一事实源）。
+// GetSettings 读取系统设置。
 func (h *Handlers) GetSettings(c *gin.Context) {
 	s, err := h.repo.GetSystemSettings(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "读取设置失败")
 		return
 	}
+	ok(c, adminSettingsJSON(s))
+}
+
+// 后台读取与保存使用同一份脱敏后的设置。
+func adminSettingsJSON(s *repo.SystemSettings) gin.H {
 	comboStep, comboPct, comboCap := s.JadeComboCfg()
-	ok(c, gin.H{
+	return gin.H{
 		"rate_limit_per_minute":     s.RateLimitPerMinute,
 		"home_notice":               s.HomeNotice,
 		"data_download_weekly_limit": s.DownloadWeeklyLimit(),
 		"autocomplete_min_level":    s.MinAutocompleteLevel(),
 		"allow_register":            s.RegistrationOpen(),
+		"course_nav_enabled":        s.ShowCourseNav(),
 		"icp_number":                s.IcpNumber,
 		"mps_number":                s.MpsNumber,
 		"batch_import_zip_mb":       s.BatchImportZipMBVal(),
@@ -524,7 +531,7 @@ func (h *Handlers) GetSettings(c *gin.Context) {
 		"profile_edit_grade":    s.OpenGrade(),
 		"profile_edit_school":   s.OpenSchool(),
 		"profile_edit_region":   s.OpenRegion(),
-	})
+	}
 }
 
 // normalizeJadeDiscountLocal GET 回显归一（与 repo.normalizeJadeDiscount 同规则：夹取+单调）。
@@ -543,8 +550,7 @@ func normalizeJadeDiscountLocal(d [6]int) [6]int {
 	return d
 }
 
-// GetSiteInfo 站点公开信息（v0.13 收编原 /auth/register-open）：注册开关 + ICP 备案号，
-// 登录页页签显隐与页脚悬挂共用；后续公开站点事实（v0.16 注册验证方式等）并入此处。
+// GetSiteInfo 返回主导航、登录页和页脚共用的站点公开设置。
 func (h *Handlers) GetSiteInfo(c *gin.Context) {
 	s, err := h.repo.GetSystemSettings(c.Request.Context())
 	if err != nil {
@@ -552,9 +558,10 @@ func (h *Handlers) GetSiteInfo(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{
-		"register_open": s.RegistrationOpen(),
-		"icp_number":    s.IcpNumber,
-		"mps_number":    s.MpsNumber,
+		"register_open":      s.RegistrationOpen(),
+		"course_nav_enabled": s.ShowCourseNav(),
+		"icp_number":         s.IcpNumber,
+		"mps_number":         s.MpsNumber,
 		// 注册验证方式与找回开关（v0.16）：登录页注册表单出邮箱验证码、忘记密码入口显隐
 		"register_verify_mode":   s.RegisterVerifyModeVal(),
 		"password_reset_enabled": s.PasswordResetOpen(),
@@ -585,6 +592,7 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 		DataDownloadWeeklyLimit *int    `json:"data_download_weekly_limit"`
 		AutocompleteMinLevel   *int    `json:"autocomplete_min_level"`
 		AllowRegister          *bool   `json:"allow_register"`
+		CourseNavEnabled       *bool   `json:"course_nav_enabled"`
 		IcpNumber              *string `json:"icp_number"`
 		MpsNumber              *string `json:"mps_number"`
 		BatchImportZipMB       *int    `json:"batch_import_zip_mb"`     // 批量导入整包 zip 上限 MB（v0.15）
@@ -668,6 +676,10 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 	}
 	if req.AllowRegister != nil {
 		s.AllowRegister = req.AllowRegister
+	}
+	courseNavChanged := req.CourseNavEnabled != nil && *req.CourseNavEnabled != s.ShowCourseNav()
+	if courseNavChanged {
+		s.CourseNavEnabled = req.CourseNavEnabled
 	}
 	if req.IcpNumber != nil {
 		icp := strings.TrimSpace(*req.IcpNumber)
@@ -936,31 +948,10 @@ func (h *Handlers) UpdateSettings(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "更新失败")
 		return
 	}
-	ok(c, gin.H{
-		"rate_limit_per_minute":     s.RateLimitPerMinute,
-		"home_notice":               s.HomeNotice,
-		"data_download_weekly_limit": s.DownloadWeeklyLimit(),
-		"autocomplete_min_level":    s.MinAutocompleteLevel(),
-		"allow_register":            s.RegistrationOpen(),
-		"icp_number":                s.IcpNumber,
-		"mps_number":                s.MpsNumber,
-		"batch_import_zip_mb":       s.BatchImportZipMBVal(),
-		// 邮箱通道（v0.16）
-		"mail_channel":           s.MailChannelVal(),
-		"smtp_host":              s.SMTP.Host,
-		"smtp_port":              s.SMTP.Port,
-		"smtp_username":          s.SMTP.Username,
-		"smtp_password_set":      s.SMTP.Password != "",
-		"smtp_from":              s.SMTP.From,
-		"register_verify_mode":   s.RegisterVerifyModeVal(),
-		"password_reset_enabled": s.PasswordResetOpen(),
-		// 资料自改开关（v0.34）
-		"profile_edit_nickname": s.OpenNickname(),
-		"profile_edit_gender":   s.OpenGender(),
-		"profile_edit_grade":    s.OpenGrade(),
-		"profile_edit_school":   s.OpenSchool(),
-		"profile_edit_region":   s.OpenRegion(),
-	})
+	if courseNavChanged {
+		push.ToAll(push.TopicSite, struct{}{}, "")
+	}
+	ok(c, adminSettingsJSON(s))
 }
 
 // AdminTodoCounts GET /api/admin/todo-counts —— 后台导航待办徽标（v0.35-①）：

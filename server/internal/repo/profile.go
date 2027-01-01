@@ -90,8 +90,7 @@ func (r *Repo) UserRecentSubmissions(ctx context.Context, uid int64, limit int) 
 		options.Find().SetSort(bson.D{{Key: "_id", Value: -1}}).
 			SetLimit(int64(limit)).
 			SetProjection(bson.M{
-				"code": 0, "objAnswers": 0, "answer": 0, "blanks": 0,
-				"detail": 0, "errorInfo": 0, "heartbeatAt": 0,
+				"pid": 1, "status": 1, "score": 1, "lang": 1, "createdAt": 1,
 			}))
 	if err != nil {
 		return nil, err

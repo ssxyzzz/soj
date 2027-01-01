@@ -85,6 +85,10 @@ watch(() => props.ids, () => {
   visible.value = props.ids.length
   scheduleMeasure(sink)
 })
+
+// 首次取树时编号会换成名称，树刷新也可能改变名称和顺序。容器宽度没变时
+// ResizeObserver 不会通知，等标签更新完后再交给共享调度器量宽。
+watch(() => tagStore.value.nodes, () => scheduleMeasure(sink), { flush: 'post' })
 </script>
 
 <template>

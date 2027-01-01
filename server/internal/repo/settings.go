@@ -27,6 +27,8 @@ type SystemSettings struct {
 	AutocompleteMinLevel *int `bson:"autocompleteMinLevel,omitempty"`
 	// 是否开放自助注册；nil = 未设置按默认开放（存量部署行为不变）。关闭后建号走用户管理。
 	AllowRegister *bool `bson:"allowRegister,omitempty"`
+	// 仅控制主导航中的课程入口，未设置时默认显示。
+	CourseNavEnabled *bool `bson:"courseNavEnabled,omitempty"`
 	// ICP 备案号（v0.13）：页脚悬挂并链接工信部备案系统；空 = 不展示（未备案部署不显示）。
 	IcpNumber string `bson:"icpNumber"`
 	// 公安网备号（2026-11-02）：页脚悬挂并链接公安部备案查询；空 = 不展示（未备案部署不显示）。
@@ -365,6 +367,10 @@ func (s *SystemSettings) normalizeDiscuss() {
 	}
 }
 
+func (s *SystemSettings) ShowCourseNav() bool {
+	return s.CourseNavEnabled == nil || *s.CourseNavEnabled
+}
+
 // 讨论区开关取值（nil 已在读取时兜底，防御直接构造的零值结构体）。
 func (s *SystemSettings) DiscussGlobalOpen() bool {
 	return s.DiscussGlobalEnabled == nil || *s.DiscussGlobalEnabled
@@ -657,6 +663,7 @@ func (r *Repo) UpdateSystemSettings(ctx context.Context, s *SystemSettings) erro
 			"dataDownloadWeeklyLimit": s.DownloadWeeklyLimit(),
 			"autocompleteMinLevel":    s.MinAutocompleteLevel(),
 			"allowRegister":           s.RegistrationOpen(),
+			"courseNavEnabled":        s.ShowCourseNav(),
 			"icpNumber":               s.IcpNumber,
 			"mpsNumber":               s.MpsNumber,
 			"batchImportZipMB":        s.BatchImportZipMBVal(),

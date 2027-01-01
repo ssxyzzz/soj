@@ -85,6 +85,9 @@ type User struct {
 	// 资料公开开关（v0.23）：逐字段控制对外主页可见性；QQ 头像绑定独立于 QQ 号可见性
 	ProfileVis *ProfileVis `bson:"profileVis,omitempty"`
 	QQAvatar   bool        `bson:"qqAvatar,omitempty"`
+	Game       GameStats   `bson:",inline" json:"-"`
+	// 未设置时按稀有度展示。空数组表示本人已取消全部佩戴。
+	DisplayBadges []string `bson:"displayBadges,omitempty"`
 }
 
 // GradeName 年级显示名（档位见 grade.go；未设置返回空串）。
@@ -582,6 +585,7 @@ type UserPatch struct {
 	QQ               *string
 	QQAvatar         *bool
 	ProfileVis       *ProfileVis
+	DisplayBadges    *[]string
 	Prefs            *UserPrefsPatch
 	Role             *string
 	Uname            *string
@@ -591,7 +595,7 @@ type UserPatch struct {
 
 func (p UserPatch) Empty() bool {
 	return p.Nickname == nil && p.Gender == nil && p.School == nil && p.GradeNo == nil &&
-		p.Region == nil && p.QQ == nil && p.QQAvatar == nil && p.ProfileVis == nil &&
+		p.Region == nil && p.QQ == nil && p.QQAvatar == nil && p.ProfileVis == nil && p.DisplayBadges == nil &&
 		(p.Prefs == nil || *p.Prefs == (UserPrefsPatch{})) && p.Role == nil && p.Uname == nil && p.PwdHash == nil &&
 		p.PrefsNotifyEmail == nil
 }
@@ -618,6 +622,9 @@ func (r *Repo) UpdateUser(ctx context.Context, id int64, p UserPatch) error {
 	}
 	if p.QQAvatar != nil {
 		set["qqAvatar"] = *p.QQAvatar
+	}
+	if p.DisplayBadges != nil {
+		set["displayBadges"] = *p.DisplayBadges
 	}
 	if p.ProfileVis != nil {
 		set["profileVis"] = *p.ProfileVis

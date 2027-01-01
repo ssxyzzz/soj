@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"soj/internal/push"
 	"soj/internal/repo"
 )
 
@@ -59,6 +60,7 @@ func hardEngine(h *Handlers) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api")
+	api.GET("/site", h.GetSiteInfo)
 	api.GET("/submissions/:id", AuthOptional(h), h.GetSubmission)
 	authed := api.Group("", AuthRequired(h))
 	authed.PATCH("/discuss/:tid", h.UpdateDiscussTopic)
@@ -203,6 +205,61 @@ func TestSubmissionRoundHiddenFailClosed(t *testing.T) {
 	}
 	if code, _ := doJSON(r, "GET", "/api/submissions/777", toks["va"], ""); code != http.StatusOK {
 		t.Fatalf("场次读取出错时「查看全部提交」不受限 = %d，期望 200", code)
+	}
+}
+
+func TestCourseNavSetting(t *testing.T) {
+	f := baseFake()
+	f.roles["ops"] = &repo.Role{ID: "ops", Perms: []string{repo.PermAdminSettings}}
+	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	h := newTestHandlers(f)
+	h.repo = &hardFake{fakeRepo: f}
+	r := hardEngine(h)
+	ops := f.addUser(h, 100, "ops", "ops", 0)
+	student := f.addUser(h, 101, "student", repo.RoleDefault, 0)
+	sub, err := h.hub.Subscribe(push.SubInfo{UID: 101})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.hub.Unsubscribe(sub)
+
+	const settings = "/api/admin/settings"
+	check := func(method, path, token, body string, want bool) {
+		t.Helper()
+		code, resp := doJSON(r, method, path, token, body)
+		data, _ := resp["data"].(map[string]any)
+		if code != http.StatusOK || data["course_nav_enabled"] != want {
+			t.Fatalf("%s %s = %d %v，期望课程导航为 %t", method, path, code, resp, want)
+		}
+	}
+	check("GET", "/api/site", "", "", true)
+	check("GET", settings, ops, "", true)
+	if code, _ := doJSON(r, "PUT", settings, student, `{"course_nav_enabled":false}`); code != http.StatusForbidden {
+		t.Fatalf("普通用户修改课程导航 = %d，期望 403", code)
+	}
+	for _, tc := range []struct {
+		body    string
+		visible bool
+		changed bool
+	}{
+		{`{"course_nav_enabled":false}`, false, true},
+		{`{"rate_limit_per_minute":5}`, false, false},
+		{`{"course_nav_enabled":false}`, false, false},
+		{`{"course_nav_enabled":true}`, true, true},
+	} {
+		check("PUT", settings, ops, tc.body, tc.visible)
+		check("GET", settings, ops, "", tc.visible)
+		check("GET", "/api/site", "", "", tc.visible)
+		select {
+		case ev := <-sub.Events():
+			if !tc.changed || ev.Topic != push.TopicSite {
+				t.Fatalf("保存 %s 收到意外推送 %v", tc.body, ev)
+			}
+		default:
+			if tc.changed {
+				t.Fatalf("保存 %s 后未通知在线用户", tc.body)
+			}
+		}
 	}
 }
 

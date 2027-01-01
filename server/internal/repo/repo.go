@@ -40,6 +40,8 @@ type Repo struct {
 	uploads        *mongo.Collection
 	solutions      *mongo.Collection
 	tags           *mongo.Collection
+	courses        *mongo.Collection
+	lessonPacks    *mongo.Collection
 	lists          *mongo.Collection // 题单（v0.18.3 章节化自学导航）
 	challenges     *mongo.Collection // 挑战模式会话/记录（v0.23）
 	discussions    *mongo.Collection // 讨论区主题帖（v0.24，scope+scopeId 通用模型）
@@ -125,6 +127,8 @@ func Connect(ctx context.Context, uri, dbName string) (*Repo, error) {
 		uploads:        db.Collection("uploads"),
 		solutions:      db.Collection("solutions"),
 		tags:           db.Collection("tags"),
+		courses:        db.Collection("courses"),
+		lessonPacks:    db.Collection("lessonPacks"),
 		lists:          db.Collection("lists"),
 		challenges:     db.Collection("challenges"),
 		discussions:    db.Collection("discussions"),
@@ -158,6 +162,9 @@ func (r *Repo) Ping(ctx context.Context) error { return r.cli.Ping(ctx, nil) }
 // Bootstrap 创建索引、初始化 admin 账号、把上次异常退出遗留的 Judging 重置为 Pending。
 // store 用于需要读测试数据文件的一次性迁移。幂等，每次启动都执行。
 func (r *Repo) Bootstrap(ctx context.Context, store testdata.Provider) error {
+	if _, err := r.courses.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "published", Value: 1}, {Key: "_id", Value: -1}}}); err != nil {
+		return err
+	}
 	_, err := r.submissions.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "_id", Value: 1}}},
 		// v0.7.1 队列领取排序：优先级降序 + 先来先服务（批量重测不挤占学生新提交）

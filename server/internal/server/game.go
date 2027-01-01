@@ -4,6 +4,7 @@ package server
 // 横幅 / 连击与坚持双榜。挂在 AuthOptional 或登录，均只读 + 本人数据（无副作用）。
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"sync"
@@ -218,7 +219,39 @@ func (h *Handlers) UserStarMap(c *gin.Context) {
 	if !okUID {
 		return
 	}
-	nodes, err := h.repo.StarMap(c.Request.Context(), uid, hasPerm(c, repo.PermProblemViewAll))
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	scope := repo.StarScope{IncludeHidden: hasPerm(c, repo.PermProblemViewAll)}
+	if !scope.IncludeHidden {
+		viewer, _, role, _ := currentUser(c)
+		locks, err := h.loadLockMap(ctx, viewer, role)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "读取比赛状态失败")
+			return
+		}
+		for pid, lock := range locks {
+			if lock.Phase != "running" || lock.Round.HideMeta {
+				scope.ExcludeIDs = append(scope.ExcludeIDs, pid)
+			}
+		}
+	}
+	if c.Query("tag") != "" {
+		tag, err := strconv.ParseInt(c.Query("tag"), 10, 64)
+		filter := c.Query("filter")
+		page, size := queryPage(c)
+		if err != nil || tag <= 0 || page > 100000 || (filter != "" && filter != "solved" && filter != "unsolved") {
+			fail(c, http.StatusBadRequest, "知识点或筛选条件无效")
+			return
+		}
+		items, total, err := h.repo.StarProblems(ctx, uid, tag, scope, filter, page, size)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "读取知识点题目失败")
+			return
+		}
+		ok(c, gin.H{"list": items, "total": total})
+		return
+	}
+	nodes, err := h.repo.StarMap(ctx, uid, scope)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "读取星图失败")
 		return

@@ -202,8 +202,8 @@ func TestNoInitNoOp(t *testing.T) {
 
 func TestTopicContract(t *testing.T) {
 	// 契约：主题名与前端 useEventStream 订阅名逐字对齐，改名必须两端同步
-	got := []string{TopicSub, TopicSubAll, TopicNotify, TopicRace, TopicTask, TopicResync}
-	want := []string{"sub", "suball", "notify", "race", "task", "resync"}
+	got := []string{TopicSub, TopicSubAll, TopicNotify, TopicSite, TopicRace, TopicTask, TopicResync}
+	want := []string{"sub", "suball", "notify", "site", "race", "task", "resync"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("主题契约漂移: %v", got)
 	}

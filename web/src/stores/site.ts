@@ -3,11 +3,13 @@ import { defineStore } from 'pinia'
 
 import { siteApi } from '@/api'
 
-// 站点公开状态（/api/site）：进程中拉一次全局共享（顶栏按钮文案、登录页页签、页脚备案号共用）。
+// 站点公开状态（/api/site）：主导航、登录页和页脚共用。
 // 注册开关由后台「系统设置」控制，关闭后登录页隐藏「注册」页签；ICP/公安网备号空 = 页脚不展示。
 // 拉取失败静默降级（注册开关回开放、备案号回空、验证方式回 none，与后端缺省一致），不阻塞页面。
 export const useSiteStore = defineStore('site', () => {
   const registerOpen = ref(true)
+  // 首次请求完成前不渲染入口，避免已关闭的导航在刷新时闪现。
+  const courseNavEnabled = ref<boolean>()
   const icpNumber = ref('')
   const mpsNumber = ref('')
   // 注册验证方式与找回开关（v0.16）：登录页注册表单出邮箱+验证码、忘记密码入口显隐
@@ -30,6 +32,7 @@ export const useSiteStore = defineStore('site', () => {
         .info()
         .then((r) => {
           registerOpen.value = r.register_open
+          courseNavEnabled.value = r.course_nav_enabled ?? true
           icpNumber.value = r.icp_number || ''
           mpsNumber.value = r.mps_number || ''
           registerVerifyMode.value = r.register_verify_mode ?? 'none'
@@ -48,14 +51,15 @@ export const useSiteStore = defineStore('site', () => {
     await fetching
   }
 
-  // 后台改了公开设置（如备案号）后重拉一次，让页脚/页签即时生效
-  function refresh() {
+  // 变更通知可能赶上旧请求，等它完成再取最新设置。
+  async function refresh() {
+    if (fetching) await fetching
     fetched = false
     return ensure()
   }
 
   return {
-    registerOpen, icpNumber, mpsNumber, registerVerifyMode, passwordResetEnabled,
+    registerOpen, courseNavEnabled, icpNumber, mpsNumber, registerVerifyMode, passwordResetEnabled,
     discussGlobalEnabled, discussProblemEnabled, discussContestEnabled, jadeShopEnabled,
     ensure, refresh,
   }

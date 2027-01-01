@@ -3,6 +3,9 @@ import { ElMessage } from 'element-plus'
 
 import { useUserStore } from '@/stores/user'
 import type {
+  Achievement,
+  StarProblem,
+  StarProgress,
   AdminSettings,
   AdminUser,
   ApiResponse,
@@ -150,7 +153,7 @@ client.interceptors.response.use(
   },
 )
 
-async function get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+export async function get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const resp = await client.get<ApiResponse<T>>(url, { params, signal })
   return resp.data.data
 }
@@ -167,7 +170,7 @@ export async function patch<T>(url: string, body?: unknown): Promise<T> {
   return resp.data.data
 }
 
-async function put<T>(url: string, body?: unknown): Promise<T> {
+export async function put<T>(url: string, body?: unknown): Promise<T> {
   const resp = await client.put<ApiResponse<T>>(url, body)
   return resp.data.data
 }
@@ -206,14 +209,11 @@ export const gameApi = {
   // 公开主页游戏三卡（v0.85 随主页公开，uid = 主页主人）：成就墙 / 星图 / 错题本
   wrongbook: (uid: number, page = 1) => get<{ list: RevengeRow[] }>(`/users/${uid}/wrongbook`, { page }),
   achievements: (uid: number) =>
-    get<{
-      list: { code: string; name: string; desc: string; tier: string; icon: string; unlocked_at?: string }[]
-      unlocked: number
-    }>(`/users/${uid}/achievements`),
+    get<{ list: Achievement[]; unlocked: number }>(`/users/${uid}/achievements`),
   starmap: (uid: number) =>
-    get<{ list: { tag_id: number; name: string; solved: number; lit: boolean }[]; lit: number }>(
-      `/users/${uid}/starmap`,
-    ),
+    get<{ list: StarProgress[]; lit: number }>(`/users/${uid}/starmap`),
+  starProblems: (uid: number, tag: number, filter: string, page: number, signal: AbortSignal) =>
+    get<{ list: StarProblem[]; total: number }>(`/users/${uid}/starmap`, { tag, filter, page }, signal),
   // 收藏卡（v0.89 收藏铺开）：按收藏时间倒序前 20 条，本人/他人同口径
   favorites: (uid: number) =>
     get<{ list: { id: number; title: string; difficulty: number; at: string }[] }>(`/users/${uid}/favorites`),
@@ -243,6 +243,7 @@ export const authApi = {
   // 个人设置（v0.4.8）：本人自助字段 + 偏好；昵称额外受 user.nickname.edit 权限位约束
   getProfile: () => get<UserProfile>('/me/profile'),
   updateProfile: (body: {
+    display_badges?: string[]
     nickname?: string
     gender?: string
     school?: string
@@ -264,12 +265,12 @@ export const authApi = {
     }>('/me/problem-stats'),
 }
 
-// 站点公开信息（v0.13 收编原 /auth/register-open）：注册开关 + ICP 备案号，
-// 登录页页签显隐与页脚悬挂共用；v0.16 并入注册验证方式与找回开关（登录页邮箱验证码/忘记密码入口）
+// 主导航、登录页和页脚共用的站点公开设置。
 export const siteApi = {
   info: () =>
     get<{
       register_open: boolean
+      course_nav_enabled: boolean
       icp_number: string
       mps_number: string
       register_verify_mode: 'none' | 'email'

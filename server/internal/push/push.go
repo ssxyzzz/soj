@@ -26,6 +26,7 @@ const (
 	TopicSub    = "sub"    // 提交生命周期（per-uid：本人的；suball 见下）
 	TopicSubAll = "suball" // 提交生命周期广播（特权者看全站列表用，发送期按权限过滤）
 	TopicNotify = "notify" // 通知到达（per-uid：徽标/降临横幅）
+	TopicSite   = "site"   // 公开站点设置变更，客户端重读 /api/site
 	TopicRace   = "race"   // 课堂 PK / 挑战对局状态（广播，载荷带 raceId 供前端过滤）
 	TopicTask   = "task"   // 后台任务进度（广播，发送期按 root 过滤）
 	TopicResync = "resync" // 慢消费者丢帧后的补偿提示（客户端整页重拉）

@@ -1,11 +1,18 @@
 <script setup lang="ts">
-// 系统设置 · 基础页（2026-10-28 拆分）：判题限速 / 数据下载限额 / 补全等级 / 批量导入限额 / ICP。
-import { onMounted, ref } from 'vue'
+// 系统设置 · 基础页
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { adminApi } from '@/api'
 import { useSiteStore } from '@/stores/site'
 
+const site = useSiteStore()
+// 未操作开关时跟随站点最新值，保存其他字段不会覆盖另一位管理员的修改。
+const courseNavDraft = ref<boolean>()
+const courseNavEnabled = computed({
+  get: () => courseNavDraft.value ?? site.courseNavEnabled ?? true,
+  set: (value: boolean) => { courseNavDraft.value = value === site.courseNavEnabled ? undefined : value },
+})
 const rateLimit = ref(3)
 // 每周可下载数据的题目数（v0.72.1 每日改每周，0 = 不限制）；作用于拥有「下载数据」权限位的用户
 const dataDownloadLimit = ref(5)
@@ -40,6 +47,7 @@ const saving = ref(false)
 onMounted(async () => {
   try {
     const s = await adminApi.getSettings()
+    site.courseNavEnabled ??= s.course_nav_enabled
     rateLimit.value = s.rate_limit_per_minute
     dataDownloadLimit.value = s.data_download_weekly_limit
     autocompleteMinLevel.value = s.autocomplete_min_level
@@ -66,7 +74,8 @@ onMounted(async () => {
 async function save() {
   saving.value = true
   try {
-    await adminApi.updateSettings({
+    const saved = await adminApi.updateSettings({
+      course_nav_enabled: courseNavDraft.value,
       rate_limit_per_minute: rateLimit.value,
       data_download_weekly_limit: dataDownloadLimit.value,
       autocomplete_min_level: autocompleteMinLevel.value,
@@ -86,9 +95,10 @@ async function save() {
       jade_combo_cap_pct: jadeComboCapPct.value,
       jade_revenge_hours: jadeRevengeHours.value,
     })
+    site.courseNavEnabled = saved.course_nav_enabled
+    courseNavDraft.value = undefined
+    void site.refresh()
     ElMessage.success('基础设置已保存')
-    // ICP 改了页脚要即时跟随：重置站点公开状态缓存
-    useSiteStore().refresh()
   } finally {
     saving.value = false
   }
@@ -97,6 +107,11 @@ async function save() {
 
 <template>
   <SettingsCard title="基础设置" :saving="saving" @save="save">
+    <h3 class="section-title">站点导航</h3>
+    <SettingRow label="显示课程导航" hint="关闭后，所有人的主导航都将隐藏「课程」，课程链接和访问权限不变。">
+      <SettingSwitch v-model="courseNavEnabled" :disabled="saving" aria-label="显示课程导航" />
+    </SettingRow>
+
     <h3 class="section-title">提交与下载</h3>
     <SettingRow label="每分钟提交上限" unit="次" hint="按每名普通用户的提交次数计算。">
       <el-input-number v-model="rateLimit" :min="1" :max="60" />

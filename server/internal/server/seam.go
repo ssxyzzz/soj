@@ -24,6 +24,10 @@ func (h *Handlers) concreteRepo() *repo.Repo {
 
 // RepoAPI server 包使用的 repo 方法全集（机械生成：grep h.repo.X 调用面 → go doc 签名）。
 type RepoAPI interface {
+	Courses(context.Context, bool, int64, string) ([]repo.CourseCard, error)
+	Course(context.Context, int64) (*repo.Course, error)
+	SaveCourse(context.Context, *repo.Course, *repo.Course, *repo.LessonPack) error
+	LessonPack(context.Context, string, bool) (*repo.LessonPack, error)
 	AcceptDiscussReply(ctx context.Context, tid, rid int64) error
 	ActiveChallenge(ctx context.Context, uid, pid int64) (*repo.Challenge, error)
 	ActiveDiscussMute(ctx context.Context, uid int64) (*repo.DiscussReportItem, error)
@@ -83,7 +87,8 @@ type RepoAPI interface {
 	PickDailyProblem(ctx context.Context, uid int64) (*repo.Problem, error)
 	GetGameStats(ctx context.Context, uid int64) (*repo.GameStats, error)
 	RecentHeralds(ctx context.Context, limit int) ([]repo.HeraldRow, error)
-	StarMap(ctx context.Context, uid int64, includeHidden bool) ([]repo.StarNode, error)
+	StarMap(ctx context.Context, uid int64, scope repo.StarScope) ([]repo.StarNode, error)
+	StarProblems(ctx context.Context, uid, tag int64, scope repo.StarScope, filter string, page, size int) ([]repo.StarProblem, int, error)
 	GetJadeAward(ctx context.Context, uid, pid int64) (*repo.JadeAward, error)
 	RawAchievements(ctx context.Context, uid int64) ([]repo.Achievement, error)
 	TrackJudgeOutcome(ctx context.Context, uid, pid int64, accepted, cancelled bool) (*repo.GameStats, error)

@@ -107,7 +107,7 @@ export function treeStoreOf(kind: 'knowledge' | 'meta', id: string) {
       loadedAt = 0
     }
 
-    return { nodes, loaded, nameOf, levelOf, load, ensure, invalidate }
+    return { nodes, loaded, idNames, nameOf, levelOf, load, ensure, invalidate }
   })
 }
 

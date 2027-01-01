@@ -6,6 +6,7 @@ package server
 // 无权限者的计数卡与列表同步缩减，等级经验不受影响（等级聚合不剔隐藏）。
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -47,6 +48,11 @@ func (h *Handlers) UserProfile(c *gin.Context) {
 		"username":   u.Username,
 		"nickname":   u.Nickname,
 		"created_at": u.CreatedAt,
+	}
+	// 成长计数随同一份用户文档读取，跨日断更规则与排行榜相同。
+	out["game"] = gameSummary(u)
+	if u.DisplayBadges != nil {
+		out["display_badges"] = u.DisplayBadges
 	}
 	if vis.School {
 		out["school"] = u.School
@@ -99,16 +105,7 @@ func (h *Handlers) UserProfile(c *gin.Context) {
 	}
 	out["stats"] = stats
 
-	// 近期提交 20 条（published；投影不带代码/明细，点击进提交详情走既有权限规则）
-	if recent, err := h.repo.UserRecentSubmissions(ctx, id, 20); err == nil {
-		items := make([]gin.H, 0, len(recent))
-		for _, s := range recent {
-			items = append(items, gin.H{
-				"id": s.ID, "pid": s.ProblemID, "title": s.ProblemTitle,
-				"status": s.Status, "score": s.Score, "lang": s.Language,
-				"created_at": s.CreatedAt,
-			})
-		}
+	if items, err := h.profileRecent(c, id); err == nil {
 		out["recent"] = items
 	} else {
 		slog.Warn("用户主页：近期提交读取失败，省略 recent 字段", "component", "web", "uid", id, "error", err)
@@ -174,4 +171,51 @@ func (h *Handlers) UserProfile(c *gin.Context) {
 	}
 
 	ok(c, out)
+}
+
+// 近期提交按提交号倒序展示，同题多次提交保留各自的状态和时间。
+// 仅批量补齐当前可见的题目摘要，不读取题面、代码或评测明细。
+func (h *Handlers) profileRecent(c *gin.Context, owner int64) ([]gin.H, error) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	recent, err := h.repo.UserRecentSubmissions(ctx, owner, 20)
+	if err != nil || len(recent) == 0 {
+		return []gin.H{}, err
+	}
+	pids := make([]int64, 0, len(recent))
+	for _, sub := range recent {
+		pids = append(pids, sub.ProblemID)
+	}
+	problems, err := h.repo.ProblemSummariesByIDs(ctx, pids)
+	if err != nil {
+		return nil, err
+	}
+
+	viewer, _, role, _ := currentUser(c)
+	privileged := hasPerm(c, repo.PermProblemViewAll)
+	var locks map[int64]*contestLock
+	if !privileged {
+		locks, err = h.loadLockMap(ctx, viewer, role)
+		if err != nil {
+			return nil, err
+		}
+	}
+	items := make([]gin.H, 0, len(recent))
+	for _, sub := range recent {
+		p, lock := problems[sub.ProblemID], locks[sub.ProblemID]
+		if p == nil || assetViewDenied(p.Hidden || p.Duplicate, privileged, lock) {
+			continue
+		}
+		item := gin.H{
+			"id": sub.ID, "pid": sub.ProblemID, "title": p.Title,
+			"status": sub.Status, "score": sub.Score, "lang": sub.Language,
+			"created_at": sub.CreatedAt,
+		}
+		if lock == nil || !lock.Round.HideMeta || lock.Round.CreatedBy == viewer {
+			item["difficulty"] = p.Difficulty
+			item["tags"] = orEmptyInt64(p.Tags)
+		}
+		items = append(items, item)
+	}
+	return items, nil
 }

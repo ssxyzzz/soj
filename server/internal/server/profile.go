@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -120,14 +122,16 @@ func (h *Handlers) GetMyProfile(c *gin.Context) {
 			}
 		}
 	}
-	// 游戏感批（v0.41）：连击/坚持现状（首页火焰与个人主页消费）
-	if st, err := h.repo.GetGameStats(c.Request.Context(), uid); err == nil {
-		info["game"] = gin.H{
-			"combo_cur": st.ComboCur, "combo_best": st.ComboBest,
-			"streak_days": st.StreakDays, "streak_best": st.StreakBest,
-		}
-	}
+	info["game"] = gameSummary(u)
 	ok(c, info)
+}
+
+func gameSummary(u *repo.User) gin.H {
+	return gin.H{
+		"combo_cur": u.Game.ComboCur, "combo_best": u.Game.ComboBest,
+		"streak_days": repo.EffectiveStreakDays(u.Game.StreakDays, u.Game.LastAcDay, time.Now()),
+		"streak_best": u.Game.StreakBest,
+	}
 }
 
 // SkipPwdRemind 首登改密提醒·跳过（用户拍板：提醒可跳过，跳过=不再提醒）。
@@ -160,9 +164,10 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 		Region   *string `json:"region"`
 		QQ       *string `json:"qq"`
 		// 资料公开开关（v0.23）：整组提交（出现才改，逐字段布尔）
-		ProfileVis *repo.ProfileVis     `json:"profileVis"`
-		QQAvatar   *bool                `json:"qqAvatar"`
-		Prefs      *repo.UserPrefsPatch `json:"prefs"`
+		ProfileVis    *repo.ProfileVis     `json:"profileVis"`
+		QQAvatar      *bool                `json:"qqAvatar"`
+		DisplayBadges *[]string            `json:"display_badges"`
+		Prefs         *repo.UserPrefsPatch `json:"prefs"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "参数错误")
@@ -236,6 +241,23 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 	}
 	if req.QQAvatar != nil {
 		patch.QQAvatar = req.QQAvatar
+	}
+	if req.DisplayBadges != nil {
+		codes := *req.DisplayBadges
+		if len(codes) > 3 {
+			fail(c, http.StatusBadRequest, "最多佩戴 3 枚勋章")
+			return
+		}
+		owned, err := h.repo.RawAchievements(c.Request.Context(), uid)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "读取成就失败")
+			return
+		}
+		if !canDisplayBadges(owned, codes) {
+			fail(c, http.StatusBadRequest, "只能佩戴已解锁的不同勋章")
+			return
+		}
+		patch.DisplayBadges = req.DisplayBadges
 	}
 	if req.Prefs != nil {
 		prefs := req.Prefs
@@ -325,4 +347,19 @@ func (h *Handlers) UpdateMyProfile(c *gin.Context) {
 		return
 	}
 	ok(c, profileJSON(u, h.profileEditable(c)))
+}
+
+// 只允许选择当前成就墙中实际获得的勋章，按提交顺序展示。
+func canDisplayBadges(owned []repo.Achievement, codes []string) bool {
+	available := make(map[string]bool, len(owned))
+	for _, a := range owned {
+		available[a.Code] = true
+	}
+	for _, code := range codes {
+		if !available[code] || !slices.ContainsFunc(repo.AchievementDefs, func(d repo.AchievementDef) bool { return d.Code == code }) {
+			return false
+		}
+		delete(available, code)
+	}
+	return true
 }

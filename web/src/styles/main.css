@@ -485,12 +485,6 @@ html {
   --soj-fold-line-mix: 52%; /* 折叠框（details）：边框 / 标题栏 / 内容区向强调色的染色比（color-mix 百分比） */
   --soj-fold-head-mix: 10%;
   --soj-fold-body-mix: 4%;
-  /* 组件皮肤里的浅色定值（.vue 受 stylelint 禁裸 hex，定值收在这里） */
-  --soj-ach-bronze-bg: #fdf8f1; /* 成就墙铜档 / 金档描边 / 彩档 */
-  --soj-ach-bronze-line: #dcb58a;
-  --soj-ach-gold-line: #e7c268;
-  --soj-ach-color-bg: #f7f4ff;
-  --soj-ach-color-line: #c4b5fd;
   /* hljs 代码高亮 token 色（v0.102 变量化）：浅色 = github 主题原值逐项对齐，
      规则见「Markdown 内容排版」hljs 段；深色值见深色块 */
   --hl-fg: #24292e;
@@ -662,10 +656,6 @@ html[data-theme='dark'] {
   --soj-fold-line-mix: 62%; /* 折叠框：深底上三档都加浓一档才分得开 */
   --soj-fold-head-mix: 18%;
   --soj-fold-body-mix: 8%;
-  --soj-ach-bronze-bg: color-mix(in srgb, #dcb58a 13%, transparent); /* 成就瓦片纸面底 → 轴值色染 */
-  --soj-ach-bronze-line: color-mix(in srgb, #dcb58a 60%, transparent);
-  --soj-ach-color-bg: color-mix(in srgb, #c4b5fd 13%, transparent);
-  --soj-ach-color-line: color-mix(in srgb, #c4b5fd 60%, transparent);
 
   /* hljs：沿用深色代码面 token 的色相约定——关键字蓝（--soj-code-kw）/ 注释蓝灰 */
   --hl-fg: var(--soj-code-fg);

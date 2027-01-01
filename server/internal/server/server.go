@@ -223,6 +223,8 @@ func Run(ctx context.Context, deps *Deps) {
 		api.GET("/contests", AuthRequired(h), h.ListContests)
 		api.GET("/contests/:id", AuthRequired(h), h.ContestDetail)
 
+		h.registerCourses(api)
+
 		// 题单（v0.18.3，登录可见）：公开读列表/详情/排名 + 作业复制拍平；写走创建者/root
 		api.GET("/lists", AuthRequired(h), h.GetLists)
 		api.GET("/lists/:id", AuthRequired(h), h.GetListDetail)

@@ -2,7 +2,7 @@ package server
 
 // 公开主页游戏三卡（v0.85）契约测试：GET /api/users/:id/achievements|starmap|wrongbook。
 // 核心口径：三卡随公开主页对登录者可见，但隐藏题面按观察者权限收口——星图隐藏题
-// 计数走 repo.StarMap includeHidden 参数（本测试钉参数契约），错题本隐藏题条目在
+// 计数和题目明细均走 repo.StarScope，错题本隐藏题条目在
 // handler 剔除；目标用户不存在回 404；成就墙无题目隐私面，payload 直接下发。
 
 import (
@@ -14,13 +14,13 @@ import (
 	"soj/internal/repo"
 )
 
-func (f *fakeRepo) StarMap(_ context.Context, _ int64, includeHidden bool) ([]repo.StarNode, error) {
-	f.lastStarIncludeHidden = includeHidden
-	return []repo.StarNode{{TagID: 7, Name: "枚举", Solved: 3, Lit: true}}, nil
+func (f *fakeRepo) StarMap(_ context.Context, _ int64, scope repo.StarScope) ([]repo.StarNode, error) {
+	f.lastStarIncludeHidden = scope.IncludeHidden
+	return []repo.StarNode{{TagID: 7, Total: 5, Solved: 3, Lit: true}}, nil
 }
 
-func (f *fakeRepo) RawAchievements(_ context.Context, _ int64) ([]repo.Achievement, error) {
-	return []repo.Achievement{{ID: 1, UID: 200, Code: "first_ac", At: time.Now()}}, nil
+func (f *fakeRepo) RawAchievements(_ context.Context, uid int64) ([]repo.Achievement, error) {
+	return []repo.Achievement{{ID: 1, UID: uid, Code: "first_blood", At: time.Now()}}, nil
 }
 
 func (f *fakeRepo) Wrongbook(_ context.Context, _ int64, _ int, _ time.Duration) ([]repo.RevengeRow, error) {
@@ -86,5 +86,72 @@ func TestUserGameCardsHiddenContract(t *testing.T) {
 		if code, _ := doJSON(r, "GET", path, stuTok, ""); code != http.StatusNotFound {
 			t.Fatalf("%s = 期望 404", path)
 		}
+	}
+}
+
+type profileCardsFake struct {
+	*fakeRepo
+	scope repo.StarScope
+	owner int64
+}
+
+func (f *profileCardsFake) StarProblems(_ context.Context, uid, _ int64, scope repo.StarScope, _ string, _, _ int) ([]repo.StarProblem, int, error) {
+	f.scope, f.owner = scope, uid
+	return []repo.StarProblem{}, 0, nil
+}
+
+func (f *profileCardsFake) UpdateUser(_ context.Context, id int64, patch repo.UserPatch) error {
+	if patch.DisplayBadges != nil {
+		f.users[id].DisplayBadges = *patch.DisplayBadges
+	}
+	return nil
+}
+
+func TestProfileStarProblemsAndBadges(t *testing.T) {
+	f := &profileCardsFake{fakeRepo: baseFake()}
+	f.roles[repo.RoleDefault] = &repo.Role{ID: repo.RoleDefault}
+	f.users[200] = &repo.User{ID: 200, Role: repo.RoleDefault}
+	now := time.Now()
+	f.unpubContests = []*repo.Contest{
+		{Start: now.Add(-time.Hour), End: now.Add(time.Hour), HideMeta: true, Problems: []repo.ContestProblem{{PID: 42}}},
+	}
+	h := newTestHandlers(f.fakeRepo)
+	h.repo = f
+	r := testEngine(h)
+	r.PATCH("/api/me/profile", AuthRequired(h), h.UpdateMyProfile)
+	tok := f.addUser(h, 100, "player", repo.RoleDefault, 0)
+	const path = "/api/users/200/starmap"
+	if code, _ := doJSON(r, "GET", path+"?tag=7&filter=unsolved", tok, ""); code != 200 || f.owner != 200 || f.scope.IncludeHidden || len(f.scope.ExcludeIDs) != 1 || f.scope.ExcludeIDs[0] != 42 {
+		t.Fatalf("主页主人或赛时可见范围错误 %d %d %+v", code, f.owner, f.scope)
+	}
+	for _, q := range []string{"?tag=-5", "?tag=x", "?tag=7&filter=bad", "?tag=7&page=99999999"} {
+		if code, _ := doJSON(r, "GET", path+q, tok, ""); code != 400 {
+			t.Fatalf("%s 得到 %d", q, code)
+		}
+	}
+	for _, tc := range []struct {
+		codes  string
+		status int
+	}{
+		{`["first_blood","first_blood"]`, 400},
+		{`["combo_5"]`, 400},
+		{`["first_blood","ac_10","ac_50","ac_100"]`, 400},
+		{`["first_blood"]`, 200},
+		{`[]`, 200},
+	} {
+		if code, _ := doJSON(r, "PATCH", "/api/me/profile", tok, `{"display_badges":`+tc.codes+`}`); code != tc.status {
+			t.Fatalf("佩戴 %s 得到 %d，应为 %d", tc.codes, code, tc.status)
+		}
+	}
+	if got := f.users[100].DisplayBadges; got == nil || len(got) != 0 || f.users[200].DisplayBadges != nil {
+		t.Fatal("取消佩戴应只清空本人勋章")
+	}
+}
+
+func TestGrowthSummary(t *testing.T) {
+	u := &repo.User{Game: repo.GameStats{ComboCur: 3, ComboBest: 7, StreakDays: 3, StreakBest: 12, LastAcDay: "2000-01-01"}}
+	s := gameSummary(u)
+	if len(s) != 4 || s["combo_cur"] != 3 || s["combo_best"] != 7 || s["streak_days"] != 0 || s["streak_best"] != 12 {
+		t.Fatalf("断更后成长概览错误 %v", s)
 	}
 }

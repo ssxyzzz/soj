@@ -114,6 +114,25 @@ func TestBuiltinClassEditPerms(t *testing.T) {
 	}
 }
 
+func TestPermGroupsFollowNavigation(t *testing.T) {
+	want := []string{"home", "problem", "course", "list", "contest", "class", "discussion", "rank", "submission", "admin", "user"}
+	var groups []string
+	for _, g := range PermGroups {
+		groups = append(groups, g.ID)
+	}
+	if !slices.Equal(groups, want) {
+		t.Fatalf("权限分组与顶栏顺序不一致：%v，期望 %v", groups, want)
+	}
+	last := -1
+	for _, p := range PermCatalog {
+		i := slices.Index(groups, p.Group)
+		if i < 0 || i < last {
+			t.Fatalf("权限 %s 所属分组 %q 未登记或顺序错误", p.ID, p.Group)
+		}
+		last = i
+	}
+}
+
 func TestPermCatalogIntegrity(t *testing.T) {
 	if len(PermIDs()) != len(PermCatalog) {
 		t.Fatal("PermIDs 与 PermCatalog 长度不一致")

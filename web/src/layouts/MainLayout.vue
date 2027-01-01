@@ -28,6 +28,8 @@ const router = useRouter()
 const userStore = useUserStore()
 const levels = useLevelsStore()
 const site = useSiteStore()
+// 从登录页返回时重新确认公开设置，子页面的 ensure() 复用本次请求。
+void site.refresh()
 // 沉浸模式（题面专注 v0.79 / 画板铺满 v0.97.19）：真值时隐藏顶栏导航（铺满浏览器视口）
 const { focused: immersive } = useImmersiveMode()
 
@@ -46,14 +48,17 @@ const navItems = computed(() => {
   const items: { to: string; label: string }[] = [
     { to: '/', label: '首页' },
     { to: '/problems', label: '题库' },
+  ]
+  if (site.courseNavEnabled) items.push({ to: '/courses', label: '课程' })
+  items.push(
     { to: '/lists', label: '题单' },
     { to: '/contests', label: '比赛' },
     { to: '/classes', label: '班级' },
-  ]
+  )
   if (site.discussGlobalEnabled) items.push({ to: '/discuss', label: '讨论' })
   // 实物兑换（v0.41 调整）：不再占导航栏，入口在「玉」页右列
   items.push({ to: '/rank', label: '排名' })
-  if (userStore.can('submission.view.all')) items.push({ to: '/submissions', label: '提交记录' })
+  if (userStore.can('submission.view.all')) items.push({ to: '/submissions', label: '提交' })
   return items
 })
 
@@ -64,7 +69,7 @@ const adminActive = computed(() => route.path.startsWith('/admin'))
 const menuOpen = ref(false)
 const menuButton = ref<HTMLButtonElement>()
 const navigation = ref<HTMLElement>()
-const compactNav = useMediaQuery('(max-width: 1000px)')
+const compactNav = useMediaQuery('(max-width: 1070px)')
 const touchMenu = useMediaQuery('(hover: none)')
 const menuTrigger = computed(() => compactNav.value || touchMenu.value ? 'click' : 'hover')
 watch(compactNav, () => { menuOpen.value = false })
@@ -192,10 +197,12 @@ async function loadRecent() {
 // 通知/降临双通道（v0.98）：SSE notify 事件即时亮徽标（60s 轮询降级兜底，
 // pushActive 时空转——推送断连自动恢复）；herald 产生在 judge 进程无法直发，
 // 用「自己 AC 事件触发一次 pollHeralds」启发式 + 60s 轮询看门狗双保险。
-const badgePoll = usePolling(
+// 游客和未连接推送的用户共用顶栏的低频刷新，后台标签页自动暂停。
+const headerPoll = usePolling(
   () => {
     if (pushActive.value) return
     void refreshBadge()
+    return site.refresh()
   },
   60_000,
 )
@@ -207,16 +214,23 @@ const heraldPoll = usePolling(
   60_000,
 ) // 降临横幅轮询（v0.65 归一）
 
+useTopic('site', () => void site.refresh())
+useTopic('resync', () => void site.refresh())
 useTopic('notify', () => void refreshBadge())
 useTopic('sub', (raw) => {
   const ev = raw as unknown as SubPushEvent
   if (ev.kind === 'status' && ev.status === 'Accepted') void pollHeralds()
 })
 
+let siteResyncNeeded = false
 watch(pushActive, (on) => {
   if (!on) {
-    badgePoll.start()
+    siteResyncNeeded = true
+    headerPoll.start()
     heraldPoll.start()
+  } else if (siteResyncNeeded) {
+    siteResyncNeeded = false
+    void site.refresh()
   }
 })
 
@@ -254,7 +268,7 @@ async function readAllRecent() {
 // 设置页保存后同步更新 store。失败静默（未登录/过期由拦截器统一处理）。
 onMounted(() => {
   levels.ensure() // 等级名字配置（公开接口，徽章渲染用）
-  site.ensure() // 注册开关（公开接口，顶栏按钮文案用）
+  if (!pushActive.value) headerPoll.start()
   if (!userStore.token) return
   authApi
     .getProfile()
@@ -267,7 +281,6 @@ onMounted(() => {
     })
     .catch(() => {})
   refreshBadge() // 通知角标首刷（v0.24）
-  if (!pushActive.value) badgePoll.start() // 60s 轮询兜底（v0.98：推送在线时空转不启）
   refreshJade() // 玉余额首刷（v0.33-①）
   pollHeralds()
   if (!pushActive.value) heraldPoll.start()
@@ -944,13 +957,13 @@ function onCommand(command: string) {
   }
 }
 
-@media (max-width: 1230px) {
+@media (max-width: 1310px) {
   .brand { margin-right: 0; }
   .nav-links a { padding-inline: var(--soj-sp-8); }
   .uname { max-width: 5em; }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1070px) {
   .menu-toggle {
     display: inline-flex;
     align-items: center;

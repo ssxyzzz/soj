@@ -26,6 +26,7 @@ const studyRoots = {
   pk: 'classes/:classId/pk/:raceId',
 } as const
 const problemOrigins = Object.entries(studyRoots)
+const courseView = () => import('@/views/CourseView.vue')
 const discussEditor = () => import('@/views/DiscussEditorView.vue')
 
 const router = createRouter({
@@ -36,7 +37,7 @@ const router = createRouter({
     // savedPosition 是浏览器陈旧位置，会异步覆盖页面 nextTick 的恢复——ego 实锤 2000 被冲成 31268）
     if (_to.name === 'list-detail') return false
     // 同页切换筛选或页签只替换查询参数，保留当前视口与键盘焦点。
-    if (_to.path === _from.path && ['lists', 'classes', 'class-detail', 'contests', 'user-profile', 'settings'].includes(String(_to.name))) return false
+    if (_to.path === _from.path && ['courses', 'course-lesson', 'lists', 'classes', 'class-detail', 'contests', 'user-profile', 'settings'].includes(String(_to.name))) return false
     return savedPosition ?? { top: 0 }
   },
   routes: [
@@ -45,6 +46,22 @@ const router = createRouter({
       component: MainLayout,
       children: [
         { path: '', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { title: '首页' } },
+        {
+          path: 'courses', name: 'courses', component: () => import('@/views/CoursesView.vue'),
+          meta: { title: '课程', requiresAuth: true },
+        },
+        {
+          path: 'courses/:id(\\d+)/edit', name: 'course-edit', component: () => import('@/views/CourseEditView.vue'),
+          meta: { title: '编辑课程', requiresAuth: true, requiresPerm: 'course.manage' },
+        },
+        {
+          path: 'courses/:id(\\d+)', name: 'course-detail', component: courseView,
+          meta: { title: '课程目录', requiresAuth: true },
+        },
+        {
+          path: 'courses/:id(\\d+)/:lesson', name: 'course-lesson', component: courseView,
+          meta: { title: '课时学习', requiresAuth: true },
+        },
         {
           path: 'problems',
           name: 'problems',

@@ -512,11 +512,13 @@ export interface UserPageFirstAC {
   first_ac_at: string
 }
 
-// 近期提交（published 投影，不带代码/明细；点击进提交详情弹窗走既有权限）
+// 主页最近 20 条公开提交，按 pid 跳转题面
 export interface UserPageRecent {
   id: number
   pid: number
   title: string
+  difficulty?: number
+  tags?: number[]
   status: string
   score: number
   lang?: string
@@ -537,8 +539,33 @@ export interface UserPageContest {
   total_users?: number
 }
 
+export interface Achievement {
+  code: string
+  name: string
+  desc: string
+  tier: 'bronze' | 'silver' | 'gold' | 'color'
+  icon: string
+  unlocked_at?: string
+}
+
+export interface StarProgress {
+  tag_id: number
+  solved: number
+  total: number
+  lit: boolean
+}
+
+export interface StarProblem {
+  pid: number
+  title: string
+  difficulty: number
+  solved: boolean
+}
+
 // 主页聚合数据（本人与他人统一视图，无私有区块）
 export interface UserPage {
+  game: NonNullable<UserProfile['game']>
+  display_badges?: string[]
   id: number
   username: string
   nickname: string
@@ -1454,6 +1481,7 @@ export interface AdminSettings {
   data_download_weekly_limit: number
   autocomplete_min_level: number
   allow_register: boolean
+  course_nav_enabled: boolean
   icp_number: string
   mps_number: string
   batch_import_zip_mb: number
