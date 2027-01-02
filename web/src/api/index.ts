@@ -88,7 +88,7 @@ import type {
   SimStatus,
 } from '@/types'
 
-const client = axios.create({ baseURL: '/api', timeout: 20000 })
+export const client = axios.create({ baseURL: '/api', timeout: 20000 })
 
 client.interceptors.request.use((config) => {
   // token 取自 pinia store（每标签页一份内存态），不直接读 localStorage：

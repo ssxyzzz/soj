@@ -1,15 +1,20 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -148,10 +153,19 @@ func (h *Handlers) ExportLesson(c *gin.Context) {
 }
 
 func readLessonFile(c *gin.Context) (*courseware.Lesson, *repo.LessonPack, error) {
-	fh, err := c.FormFile("file")
-	if err != nil {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, courseware.MaxHTML+(1<<20))
+	if err := c.Request.ParseMultipartForm(6 << 20); err != nil {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return nil, nil, context.DeadlineExceeded
+		}
+		return nil, nil, errors.New("上传表单无效或文件过大，请选择 HTML（最多 12 MiB）或 ZIP（最多 5 MiB）")
+	}
+	files := c.Request.MultipartForm.File["file"]
+	if len(files) != 1 || len(c.Request.MultipartForm.File) != 1 {
 		return nil, nil, errors.New("请上传 HTML（最多 12 MiB）或 ZIP（最多 5 MiB）")
 	}
+	fh := files[0]
 	if err := courseware.CheckSize(fh.Filename, fh.Size); err != nil {
 		return nil, nil, err
 	}
@@ -160,8 +174,9 @@ func readLessonFile(c *gin.Context) (*courseware.Lesson, *repo.LessonPack, error
 		return nil, nil, errors.New("无法打开课件")
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, courseware.MaxHTML+1))
-	if err != nil {
+	// fh.Size 是 multipart 解析得到的实际长度，已通过 CheckSize 的分类型上限。
+	raw := make([]byte, fh.Size)
+	if _, err := io.ReadFull(f, raw); err != nil {
 		return nil, nil, errors.New("课件读取失败")
 	}
 	lesson, err := courseware.Parse(fh.Filename, raw)
@@ -171,24 +186,75 @@ func readLessonFile(c *gin.Context) (*courseware.Lesson, *repo.LessonPack, error
 	pack := &repo.LessonPack{ID: bson.NewObjectID().Hex(), Name: fh.Filename, Source: raw, Pages: lesson.Pages}
 	if strings.EqualFold(path.Ext(fh.Filename), ".html") {
 		// 12 MiB 有声 HTML 不重复存储，避免双份正文超过 MongoDB 单文档上限。
-		page := lesson.Pages[0]
 		pack.Source = nil
-		pack.Standalone = page.HTML
-		page.HTML = ""
-		pack.Pages = []courseware.Page{page}
+		pack.Standalone = lesson.Pages[0].HTML
+		// 单文件原文已经在浏览器里，预览只回送服务端解析的标题和有声信息。
+		lesson.Pages[0].HTML = ""
 	}
 	return lesson, pack, nil
 }
 
 func (h *Handlers) PreviewLesson(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, courseware.MaxHTML+(1<<20))
-	lesson, _, err := readLessonFile(c)
+	uid, _, _, _ := currentUser(c)
+	ctx := c.Request.Context()
+	// ctx 到期不会主动打断阻塞的请求体读取，给底层连接也设同一期限。
+	rc := http.NewResponseController(c.Writer)
+	if deadline, ok := ctx.Deadline(); ok && rc.SetReadDeadline(deadline) == nil {
+		defer rc.SetReadDeadline(time.Time{})
+	}
+	lesson, pack, err := readLessonFile(c)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		fail(c, http.StatusRequestTimeout, "课件上传超时，请检查网络后重新选择文件")
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		fail(c, 400, err.Error())
 		return
 	}
+	// 只暂存已校验的课件，保存时直接使用同一份解析结果，避免重复解包。
+	raw, err := bson.Marshal(pack)
+	if err != nil || len(raw) > maxStagedLesson {
+		fail(c, 400, "课件解析后体积过大")
+		return
+	}
+	id, _, err := storeStage(uid, lessonStage, bytes.NewReader(raw))
+	if err != nil {
+		fail(c, 500, "课件暂存失败，请重新上传")
+		return
+	}
 	c.Header("Cache-Control", "private, no-store")
-	ok(c, lesson)
+	ok(c, struct {
+		*courseware.Lesson
+		Stage string `json:"stage"`
+	}{lesson, id})
+}
+
+// 课件包连同原件、内联页面和元数据必须能放入一个 MongoDB 文档。
+const maxStagedLesson = 16 << 20
+
+func loadStagedLesson(uid int64, id string) (*repo.LessonPack, string, error) {
+	name, err := stagedPath(uid, id, lessonStage)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxStagedLesson {
+		return nil, "", errors.New("暂存课件大小异常")
+	}
+	raw := make([]byte, info.Size())
+	var pack repo.LessonPack
+	if _, err := io.ReadFull(f, raw); err != nil || bson.Unmarshal(raw, &pack) != nil || pack.ID == "" || len(pack.Pages) == 0 {
+		return nil, "", errors.New("暂存课件读取失败")
+	}
+	return &pack, name, nil
 }
 
 func courseText(s string, n int) bool {
@@ -276,9 +342,9 @@ func prepareCourse(prev, next *repo.Course, target string, pack *repo.LessonPack
 }
 
 func (h *Handlers) SaveCourse(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, courseware.MaxHTML+(1<<20))
-	if err := c.Request.ParseMultipartForm(6 << 20); err != nil {
-		fail(c, 400, "课程表单无效或上传文件过大")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512<<10)
+	if err := c.Request.ParseMultipartForm(512 << 10); err != nil || len(c.Request.MultipartForm.File) != 0 {
+		fail(c, 400, "课程表单无效，请先预览课件再保存")
 		return
 	}
 	var next repo.Course
@@ -299,12 +365,18 @@ func (h *Handlers) SaveCourse(c *gin.Context) {
 		}
 	}
 	var pack *repo.LessonPack
-	target := c.PostForm("target")
+	var stagedFile string
+	target, stage := c.PostForm("target"), c.PostForm("stage")
+	if (target == "") != (stage == "") || (target != "" && prev == nil) {
+		fail(c, 400, "请先选择课时并上传课件")
+		return
+	}
 	if target != "" {
+		uid, _, _, _ := currentUser(c)
 		var err error
-		_, pack, err = readLessonFile(c)
+		pack, stagedFile, err = loadStagedLesson(uid, stage)
 		if err != nil {
-			fail(c, 400, err.Error())
+			fail(c, http.StatusGone, "课件暂存已失效，请重新选择文件")
 			return
 		}
 	}
@@ -336,6 +408,9 @@ func (h *Handlers) SaveCourse(c *gin.Context) {
 		}
 	}
 	if h.writeCourse(c, prev, &next, pack) {
+		if stagedFile != "" {
+			_ = os.Remove(stagedFile)
+		}
 		ok(c, &next)
 	}
 }

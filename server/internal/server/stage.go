@@ -1,14 +1,7 @@
 package server
 
-// 测试数据 zip 暂存上传（v0.97.15）：选包即传、确认才生效。
-// 建题/编辑页选入 zip 立即上传到容器临时目录暂存并即时校验（坏包当场报错，
-// 不用等确认时才发现）；点「确认创建/确认修改」时表单带 stage=<id> 引用暂存
-// 文件走原有导入链路，成功后暂存删除、旧数据按整包替换语义清除；未确认的
-// 暂存由 TTL（24h）+ 启动清扫回收。无状态实现：id 即文件名
-// soj-stage-<uid>-<ts>-<rand16>.zip，apply 端正则锚定解析属主与时间——无内存
-// 表、重启不丢、无 IDOR（属主不匹配即拒）。
-// 动机：大 zip 直传曾把建题/编辑请求拖成分钟级整页遮罩；剥离出提交路径后
-// 上传有进度、页面全程可操作，确认只剩秒级落库。
+// 测试数据与已校验的课件共用暂存目录、有效期和属主校验，按文件用途分别限额。
+// 确认时仅提交 stage，保存成功后删除，未确认的文件由限额逐出和启动清扫回收。
 
 import (
 	"archive/zip"
@@ -23,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -31,17 +25,44 @@ import (
 )
 
 const (
-	stageTTL       = 24 * time.Hour // 暂存有效期：选包到确认的正常间隔远小于此
-	stagePerUser   = 3              // 每用户暂存上限（含未确认残留），超删最旧
+	stageTTL        = 24 * time.Hour
+	stagePerUser    = 3 // 每个账号、每类上传分别限额
 	stageFilePrefix = "soj-stage-"
+	testdataStage   = ".zip"
+	lessonStage     = ".lesson"
 )
 
-// stageFileRe 锚定暂存文件名（= stage id）：uid 与上传时间嵌入名内，apply 端免查表校验。
-var stageFileRe = regexp.MustCompile(`^soj-stage-(\d{1,19})-(\d{1,19})-([0-9a-f]{16})\.zip$`)
+// 文件名即凭据，包含属主、时间和用途。只由服务端生成，不拼接上传文件名。
+var stageFileRe = regexp.MustCompile(`^soj-stage-(\d{1,19})-(\d{1,19})-([0-9a-f]{16})(\.zip|\.lesson)$`)
+var stageMu sync.Mutex
+
+func storeStage(uid int64, suffix string, src io.Reader) (string, int64, error) {
+	// 先写完临时文件，避免失败或并发上传逐出可用的暂存。锁内只发布文件和管理名额。
+	tmp, err := os.CreateTemp("", "soj-staging-*")
+	if err != nil {
+		return "", 0, err
+	}
+	defer os.Remove(tmp.Name())
+	size, err := io.Copy(tmp, src)
+	closeErr := tmp.Close()
+	if err != nil {
+		return "", 0, err
+	}
+	if closeErr != nil {
+		return "", 0, closeErr
+	}
+	stageMu.Lock()
+	defer stageMu.Unlock()
+	id := fmt.Sprintf("%s%d-%d-%s%s", stageFilePrefix, uid, time.Now().Unix(), randHex(8), suffix)
+	evictStaleStage(uid, suffix)
+	if err := os.Rename(tmp.Name(), filepath.Join(os.TempDir(), id)); err != nil {
+		return "", 0, err
+	}
+	return id, size, nil
+}
 
 // StageTestdata POST /api/problems/testdata/stage：选包即传的暂存入口。
-// 收 multipart file（数据 zip）→ 流式落盘 → 与建题/替换同口径即时校验
-//（safeExtractZip 三闸 + 摊平唯一根目录 + data/ 存在）→ 返回 {stage,name,size}。
+// 收 multipart file，流式落盘并预检数据包元信息，返回 {stage,name,size}。
 func (h *Handlers) StageTestdata(c *gin.Context) {
 	uid, _, _, logged := currentUser(c)
 	if !logged {
@@ -60,33 +81,21 @@ func (h *Handlers) StageTestdata(c *gin.Context) {
 		return
 	}
 
-	// 有界：同一用户暂存最多 stagePerUser 个（反复换包会留未确认残留），超删最旧
-	evictStaleStage(uid)
-
-	id := fmt.Sprintf("%s%d-%d-%s.zip", stageFilePrefix, uid, time.Now().Unix(), randHex(8))
-	path := filepath.Join(os.TempDir(), id)
 	fh, err := files[0].Open()
 	if err != nil {
 		fail(c, http.StatusBadRequest, "读取上传文件失败："+err.Error())
 		return
 	}
-	dst, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		fh.Close()
-		fail(c, http.StatusInternalServerError, "服务器暂存文件创建失败")
-		return
-	}
-	size, err := io.Copy(dst, fh)
+	id, size, err := storeStage(uid, testdataStage, fh)
 	fh.Close()
-	dst.Close()
 	if err != nil {
-		os.Remove(path)
 		fail(c, http.StatusInternalServerError, "保存上传文件失败："+err.Error())
 		return
 	}
 
 	// 即时校验（v0.97.17 起元数据级零写盘秒回）：坏包在此刻报给用户，进度条旁直接可见；
 	// 完整解压挪到确认时由 SafeExtractZipLimits 预检最终执法
+	path := filepath.Join(os.TempDir(), id)
 	if msg := validateStagedZipMeta(path); msg != "" {
 		os.Remove(path)
 		fail(c, http.StatusBadRequest, msg)
@@ -98,9 +107,9 @@ func (h *Handlers) StageTestdata(c *gin.Context) {
 // validateStagedZipMeta 元数据级预检（v0.97.17）：只读 zip 中央目录、零写盘秒回——
 // 512MB 级大包的完整解压校验挪到确认时（SafeExtractZipLimits 预检在那里最终执法）。
 // 检查面与解压路径同一套：条目数 / 非法路径 / 单文件与总量防炸弹闸 / 数据形态
-//（data/ 前缀 ∨ 根平铺 *.in ∨ 单根目录包裹前两者，语义对齐 UnwrapSingleRootDir +
+// （data/ 前缀 ∨ 根平铺 *.in ∨ 单根目录包裹前两者，语义对齐 UnwrapSingleRootDir +
 // ensureDataDir）。代价：zip 内容 CRC 损坏这类极罕见包从「选包即报」退化为
-//「确认时才报」（暂存凭据保留供重试）。返回空串 = 合法。
+// 「确认时才报」（暂存凭据保留供重试）。返回空串 = 合法。
 func validateStagedZipMeta(zipPath string) string {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -186,7 +195,7 @@ func dataShapeIn(names []string) bool {
 }
 
 // resolveUploadZip 建题/替换共用的 zip 来源裁决（v0.97.15）：表单带 stage=<id>
-//（暂存式上传）→ 校验属主与 TTL 后返回暂存路径（staged=true，apply 成功后由
+// （暂存式上传）→ 校验属主与 TTL 后返回暂存路径（staged=true，apply 成功后由
 // 调用方删除）；否则回落 multipart zip part → 流式落临时副本返回（staged=false，
 // 调用方 defer 删除）。两者都没有 → path=""（建题可选、替换必填由调用方判）。
 // 同时提供 stage 与 zip part 视为客户端 bug 直接拒绝。
@@ -200,7 +209,7 @@ func resolveUploadZip(form *multipart.Form, uid int64) (path string, staged bool
 		return "", false, fmt.Errorf("请上传一个数据 zip（根下含 data/ 目录）")
 	}
 	if stageID != "" {
-		p, err := stagedZipPath(uid, stageID)
+		p, err := stagedPath(uid, stageID, testdataStage)
 		return p, true, err
 	}
 	if len(zips) == 1 {
@@ -226,18 +235,17 @@ func resolveUploadZip(form *multipart.Form, uid int64) (path string, staged bool
 	return "", false, nil
 }
 
-// stagedZipPath 校验 stage id（格式锚定 + 属主 + TTL + 文件存在）并返回绝对路径。
-func stagedZipPath(uid int64, id string) (string, error) {
+func stagedPath(uid int64, id, suffix string) (string, error) {
 	m := stageFileRe.FindStringSubmatch(id)
-	if m == nil {
+	if m == nil || m[4] != suffix {
 		return "", fmt.Errorf("暂存数据标识不合法，请重新上传")
 	}
-	owner, _ := strconv.ParseInt(m[1], 10, 64)
-	if owner != uid {
+	owner, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || owner != uid {
 		return "", fmt.Errorf("无权使用该暂存数据")
 	}
-	ts, _ := strconv.ParseInt(m[2], 10, 64)
-	if d := time.Since(time.Unix(ts, 0)); d < 0 || d > stageTTL {
+	ts, err := strconv.ParseInt(m[2], 10, 64)
+	if d := time.Since(time.Unix(ts, 0)); err != nil || d < 0 || d > stageTTL {
 		return "", fmt.Errorf("暂存数据已过期（上传后 24 小时内有效），请重新上传")
 	}
 	path := filepath.Join(os.TempDir(), id)
@@ -247,9 +255,9 @@ func stagedZipPath(uid int64, id string) (string, error) {
 	return path, nil
 }
 
-// evictStaleStage 同一用户暂存超上限时删最旧（文件名内嵌同 uid 的 ts，字典序即时间序）。
-func evictStaleStage(uid int64) {
-	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), fmt.Sprintf("%s%d-*.zip", stageFilePrefix, uid)))
+// evictStaleStage 同一用户同类暂存超上限时删最旧。
+func evictStaleStage(uid int64, suffix string) {
+	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), fmt.Sprintf("%s%d-*%s", stageFilePrefix, uid, suffix)))
 	if len(matches) < stagePerUser {
 		return
 	}
@@ -259,14 +267,15 @@ func evictStaleStage(uid int64) {
 	}
 }
 
-// CleanupStaleStage 清扫容器临时目录下过期的暂存 zip（main.go 启动时与
+// CleanupStaleStage 清扫容器临时目录下过期的暂存课件、测试数据和中断写入（main.go 启动时与
 // CleanupStaleImportTemp 同址调用；阈值须 ≥ stageTTL，避免误杀进行中的暂存）。
 func CleanupStaleStage(olderThan time.Duration) int {
 	removed := 0
 	cutoff := time.Now().Add(-olderThan)
-	matches, err := filepath.Glob(filepath.Join(os.TempDir(), stageFilePrefix+"*.zip"))
-	if err != nil {
-		return 0
+	var matches []string
+	for _, pattern := range []string{stageFilePrefix + "*" + testdataStage, stageFilePrefix + "*" + lessonStage, "soj-staging-*"} {
+		files, _ := filepath.Glob(filepath.Join(os.TempDir(), pattern))
+		matches = append(matches, files...)
 	}
 	for _, m := range matches {
 		fi, err := os.Stat(m)

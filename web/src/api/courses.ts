@@ -1,4 +1,5 @@
-import { del, get, post, put } from './index'
+import type { ApiResponse } from '@/types'
+import { client, del, get, post, put } from './index'
 import { downloadFile } from './download'
 
 export interface Narration {
@@ -32,24 +33,36 @@ export interface CourseCard extends CourseSummary {
   preview: Pick<Lesson, 'id' | 'title'>[]
 }
 export interface Course extends CourseSummary { revision: number; chapters: Chapter[] }
-export interface Preview { title: string; tags?: string[]; problems?: number[]; pages: Slide[] }
-export interface ImportFile { target: string; file: File }
+export interface Preview { stage: string; title: string; tags?: string[]; problems?: number[]; pages: Slide[] }
+export interface StagedLesson { target: string; stage: string }
+
+// 给服务端的 5 分钟上传时限留出校验和接收响应的余量。普通目录请求仍走默认时限。
+const transferTimeout = 6 * 60_000
 
 export const courseApi = {
   list: (q: string, before?: number) => get<{ items: CourseCard[]; more: boolean }>('/courses', { q, before }),
   detail: (id: number) => get<{ course: Course; problems: Record<number, string> }>(`/courses/${id}`),
-  lesson: (id: number, lesson: string) => get<{ pages: Slide[] }>(`/courses/${id}/lessons/${lesson}`),
-  preview(file: File) {
+  lesson: (id: number, lesson: string) => client
+    .get<ApiResponse<{ pages: Slide[] }>>(`/courses/${id}/lessons/${lesson}`, {
+      timeout: transferTimeout, timeoutErrorMessage: '课件加载超时，请检查网络后重新加载',
+    }).then(r => r.data.data),
+  async preview(file: File, signal: AbortSignal, onProgress: (pct: number) => void) {
     const data = new FormData()
     data.append('file', file)
-    return post<Preview>('/courses/preview', data)
+    const resp = await client.post<ApiResponse<Preview>>('/courses/preview', data, {
+      signal, timeout: transferTimeout, timeoutErrorMessage: '课件上传或校验超时，请检查网络后重新选择文件',
+      onUploadProgress: ({ loaded, total }) => {
+        if (total) onProgress(Math.floor(loaded * 100 / total))
+      },
+    })
+    return resp.data.data
   },
-  save(course: Course, upload?: ImportFile) {
+  save(course: Course, upload?: StagedLesson) {
     const data = new FormData()
     data.append('course', JSON.stringify(course))
     if (upload) {
       data.append('target', upload.target)
-      data.append('file', upload.file)
+      data.append('stage', upload.stage)
     }
     return course.id ? put<Course>(`/courses/${course.id}`, data) : post<Course>('/courses', data)
   },

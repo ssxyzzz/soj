@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -43,6 +44,9 @@ type gzipWriter struct {
 	gz      *gzip.Writer // nil 表示透传
 	decided bool
 }
+
+// 让 http.ResponseController 能把上传读期限设到底层连接。
+func (w *gzipWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *gzipWriter) decide(n int) {
 	w.decided = true

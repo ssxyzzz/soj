@@ -65,3 +65,35 @@ func TestAPITimeoutAppliesDeadline(t *testing.T) {
 		t.Fatal("白名单路由不应有 deadline")
 	}
 }
+
+func TestOnlyCoursePreviewGetsUploadBudget(t *testing.T) {
+	r := gin.New()
+	r.Use(apiTimeout())
+	var left time.Duration
+	probe := func(c *gin.Context) {
+		d, ok := c.Request.Context().Deadline()
+		if !ok {
+			t.Fatal("必须保留有界超时")
+		}
+		left = time.Until(d)
+	}
+	r.POST("/api/courses/preview", probe)
+	r.POST("/api/courses", probe)
+	r.GET("/api/courses/:id", probe)
+	r.PUT("/api/courses/:id", probe)
+	for _, tc := range []struct {
+		method, path string
+		want         time.Duration
+	}{
+		{"POST", "/api/courses/preview", 5 * time.Minute},
+		{"POST", "/api/courses", apiDefaultTimeout},
+		{"GET", "/api/courses/preview", apiDefaultTimeout},
+		{"PUT", "/api/courses/1", apiDefaultTimeout},
+	} {
+		left = 0
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.path, nil))
+		if left <= tc.want-time.Second || left > tc.want {
+			t.Errorf("%s %s: %v, want %v", tc.method, tc.path, left, tc.want)
+		}
+	}
+}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import {
   Archive, BookOpen, Download, FileCode2, FilePenLine, GripVertical,
@@ -7,7 +8,7 @@ import {
 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { courseApi, type Course, type Lesson, type Preview } from '@/api/courses'
+import { courseApi, type Course, type Lesson, type Preview, type StagedLesson } from '@/api/courses'
 import CopyButton from '@/components/CopyButton.vue'
 import PageShell from '@/components/PageShell.vue'
 import PageCrumbs from '@/components/PageCrumbs.vue'
@@ -38,14 +39,26 @@ const chapter = ref(0)
 const open = ref(false)
 const picking = ref(false)
 const selected = ref<PickedProblem[]>([])
-const upload = shallowRef<File>()
+const uploadName = ref('')
 const preview = shallowRef<Preview>()
-const parsing = ref(false)
+const transfer = shallowRef<AbortController>()
+const parsing = computed(() => !!transfer.value)
+const uploadPct = ref(0)
 const invalidUpload = ref(false)
 const unmatched = ref<string[]>([])
 let sequence = 0
+function clearUpload() {
+  transfer.value?.abort()
+  transfer.value = undefined
+  preview.value = undefined
+  uploadName.value = ''
+  uploadPct.value = 0
+}
+watch(open, visible => { if (!visible) clearUpload() }, { flush: 'sync' })
+onBeforeUnmount(clearUpload)
 watch(() => route.params.id, async id => {
   const seq = ++sequence
+  open.value = false
   failed.value = false
   course.value = undefined
   try {
@@ -64,14 +77,23 @@ async function confirm(message: string, destructive = false) {
   }).then(() => true, () => false)
 }
 onBeforeRouteLeave(() => !dirty.value || confirm('有未保存的课程修改，确定离开吗？'))
-async function save(next: Course, file?: File, target?: string) {
+async function save(next: Course, staged?: StagedLesson) {
   if (saving.value) return
+  const seq = sequence
   saving.value = true
   try {
-    course.value = await courseApi.save(next, file && target ? { target, file } : undefined)
+    const result = await courseApi.save(next, staged)
+    if (seq !== sequence) return
+    course.value = result
     saved.value = JSON.stringify(course.value)
     ElMessage.success(course.value.published ? '课程已发布' : '草稿已保存')
     open.value = false
+  } catch (err) {
+    // 目录校验失败时保留已上传的课件，只有凭据失效才要求重新选文件。
+    if (seq === sequence && staged && isAxiosError(err) && err.response?.status === 410) {
+      clearUpload()
+      invalidUpload.value = true
+    }
   } finally { saving.value = false }
 }
 async function publish() {
@@ -93,29 +115,45 @@ function edit(i: number, l?: Lesson) {
   invalidUpload.value = false
   editing.value = l ? { ...l, tags: [...l.tags], problems: [...l.problems] }
     : { id: 'new', title: '', tags: [], problems: [], pages: 0 }
-  upload.value = undefined
-  preview.value = undefined
+  clearUpload()
   unmatched.value = []
   open.value = true
 }
 async function parse(file?: File) {
-  if (!file || parsing.value || saving.value) return
+  if (!file || !open.value || parsing.value || saving.value) return
   invalidUpload.value = true
-  upload.value = undefined
-  preview.value = undefined
+  clearUpload()
+  unmatched.value = []
   const lesson = editing.value!
   const limit = /\.html$/i.test(file.name) ? 12 : 5
   if (!/\.(zip|html)$/i.test(file.name) || file.size > limit * 1024 * 1024) {
     ElMessage.warning('请选择 HTML（最多 12 MiB）或 ZIP（最多 5 MiB）')
     return
   }
-  parsing.value = true
+  const controller = new AbortController()
+  transfer.value = controller
+  uploadName.value = file.name
   try {
-    const data = await courseApi.preview(file)
+    const data = await courseApi.preview(file, controller.signal, pct => {
+      if (transfer.value === controller) uploadPct.value = pct
+    })
+    if (controller.signal.aborted) return
+    if (!data.stage) {
+      ElMessage.error('课件未能暂存，请刷新页面后重试')
+      return
+    }
+    // 服务端已校验单页原件，直接交给现有沙箱预览。ZIP 需要服务器内联资源。
+    if (/\.html$/i.test(file.name)) {
+      try {
+        data.pages[0].html = await file.text()
+      } catch {
+        if (!controller.signal.aborted) ElMessage.error('读取课件失败，请重新选择文件')
+        return
+      }
+    }
     await tags.ensure()
-    if (lesson !== editing.value) return
+    if (controller.signal.aborted || lesson !== editing.value) return
     invalidUpload.value = false
-    upload.value = file
     preview.value = data
     if (lesson.id === 'new') {
       lesson.title = data.title
@@ -128,7 +166,12 @@ async function parse(file?: File) {
     lesson.pages = data.pages.length
   } catch {
     // The API interceptor already shows the precise file or page error.
-  } finally { parsing.value = false }
+  } finally {
+    if (transfer.value === controller) {
+      transfer.value = undefined
+      if (!preview.value) uploadName.value = ''
+    }
+  }
 }
 function choose(e: Event) {
   const input = e.target as HTMLInputElement
@@ -147,14 +190,15 @@ function usePicked() {
 }
 async function applyLesson() {
   const l = editing.value!
-  if (l.id === 'new' && !upload.value) return ElMessage.warning('请先上传课件')
+  if (parsing.value || saving.value || invalidUpload.value) return
+  if (l.id === 'new' && !preview.value) return ElMessage.warning('请先上传课件')
   if (!l.title.trim()) return ElMessage.warning('请输入课时名称')
   if (course.value!.published && !(await confirm('保存后修改会立即对学生生效，确定继续吗？'))) return
   const next: Course = JSON.parse(JSON.stringify(course.value))
   const lessons = next.chapters[chapter.value].lessons
   if (l.id === 'new') lessons.push(l)
   else lessons.splice(lessons.findIndex(old => old.id === l.id), 1, l)
-  await save(next, upload.value, l.id)
+  await save(next, preview.value ? { target: l.id, stage: preview.value.stage } : undefined)
 }
 async function addChapter() {
   const chapters = course.value!.chapters
@@ -338,13 +382,20 @@ const brief = computed(() => {
         <div class="brief"><CopyButton :text="brief" label="复制 Agent 制作要求" /></div>
       </RailCard>
     </template>
-    <el-dialog v-model="open" :title="editing?.id === 'new' ? '导入课时' : '编辑课时'" width="min(1000px, 96vw)" top="4vh" destroy-on-close :close-on-click-modal="false">
+    <el-dialog v-model="open" :title="editing?.id === 'new' ? '导入课时' : '编辑课时'" width="min(1000px, 96vw)" top="4vh" destroy-on-close :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving">
       <template v-if="editing">
         <label class="drop" @dragover.prevent @drop.prevent="parse($event.dataTransfer?.files[0])">
           <input type="file" accept=".html,.zip" :disabled="parsing || saving" @change="choose" />
           <Upload :size="18" />
-          {{ parsing ? '解析中…' : upload?.name || (editing.id === 'new' ? '选择或拖入 HTML / ZIP' : '选择文件替换课件，保留标题和关联') }}
-          <small>HTML ≤ 12 MiB · ZIP ≤ 5 MiB</small>
+          <span>{{ uploadName || (editing.id === 'new' ? '选择或拖入 HTML / ZIP' : '选择文件替换课件，保留标题和关联') }}</span>
+          <template v-if="parsing">
+            <small role="status">{{ uploadPct < 100 ? `上传中 ${uploadPct}%` : '已上传，服务器校验中…' }}</small>
+            <div class="soj-pbar" role="progressbar" aria-label="课件上传进度" :aria-valuenow="uploadPct" aria-valuemin="0" aria-valuemax="100">
+              <i :style="{ width: uploadPct + '%' }" />
+            </div>
+          </template>
+          <small v-else-if="preview" role="status">已校验暂存，保存时无需再次上传</small>
+          <small v-else>HTML ≤ 12 MiB · ZIP ≤ 5 MiB</small>
         </label>
         <CoursePlayer v-if="preview" :pages="preview.pages" />
         <el-form label-position="top" class="fields teaching-form">
@@ -360,8 +411,8 @@ const brief = computed(() => {
         </el-form>
       </template>
       <template #footer>
-        <el-button :disabled="saving" @click="open = false">取消</el-button>
-        <el-button type="primary" :disabled="parsing || invalidUpload || (editing?.id === 'new' && !upload)" :loading="saving" @click="applyLesson">保存课时与课程</el-button>
+        <el-button :disabled="saving" @click="open = false">{{ parsing ? '取消上传' : '取消' }}</el-button>
+        <el-button type="primary" :disabled="parsing || invalidUpload || (editing?.id === 'new' && !preview)" :loading="saving" @click="applyLesson">保存课时与课程</el-button>
       </template>
     </el-dialog>
     <el-dialog v-model="picking" title="配套练习" width="min(1080px, 96vw)" destroy-on-close>
@@ -512,6 +563,8 @@ a.lesson-name { justify-self: start; color: var(--soj-heading); font-size: var(-
   overflow-wrap: anywhere;
 }
 .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop .soj-pbar { flex-basis: 100%; }
+.drop span { min-width: 0; }
 .drop:focus-within { outline: 2px solid var(--soj-blue); }
 
 @media (max-width: 600px) {

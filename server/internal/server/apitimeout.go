@@ -12,8 +12,11 @@ import (
 // 下游悬挂等「无上限等待」类故障（原绝大多数 handler 直接用无 deadline 的
 // c.Request.Context()），慢查询在 30s 处被切断而非占满连接池拖垮全站。
 // handler 内 mongo/HTTP 调用均尊重 ctx，超时自然以错误返回；不做响应缓冲
-//（TimeoutHandler 会破坏流式下载，故用请求级 deadline 形态）。
+// （TimeoutHandler 会破坏流式下载，故用请求级 deadline 形态）。
 const apiDefaultTimeout = 30 * time.Second
+
+// 预览是课件唯一的大请求体。保存课程只提交目录和暂存凭据，沿用普通时限。
+const lessonUploadTimeout = 5 * time.Minute
 
 // longRouteRe 长路由白名单：合法的长耗时端点不挂默认 deadline（各自已有专属
 // 超时或本就是流式长响应）。新增长路由时同步维护这里——lint 守卫兜不住正则清单，
@@ -53,10 +56,14 @@ func apiTimeout() gin.HandlerFunc { return apiTimeoutWith(apiDefaultTimeout) }
 func apiTimeoutWith(d time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !isLongRoute(c.Request.URL.Path) {
-			ctx, cancel := context.WithTimeout(c.Request.Context(), d)
+			budget := d
+			if c.Request.Method == "POST" && c.FullPath() == "/api/courses/preview" {
+				budget = lessonUploadTimeout
+			}
+			ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
+			defer cancel()
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
-			cancel()
 			return
 		}
 		c.Next()

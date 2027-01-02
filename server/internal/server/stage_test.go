@@ -2,7 +2,7 @@ package server
 
 // 数据 zip 暂存上传（v0.97.15 选包即传、确认才生效）契约测试：POST /api/problems/testdata/stage。
 // 核心口径：①合法包落盘并返回 stage id（文件名内嵌 uid/ts）；②坏包/缺 data/ 当场 400
-// 且零残留；③匿名 401 / 无权限 403；④stagedZipPath 属主与 TTL 校验（越权、过期、不存在
+// 且零残留；③匿名 401 / 无权限 403；④stagedPath 属主与 TTL 校验（越权、过期、不存在
 // 均拒绝）；⑤evictStaleStage 每 uid 上限逐出最旧；⑥CleanupStaleStage 只清过期。
 // apply（建题/替换引用 stage）依赖 concreteRepo 具体 Mongo 实例，按项目惯例走 localhost
 // ego 验收，不在 fake 层造假。
@@ -153,19 +153,19 @@ func TestStagedZipPathGuards(t *testing.T) {
 		defer os.Remove(filepath.Join(os.TempDir(), name))
 	}
 
-	if _, err := stagedZipPath(7, fresh); err != nil {
+	if _, err := stagedPath(7, fresh, testdataStage); err != nil {
 		t.Fatalf("本人新鲜暂存应放行：%v", err)
 	}
-	if _, err := stagedZipPath(8, fresh); err == nil || !strings.Contains(err.Error(), "无权") {
+	if _, err := stagedPath(8, fresh, testdataStage); err == nil || !strings.Contains(err.Error(), "无权") {
 		t.Fatalf("越权 uid 应拒，得到：%v", err)
 	}
-	if _, err := stagedZipPath(7, expired); err == nil || !strings.Contains(err.Error(), "过期") {
+	if _, err := stagedPath(7, expired, testdataStage); err == nil || !strings.Contains(err.Error(), "过期") {
 		t.Fatalf("过期暂存应拒，得到：%v", err)
 	}
-	if _, err := stagedZipPath(7, "../etc/passwd"); err == nil {
+	if _, err := stagedPath(7, "../etc/passwd", testdataStage); err == nil {
 		t.Fatal("路径穿越 id 应拒")
 	}
-	if _, err := stagedZipPath(7, fmt.Sprintf("%s7-%d-ffffffffffffffff.zip", stageFilePrefix, time.Now().Unix())); err == nil || !strings.Contains(err.Error(), "不存在") {
+	if _, err := stagedPath(7, fmt.Sprintf("%s7-%d-ffffffffffffffff.zip", stageFilePrefix, time.Now().Unix()), testdataStage); err == nil || !strings.Contains(err.Error(), "不存在") {
 		t.Fatalf("不存在暂存应拒，得到：%v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestStageEvictAndCleanup(t *testing.T) {
 		}
 		defer os.Remove(filepath.Join(os.TempDir(), name))
 	}
-	evictStaleStage(uid) // 已有 4 个超上限：应清出 2 个空位（删最旧 2 个）
+	evictStaleStage(uid, testdataStage) // 已有 4 个超上限：应清出 2 个空位（删最旧 2 个）
 	ms, _ := filepath.Glob(filepath.Join(os.TempDir(), fmt.Sprintf("%s%d-*.zip", stageFilePrefix, uid)))
 	if len(ms) != 2 {
 		t.Fatalf("逐出后应剩 %d 个（stagePerUser-1），实际 %d：%v", stagePerUser-1, len(ms), ms)
