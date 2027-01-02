@@ -4,7 +4,7 @@ import { ArrowRight, BookOpen, CirclePlay, Files, Layers, ListTree, Play } from 
 import type { Course } from '@/api/courses'
 import { useTagTreeStore } from '@/stores/tagtree'
 import { useUserStore } from '@/stores/user'
-import { bookmarks, clockTime, lessonSize, positionFor } from '@/utils/courseProgress'
+import { bookmarks, clockTime, lessonSize, positionFor, positionLabel } from '@/utils/courseProgress'
 import PageCrumbs from '@/components/PageCrumbs.vue'
 import StudyRailLink from '@/components/study/StudyRailLink.vue'
 import TierBadge from '@/components/TierBadge.vue'
@@ -40,7 +40,7 @@ const resume = computed(() => marks.find(b => lessons.value.some(l =>
           <span><ListTree aria-hidden="true" />{{ course.chapters.length }} 章</span>
           <span><Layers aria-hidden="true" />{{ lessons.length }} 课时</span>
           <span v-if="pageCount"><Files aria-hidden="true" />{{ pageCount }} 页课件</span>
-          <span v-if="duration">有声讲解 {{ clockTime(duration) }}</span>
+          <span v-if="duration">有声讲解约 {{ clockTime(duration) }}</span>
         </div>
       </div>
       <RouterLink v-if="lessons.length" :to="`/courses/${course.id}/${resume?.lesson ?? lessons[0].id}`" class="el-button el-button--primary begin">
@@ -67,7 +67,7 @@ const resume = computed(() => marks.find(b => lessons.value.some(l =>
       <RouterLink v-for="(l, j) in chapter.lessons" :key="l.id" class="lesson" :to="`/courses/${course.id}/${l.id}`">
         <span class="number">{{ String(j + 1).padStart(2, '0') }}</span>
         <span class="name">{{ l.title }}</span>
-        <span class="counts"><span v-if="positionFor(marks, l.id, l.narration)" class="last-time">上次 {{ clockTime(positionFor(marks, l.id, l.narration)) }} · </span>{{ lessonSize(l) }}<template v-if="l.problems.length"> · {{ l.problems.length }} 道练习</template></span>
+        <span class="counts"><span v-if="positionFor(marks, l.id, l.narration)" class="last-time">上次 {{ positionLabel(positionFor(marks, l.id, l.narration), l.narration) }} · </span>{{ lessonSize(l) }}<template v-if="l.problems.length"> · {{ l.problems.length }} 道练习</template></span>
         <CirclePlay class="play" :size="20" aria-hidden="true" />
         <ArrowRight class="arrow" :size="20" aria-hidden="true" />
         <span v-if="l.tags.some(id => tags.nameOf(id) !== l.title)" class="topics">

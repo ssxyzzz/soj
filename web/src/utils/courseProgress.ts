@@ -5,8 +5,15 @@ export function clockTime(seconds: number) {
   return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0')
 }
 
+export function trackLength(audio: Narration) { return audio.segmented ? audio.steps : audio.duration }
+
+export function positionLabel(time: number, audio?: Narration) {
+  return audio?.segmented ? '第 ' + (Math.floor(time) + 1) + ' 步' : clockTime(time)
+}
+
 export function lessonSize(lesson: Pick<Lesson, 'pages' | 'narration'>) {
   const audio = lesson.narration
+  if (audio?.segmented) return `${audio.chapters} 节 · ${audio.steps} 步`
   return audio ? `${audio.chapters} 节 · ${clockTime(audio.duration)}` : `${lesson.pages} 页`
 }
 
@@ -27,13 +34,13 @@ export function bookmarks(uid: number): Bookmark[] {
 
 export function positionFor(items: Bookmark[], lesson: string, audio?: Narration) {
   const mark = items.find(b => b.lesson === lesson && b.version === audio?.version)
-  return audio && mark && mark.time < audio.duration - 0.2 ? mark.time : 0
+  return audio && mark && mark.time < trackLength(audio) - (audio.segmented ? 0.001 : 0.2) ? mark.time : 0
 }
 
 export function savePosition(uid: number, id: string, audio: Narration, time: number) {
   if (!uid || !id || !Number.isFinite(time)) return
   const items = bookmarks(uid).filter(b => b.lesson !== id)
-  if (time > 0 && time < audio.duration - 0.2) {
+  if (time > 0 && time < trackLength(audio) - (audio.segmented ? 0.001 : 0.2)) {
     items.unshift({ lesson: id, version: audio.version, time })
   }
   try {

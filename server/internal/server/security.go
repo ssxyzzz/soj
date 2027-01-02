@@ -86,7 +86,10 @@ func (h *Handlers) rateLimit(class string) gin.HandlerFunc {
 			return
 		}
 		lim := h.ipLimitGlobal
-		if class != "global" {
+		// 机房共用出口，授权片段另按账号限流，避免吃掉全班提交配额。
+		if h.voiceIP != nil && (c.FullPath() == "/api"+clipPath || c.FullPath() == "/api"+previewClipPath) {
+			lim = h.voiceIP
+		} else if class != "global" {
 			lim = h.ipLimitAuth
 		}
 		if lim.allow(ip, time.Now()) {

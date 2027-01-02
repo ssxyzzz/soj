@@ -246,7 +246,7 @@ const brief = computed(() => {
   if (!c) return ''
   const range = c.difficulty_min === c.difficulty_max ? `D${c.difficulty_min}` : `D${c.difficulty_min} 至 D${c.difficulty_max}`
   const chapters = c.chapters.map(ch => ch.difficulty ? `${ch.title}（D${ch.difficulty}）` : ch.title)
-  return `请使用 $soj-narrated-course 为《${c.title}》制作一节中文有声 HTML 课件，难度 ${range}。\n${c.intro}\n章节：${chapters.join('、')}。\n涉及多个知识点时按工作坊组织，每个知识点和综合例题都包含例题分析、逐行板书、运行对照。先讲后写，安排思考倒计时和可重听的规律。沿用统一模板，校验并实测跳转、音轨和回看。交付一份不超过 12 MiB 的独立 HTML，另附讲稿及可重建源码。`
+  return `请使用 $soj-narrated-course 为《${c.title}》制作一节中文有声 HTML 课件，难度 ${range}。\n${c.intro}\n章节：${chapters.join('、')}。\n涉及多个知识点时按工作坊组织，每个知识点和综合例题都包含例题分析、逐行板书、运行对照。先讲后写，安排思考倒计时和可重听的规律。沿用统一模板，校验并实测跳转、音轨和回看。使用米粒分步配音模板，交付含逐步朗读稿和图示的 HTML，不内嵌音频。代码尽量直读，公式按数学方式读，另附讲稿及可重建源码。`
 })
 </script>
 
@@ -378,7 +378,7 @@ const brief = computed(() => {
       <RailCard title="制作课件" class="aside-card">
         <div class="format"><FileCode2 :size="17" /><span>有声或单页课件</span><strong>HTML · 12 MiB</strong></div>
         <div class="format"><Archive :size="17" /><span>多页课件</span><strong>ZIP · 5 MiB</strong></div>
-        <p class="study-rail-note">有声课件每课导入一个 HTML。课件中的知识点与环节随文件保留，源码包无需上传。</p>
+        <p class="study-rail-note">每课导入一个 HTML。分步配音由服务器生成，可在预览中切换音色。源码包无需上传。</p>
         <div class="brief"><CopyButton :text="brief" label="复制 Agent 制作要求" /></div>
       </RailCard>
     </template>
@@ -397,7 +397,7 @@ const brief = computed(() => {
           <small v-else-if="preview" role="status">已校验暂存，保存时无需再次上传</small>
           <small v-else>HTML ≤ 12 MiB · ZIP ≤ 5 MiB</small>
         </label>
-        <CoursePlayer v-if="preview" :pages="preview.pages" />
+        <CoursePlayer v-if="preview" :key="preview.stage" :pages="preview.pages" :stage="preview.stage" />
         <el-form label-position="top" class="fields teaching-form">
           <el-form-item label="课时名称"><el-input v-model="editing.title" maxlength="80" /></el-form-item>
           <el-form-item label="知识点">

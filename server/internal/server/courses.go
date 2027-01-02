@@ -26,6 +26,8 @@ import (
 
 func (h *Handlers) registerCourses(api *gin.RouterGroup) {
 	courses := api.Group("/courses", AuthRequired(h))
+	api.GET(clipPath, AuthRequired(h), h.LessonClip)
+	api.GET(previewClipPath, AuthRequired(h), RequirePerm(repo.PermCourseManage), h.LessonClip)
 	courses.GET("", h.GetCourses)
 	courses.GET("/:id", h.CourseDetail)
 	courses.GET("/:id/lessons/:lesson", h.ReadLesson)
@@ -141,6 +143,7 @@ func (h *Handlers) loadPack(c *gin.Context, source bool) *repo.LessonPack {
 
 func (h *Handlers) ReadLesson(c *gin.Context) {
 	if pack := h.loadPack(c, false); pack != nil {
+		h.rememberVoice(pack.ID, pack, true)
 		ok(c, gin.H{"pages": pack.Pages})
 	}
 }
@@ -226,6 +229,7 @@ func (h *Handlers) PreviewLesson(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
+	h.rememberVoice(id, pack, false)
 	ok(c, struct {
 		*courseware.Lesson
 		Stage string `json:"stage"`
@@ -408,6 +412,9 @@ func (h *Handlers) SaveCourse(c *gin.Context) {
 		}
 	}
 	if h.writeCourse(c, prev, &next, pack) {
+		if pack != nil {
+			h.rememberVoice(pack.ID, pack, true)
+		}
 		if stagedFile != "" {
 			_ = os.Remove(stagedFile)
 		}

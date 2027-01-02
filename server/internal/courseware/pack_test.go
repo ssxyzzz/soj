@@ -120,3 +120,22 @@ func TestCourseUploadBudgets(t *testing.T) {
 		t.Fatal("不应允许外链")
 	}
 }
+
+func TestStepNarration(t *testing.T) {
+	const doc = stepMarker + `<title>课</title><input id="seek"><script type="application/json" id="trace">{"speed":1,"duration":6.5,"steps":[{"start":0,"voiceEnd":2.5,"pause":4,"caption":"d[u]","say":"d u"}],"chapters":{"intro":"引入"}}</script>`
+	l, err := Parse("lesson.html", []byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := l.Pages[0]
+	if p.Narration == nil || !p.Narration.Segmented || p.Narration.Duration != 6.5 || p.Speech == nil || len(p.Speech.Lines) != 1 || p.Speech.Lines[0] != "d u" {
+		t.Fatal("step script", p)
+	}
+	for _, replace := range [][2]string{
+		{"d u", " "}, {"d u", strings.Repeat("字", 121)}, {"6.5", "8"}, {`"speed":1`, `"speed":2`}, {"2.5", "-1"}, {`"pause":4`, `"pause":7`}, {"d u", "data:audio/mpeg;base64,xxx"},
+	} {
+		if _, err := Parse("lesson.html", []byte(strings.Replace(doc, replace[0], replace[1], 1))); err == nil {
+			t.Errorf("accepted %s", replace[0])
+		}
+	}
+}

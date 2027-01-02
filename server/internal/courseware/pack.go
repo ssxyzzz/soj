@@ -36,6 +36,7 @@ type Page struct {
 	Title     string     `yaml:"title" json:"title" bson:"title"`
 	File      string     `yaml:"file" json:"-" bson:"-"`
 	HTML      string     `yaml:"-" json:"html" bson:"html,omitempty"`
+	Speech    *Script    `yaml:"-" json:"-" bson:"speech,omitempty"`
 	Narration *Narration `yaml:"-" json:"narration,omitempty" bson:"narration,omitempty"`
 }
 type Lesson struct {
@@ -137,7 +138,10 @@ func Parse(name string, raw []byte) (*Lesson, error) {
 		}
 		p.HTML = doc
 		if standalone {
-			p.Narration = InspectNarration(doc)
+			p.Narration, p.Speech, err = inspect(doc)
+			if err != nil {
+				return nil, err
+			}
 		}
 		budget -= len(doc)
 		p.Title = strings.TrimSpace(p.Title)

@@ -45,7 +45,12 @@ const at = ref<number>()
 const share = computed(() => {
   if (!current.value || !active.value) return ''
   const url = new URL(path(current.value.id), location.origin)
-  if (active.value.narration) url.searchParams.set('at', String(Math.round(elapsed.value * 1000) / 1000))
+  if (active.value.narration?.segmented) {
+    const pos = Math.min(elapsed.value, active.value.narration.steps - 1e-3)
+    const step = Math.floor(pos)
+    url.searchParams.set('step', String(step + 1))
+    url.searchParams.set('offset', String(Math.floor((pos - step) * 1000)))
+  } else if (active.value.narration) url.searchParams.set('at', String(Math.round(elapsed.value * 1000) / 1000))
   else url.searchParams.set('page', active.value.id)
   return url.href
 })
@@ -79,11 +84,15 @@ async function load() {
     if (!overview.value && current.value) {
       const data = await courseApi.lesson(id, current.value.id)
       if (stamp !== seq) return
-      if (data.pages[0]?.narration && route.query.at != null) {
-        at.value = Number(route.query.at)
+      const narration = data.pages[0]?.narration
+      if (narration && (narration.segmented ? route.query.step != null : route.query.at != null)) {
+        const fraction = Math.min(999, Math.max(0, Number(route.query.offset || 0)))
+        at.value = narration.segmented ? Number(route.query.step) - 1 + fraction / 1000 : Number(route.query.at)
         // 只在打开分享链接时跳到指定时间，刷新后以最新播放位置为准。
         const query = { ...route.query }
         delete query.at
+        delete query.step
+        delete query.offset
         void router.replace({ path: route.path, query })
       }
       pages.value = data.pages
@@ -126,7 +135,7 @@ watch(() => route.path, load, { immediate: true })
         </div>
         <template v-if="pages.length">
           <CoursePlayer
-            :key="current.id" :pages="pages" :start="pageID" :at="at" :lesson-id="current.id"
+            :key="current.id" :pages="pages" :start="pageID" :at="at" :lesson-id="current.id" :course-id="course.id"
             @change="navigate" @position="elapsed = $event"
           />
           <nav class="turn" aria-label="切换课时">

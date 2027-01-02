@@ -20,6 +20,7 @@ import (
 	"soj/internal/push"
 	"soj/internal/repo"
 	"soj/internal/sandbox"
+	"soj/internal/voice"
 )
 
 // fatalWeb 结构化版 log.Fatal：Error 级落一条（component=web）后退出。
@@ -30,6 +31,7 @@ func fatalWeb(msg string, args ...any) {
 
 // Deps 服务运行依赖。
 type Deps struct {
+ AzureSpeech voice.AzureSpeech // 可选的服务端适配器，未配置时关闭。
 	Cfg     *config.Config
 	Repo    *repo.Repo
 	Sandbox *sandbox.Client
@@ -94,7 +96,14 @@ func Run(ctx context.Context, deps *Deps) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
+	voices, err := voice.New(ctx, cfg.VoiceDir, cfg.VoiceCacheDir, deps.AzureSpeech)
+	if err != nil {
+		slog.Warn("分步配音未启用，检查语音资源与缓存目录", "component", "voice", "error", err)
+	}
 	h := &Handlers{
+		voice:         voices,
+		voiceLimit:    newRateLimiter(),
+		voiceIP:       newIPLimiter(6000, time.Minute),
 		cfg:           cfg,
 		repo:          deps.Repo,
 		sandbox:       deps.Sandbox,

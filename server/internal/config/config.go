@@ -11,13 +11,15 @@ import (
 )
 
 type Config struct {
-	Addr       string // HTTP 监听地址（同时托管前端页面与 API）
-	MongoURI   string
-	MongoDB    string
-	DataDir    string // 测试数据根目录 /data/testdata
-	UploadsDir string // 题面图片目录 /data/uploads
-	BackupDir  string // 备份密文归档目录（服务器留存） /data/backups
-	KeysDir    string // 备份密钥卷目录（与 testdata 卷分离） /data/keys
+	Addr          string // HTTP 监听地址（同时托管前端页面与 API）
+	MongoURI      string
+	MongoDB       string
+	DataDir       string // 测试数据根目录 /data/testdata
+	VoiceDir      string // 米粒工作进程及只读模型
+	VoiceCacheDir string // 可重建的分步语音缓存
+	UploadsDir    string // 题面图片目录 /data/uploads
+	BackupDir     string // 备份密文归档目录（服务器留存） /data/backups
+	KeysDir       string // 备份密钥卷目录（与 testdata 卷分离） /data/keys
 	// 备份归档在线下载体积上限（字节）：media/all 档动辄数百 MB，走在线下载会
 	// 长时间占满站点唯一的公网管道（学生侧全站变卡，2026-10-30 事故根因）——
 	// 超限归档一律 403 并附服务器取包命令，db 档（KB 级）不受影响。
@@ -46,6 +48,8 @@ func Load() *Config {
 		MongoURI:            getEnv("SOJ_MONGO_URI", "mongodb://127.0.0.1:27017"),
 		MongoDB:             getEnv("SOJ_MONGO_DB", "soj"),
 		DataDir:             getEnv("SOJ_DATA_DIR", "./data/testdata"),
+		VoiceDir:            getEnv("SOJ_VOICE_DIR", "./voice"),
+		VoiceCacheDir:       getEnv("SOJ_VOICE_CACHE", "./data/voice"),
 		UploadsDir:          getEnv("SOJ_UPLOADS_DIR", "./data/uploads"),
 		BackupDir:           getEnv("SOJ_BACKUP_DIR", "./data/backups"),
 		KeysDir:             getEnv("SOJ_KEYS_DIR", "./data/keys"),

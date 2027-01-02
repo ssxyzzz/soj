@@ -14,6 +14,7 @@ import (
 	"soj/internal/repo"
 	"soj/internal/sandbox"
 	"soj/internal/testdata"
+	"soj/internal/voice"
 )
 
 // Version 构建版本（v0.28 发版可追溯）：web-building.sh 与镜像构建经 ldflags 注入
@@ -28,9 +29,12 @@ type leaderEntry struct {
 }
 
 type Handlers struct {
-	cfg     *config.Config
-	repo    RepoAPI // 依赖缝（v0.32）：生产恒 *repo.Repo（seam.go 断言），httptest 注 fake
-	sandbox *sandbox.Client
+	voice      *voice.Service
+	voiceLimit *rateLimiter
+	voiceIP    *ipLimiter
+	cfg        *config.Config
+	repo       RepoAPI // 依赖缝（v0.32）：生产恒 *repo.Repo（seam.go 断言），httptest 注 fake
+	sandbox    *sandbox.Client
 
 	storeOnce sync.Once
 	store     testdata.Provider // 各请求共用，由 provider 负责初始化

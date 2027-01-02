@@ -3,6 +3,7 @@ import { client, del, get, post, put } from './index'
 import { downloadFile } from './download'
 
 export interface Narration {
+  segmented?: boolean
   duration: number
   chapters: number
   steps: number
@@ -46,6 +47,18 @@ export const courseApi = {
     .get<ApiResponse<{ pages: Slide[] }>>(`/courses/${id}/lessons/${lesson}`, {
       timeout: transferTimeout, timeoutErrorMessage: '课件加载超时，请检查网络后重新加载',
     }).then(r => r.data.data),
+  async clip(source: { courseId?: number; lessonId?: string; stage?: string }, version: string,
+    voice: string, step: number, signal: AbortSignal) {
+    const base = source.stage ? '/courses/preview' : `/courses/${source.courseId}/lessons/${source.lessonId}`
+    const resp = await client.get<Blob>(`${base}/audio/${voice}/${step}`, {
+      responseType: 'blob', signal, timeout: 10000,
+      headers: source.stage ? { 'X-Lesson-Stage': source.stage } : undefined,
+      params: source.stage ? undefined : { v: version },
+    })
+    if (resp.status === 202) return undefined
+    if (resp.status !== 200 || !resp.data.type.startsWith('audio/ogg') || !resp.data.size) throw new Error('配音不可用')
+    return resp.data
+  },
   async preview(file: File, signal: AbortSignal, onProgress: (pct: number) => void) {
     const data = new FormData()
     data.append('file', file)

@@ -30,6 +30,8 @@ FROM alpine:3.21
 # 清华源在部分网络 403（2026-10-31 迁移实测：tuna 403、aliyun 秒通），统一走 aliyun
 RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories
 # mongodb-tools 提供 mongodump（备份模块经 PATH 调用）；ca-certs 供外连，tzdata 时区
-RUN apk add --no-cache ca-certificates tzdata mongodb-tools
+RUN apk add --no-cache ca-certificates tzdata mongodb-tools nodejs opus-tools
+COPY voice /app/voice
+RUN cd /app/voice && sha256sum -c SHA256SUMS && opusenc --version && node worker.mjs </dev/null
 COPY --from=build /out/soj /app/soj
 ENTRYPOINT ["/app/soj"]

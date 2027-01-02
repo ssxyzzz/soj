@@ -1,4 +1,4 @@
-// 注入到独立源沙箱。仅传递主题、播放控制和秒数，不传账号信息。
+// 注入到独立源沙箱。仅传递主题、播放控制、步骤位置和已授权的音频片段，不传账号信息。
 const policy = [
   "default-src 'none'", "base-uri 'none'", "form-action 'none'", "connect-src 'none'",
   "script-src 'unsafe-inline' data:", "style-src 'unsafe-inline' data:",
@@ -14,7 +14,7 @@ const bridge = `
   const advance = () => { if (!step || step() !== true) next() }
   const control = id => document.getElementById(id)?.click()
   window.SOJ = {
-    next, prev, go: id => send('go', id), theme:'light',
+    segmented, position: resume, next, prev, go: id => send('go', id), theme:'light',
     onStep(fn) { step = fn; send('steps', typeof fn === 'function') }
   }
   addEventListener('message', e => {
@@ -45,6 +45,7 @@ const bridge = `
     const style = document.createElement('style')
     style.textContent = layout
     document.head.append(style)
+    if (segmented) return
     const ready = () => {
       if (resume > 0 && resume < media.duration && media.paused) {
         if (Number(document.querySelector('meta[name="soj-template-revision"]')?.content) >= 3) {
@@ -121,8 +122,8 @@ const layout = `
   }
 `
 
-export function frameDocument(html: string, resume?: number) {
+export function frameDocument(html: string, resume?: number, segmented = false) {
   const narrated = resume !== undefined
-  const config = `const narrated=${narrated},resume=${Number.isFinite(resume) ? resume : 0},layout=${JSON.stringify(narrated ? layout : '')};`
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><script>{${config}${bridge}}</script>${html}`
+  const config = `const segmented=${segmented},narrated=${narrated},resume=${Number.isFinite(resume) ? resume : 0},layout=${JSON.stringify(narrated ? layout : '')};`
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${segmented ? policy.replace('media-src data:', 'media-src blob:') : policy}"><meta name="referrer" content="no-referrer"><script>{${config}${bridge}}</script>${html}`
 }
